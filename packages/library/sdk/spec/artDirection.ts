@@ -605,19 +605,3 @@ export const readArtDirectionContract = (value: unknown): ArtDirectionContract =
     moisture: readMoisture(doc.moisture),
   };
 };
-
-const canonicalize = (value: unknown): unknown => {
-  if (Array.isArray(value)) return value.map(canonicalize);
-  if (isWireRecord(value)) {
-    const out: Record<string, unknown> = {};
-    for (const key of Object.keys(value).sort()) out[key] = canonicalize(value[key]);
-    return out;
-  }
-  if (typeof value === 'number' && !Number.isFinite(value))
-    failLook('nonfinite number in wire output');
-  return Object.is(value, -0) ? 0 : value;
-};
-
-/** Canonical sorted-key JSON wire string identical across TypeScript and Rust consumers. */
-export const serializeArtDirectionContract = (contract: ArtDirectionContract): string =>
-  JSON.stringify(canonicalize(readArtDirectionContract(contract)));

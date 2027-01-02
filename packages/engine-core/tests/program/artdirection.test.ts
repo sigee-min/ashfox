@@ -4,22 +4,19 @@ import { finalizeContactVisibility } from '../../src/compiler/structure/mesh/lig
 import {
   linearLuminance,
   readArtDirectionContract,
-  serializeArtDirectionContract,
   validateArtDirectionMaterial,
 } from '../../../../packages/library/sdk/spec/artDirection.ts';
 
 // 1. Canonical round trip, sRGB decoding, contact visibility and luminance order.
 import { testArtDirection } from '../support/look';
-const wire = serializeArtDirectionContract(testArtDirection);
-const p = readArtDirectionContract(JSON.parse(wire));
-assert.equal(serializeArtDirectionContract(p), wire);
+const base = JSON.parse(JSON.stringify(testArtDirection));
+assert.deepEqual(readArtDirectionContract(base), base);
 const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 1e-12, `${a} ${b}`);
 [0, 128 / 255, 1].forEach((v, i) => near(srgbChannelToLinear(v), [0, 0.21586050011389926, 1][i]!));
 [0, 0.5, 1].forEach((v, i) => near(finalizeContactVisibility(v), [1, 0.5, 0.35][i]!));
 assert.ok(linearLuminance([0.1, 0.1, 0.1]) < linearLuminance([0.4, 0.4, 0.4]));
 
 // 2. Fail-closed negative cases: missing/nonfinite fields and bounds.
-const base = JSON.parse(wire);
 const stylized = structuredClone(base);
 stylized.atmosphere.clearAirM = 2;
 stylized.palette[3].roughness = 0.15;

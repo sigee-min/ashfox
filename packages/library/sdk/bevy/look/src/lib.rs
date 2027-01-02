@@ -53,8 +53,7 @@ pub use art_direction::{
     ArtDirectionAtmosphere, ArtDirectionAtmosphereLayer, ArtDirectionBand, ArtDirectionBandId,
     ArtDirectionColorSpace, ArtDirectionContact, ArtDirectionContract, ArtDirectionMaterialSpec,
     ArtDirectionMediaKind, ArtDirectionMipSemantics, ArtDirectionMoisture,
-    ArtDirectionSurfaceState, read_art_direction_contract, serialize_art_direction_contract,
-    validate_art_direction_contract,
+    ArtDirectionSurfaceState, read_art_direction_contract, validate_art_direction_contract,
 };
 pub use atmosphere::{
     ASHFOX_ATMOSPHERE_WGSL, PlanetProfile, SkyParams, SkyTable, eval_physical_sky, sun_od_trans_at,
