@@ -469,10 +469,14 @@ export const createWorkerPool = (
         throw ctx.closure.reason;
       }
       if (tasks.length === 0) return [];
-      const desired = Math.min(Math.max(tasks.length, maxTaskCount), ctx.limit);
+      const pending = ctx.pendingBatches.reduce(
+        (sum, batch) => sum + (batch.tasks.length - batch.nextIndex),
+        0,
+      );
+      const desired = Math.min(ctx.inFlight.size + pending + tasks.length, ctx.limit);
       // The dev server offloads even a single job so its event loop stays responsive.
       let active = 0;
-      if (allowSingleTaskWorker || desired > 1) {
+      if (allowSingleTaskWorker || maxTaskCount > 1 || desired > 1) {
         try {
           active = ensurePoolWorkers(ctx, desired);
         } catch (error) {
