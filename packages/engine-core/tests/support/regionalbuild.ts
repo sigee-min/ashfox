@@ -27,7 +27,7 @@ export const workspace = (check: 'inputs' | 'files' | 'reuse') =>
       'a/kit.ashfox',
       `ashfox 1 module kit { import "std/world/surface/terrain" as ground;
     export terrain land { base = 7m; relief = 2m; sea = 0m; top = ground.GrassTopSurface; }
-    export prop lamp = "./lamp.ashfox"; export prop tree = "std/asset/tree/orchard_tree";
+    export prop lamp = "./lamp.ashfox"; export prop tree = "std/asset/${check === 'reuse' ? 'prop/shortbow' : 'tree/orchard_tree'}";
     export curve thin { distance = [0b]; cover = [0.3]; between = step; } }`,
     );
     const world = (seed: number, lamps = 3) =>

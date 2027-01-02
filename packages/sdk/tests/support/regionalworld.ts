@@ -107,8 +107,12 @@ export const regionalSource = (
   };
 };
 
+/** The world of a source, with the motions that the SDK ships. */
+export const openSource = (input: Parameters<typeof openRegionalWorld>[0]) =>
+  openRegionalWorld(input, worldContent());
+
 export const openWorld = (files: Readonly<Record<string, string>>) =>
-  openRegionalWorld(regionalSource(files), worldContent());
+  openSource(regionalSource(files));
 
 export interface RegionalFixture {
   /** The published files by path and size; their bytes stand in that order in `gzip`. */
@@ -120,7 +124,7 @@ export interface RegionalFixture {
 const publish = async (
   input: Parameters<typeof openRegionalWorld>[0],
 ): Promise<RegionalFixture> => {
-  const result = await worldGenerationFiles(openRegionalWorld(input, worldContent()), { jobs: 1 });
+  const result = await worldGenerationFiles(openSource(input), { jobs: 1 });
   const files = [...result.files, { path: 'ashfox-voxel.wasm', bytes: loadVoxelModule() }];
   const base64 = (bytes: Uint8Array): string => Buffer.from(bytes).toString('base64');
   return {
