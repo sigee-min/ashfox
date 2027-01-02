@@ -16,10 +16,19 @@ import type { RegionalContext, RegionalJob } from './types';
 /** Slices kept for halos; Morton order comes back to a neighbour before this many others. */
 const SLICES_KEPT = 64;
 
+/** A finest tile and what it owns: all that the walk takes of its cut. */
+export interface KeptLeaf {
+  readonly built: BuiltTile;
+  readonly placements: readonly Placement[];
+  readonly decorations: readonly Decoration[];
+}
+
 /** Workers that build tiles; `run` may be called `size` times before the first result. */
 export interface RegionalPool {
   readonly size: number;
-  readonly run: (job: RegionalJob) => Promise<BuiltTile>;
+  readonly run: (job: RegionalJob, owns?: Omit<KeptLeaf, 'built'>) => Promise<BuiltTile>;
+  /** A finest tile that needs no cut. */
+  readonly recall?: (tx: number, tz: number) => KeptLeaf | undefined;
   readonly close: () => Promise<void>;
 }
 
@@ -156,12 +165,19 @@ const ask = (
 };
 
 const askLeaf = (asking: Asking, x: number, z: number): Pending => {
+  const { pool } = asking.input;
+  const at = { level: 0, x, z, children: 0 };
+  const kept = pool.recall?.(x, z);
+  if (kept) {
+    const { built, placements, decorations } = kept;
+    return ask(asking, { ...at, placements, decorations }, Promise.resolve(built));
+  }
   const leaf = asking.cut([x, z]);
   const owned = new Set(leaf.owned);
   const placements = leaf.placements.filter(({ id, cell }) => !cell && owned.has(id));
   const { decorations } = leaf;
-  const tile = { level: 0, x, z, children: 0, placements, decorations };
-  return ask(asking, tile, asking.input.pool.run({ kind: 'leaf', input: leaf }));
+  const job = pool.run({ kind: 'leaf', input: leaf }, { placements, decorations });
+  return ask(asking, { ...at, placements, decorations }, job);
 };
 
 /** A parent holds every placement of its children, by id, and is built from what they were. */

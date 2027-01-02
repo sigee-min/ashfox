@@ -298,7 +298,7 @@ const runSharedBuildBatch = async (
     if (worlds.some((e) => e.worldStructures?.length))
       spool = mkdtempSync(join(tmpdir(), 'ashfox-structures-'));
     const structures = spool
-      ? await stageStructures(spool, worlds, executor, batchSignal, options?.settings)
+      ? await stageStructures(spool, worlds, executor, batchSignal, cache, options?.settings)
       : undefined;
     const jobs = scheduleBuildJobs(
       structures,
@@ -334,13 +334,14 @@ const stageStructures = async (
   entries: readonly PlannedEntry[],
   executor: DomainBuildExecutor,
   signal: AbortSignal,
+  cache: DiskCacheContext,
   settings?: AshfoxSettingsOverride,
 ) => {
   const paths = new Map<string, SharedInput>();
   for (const entry of entries) {
     const unsolved = entry.worldStructures?.filter((path) => !paths.has(path)) ?? [];
     if (!unsolved.length) continue;
-    const source: StructureWorkspace = { ...entrySnapshot(entry), settings };
+    const source: StructureWorkspace = { ...entrySnapshot(entry), settings, cache };
     const workspace = shareInput(source);
     for (const path of unsolved) paths.set(path, workspace);
   }

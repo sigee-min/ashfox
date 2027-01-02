@@ -1,10 +1,25 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
-import { buildRegionalWorld } from '../../../asset-build/src/node/regionalBuild';
+import { buildRegionalWorld, regionalSourceOf } from '../../../asset-build/src/node/regionalBuild';
+import { openWorkspace } from '../../src/compiler/directory/packWorkspace';
 import { readSnapshot } from '../../../asset-build/src/node/snapshot';
 import { publishRegional } from '../../../asset-build/src/bundle/regional/publish';
 import * as delivery from '../../src/export/targets/gltf/world/regional';
+import { cachedTiles, regionalCache } from '../../../asset-build/src/node/regionalCache';
+import { createDiskCache } from '../../../asset-build/src/node/diskCache';
+import { regionalTile } from '../../src/compiler/world/regional';
+import { normalizeTerrain } from '../../src/compiler/world/regions';
+import { buildContext } from '../../src/export/targets/gltf/world/regional/context';
+import { exteriorOf, inBounds } from '../../src/export/targets/gltf/world/regional/exterior';
+import { cutLeaf, sliceOf } from '../../src/export/targets/gltf/world/regional/leafInput';
 import { registerTest } from '../support/pending';
 import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 import {
@@ -93,6 +108,183 @@ const ownWater = () =>
     }
   });
 
+/** A map that says which keys were asked of it; to walk it is to read all of it. */
+const spied = <V>(map: ReadonlyMap<string, V>, asked: (key: string) => void) =>
+  new (class extends Map<string, V> {
+    override get size() {
+      return map.size;
+    }
+    override get = (key: string) => (asked(key), map.get(key));
+    override [Symbol.iterator] = () => (asked('*'), map[Symbol.iterator]());
+  })();
+
+/** Cutting and building a finest tile reads nothing that its name does not hold. */
+const reaches = () =>
+  withDelivery(async (root) => {
+    const { world } = deliveryWorld(COMPACT, COMPACT_KIT);
+    const { plan, scene } = world;
+    const { context } = buildContext(world.input, plan, world.surfaces, scene.file.atmosphere);
+    const read = new Set<string>();
+    const note = (name: string) => (key: string) => read.add(`${name} ${key}`);
+    const watch = <T extends object>(value: T, name: string, maps: Partial<T>) =>
+      new Proxy(value, {
+        get: (target, property) => (
+          read.add(`${name} ${String(property)}`),
+          Reflect.get(property in maps ? maps : target, property)
+        ),
+      });
+    const { field } = plan;
+    const bounds = normalizeTerrain(plan.terrain);
+    const side = bounds.tileBlocks;
+    const tileOf = (cell: string) =>
+      cell
+        .split(',')
+        .map((at) => Math.floor(Number(at) / side))
+        .join(',');
+    const seen = watch(plan, 'plan', {
+      tiles: spied(plan.tiles, note('slice')),
+      field: watch(field, 'graded', {
+        tiles: spied(field.tiles, note('field')),
+        protectedRock: spied(field.protectedRock, note('slice')),
+        water: spied(field.water, (cell) => read.add(`field ${tileOf(cell)}`)),
+      }),
+    });
+    const reach = delivery.leafReach(plan);
+    const files = delivery.contextReach(context);
+    const exterior = exteriorOf(seen, context);
+    const solids = spied(context.solids, note('solid'));
+    const kinds = new Set<string>();
+    for (let tz = bounds.minTz - 1; tz <= bounds.maxTz; tz += 1) {
+      for (let tx = bounds.minTx - 1; tx <= bounds.maxTx; tx += 1) {
+        read.clear();
+        const slice = (x: number, z: number) =>
+          inBounds(bounds, 0, x, z)
+            ? sliceOf(regionalTile(seen, { tx: x, tz: z }), context)
+            : exterior.slice(x, z);
+        const input = cutLeaf([tx, tz], slice, context);
+        delivery.runRegionalJob({ kind: 'leaf', input }, { ...context, solids });
+        const held = new Set([
+          ...reach.partsOf(tx, tz).map(({ name }) => name),
+          ...Object.keys(reach.everywhere).flatMap((key) => [`plan ${key}`, `graded ${key}`]),
+          ...[...reach.packsOf(tx, tz), ...files.anywhere].map((id) => `solid ${id}`),
+          ...['tiles', 'field'].map((key) => `plan ${key}`),
+          ...['tiles', 'water', 'protectedRock'].map((key) => `graded ${key}`),
+        ]);
+        for (const item of read) kinds.add(item.split(' ')[0]!);
+        assert.deepEqual(
+          [...read].filter((item) => !held.has(item)),
+          [],
+          `tile ${tx},${tz}`,
+        );
+      }
+    }
+    // Every kind of read was seen, so none of them passes for lack of looking.
+    assert.deepEqual([...kinds].sort(), ['field', 'graded', 'plan', 'slice', 'solid']);
+    // A tile's only graded row, and its removal, both change what a diagonal neighbour reads.
+    const parts = (tiles: typeof field.tiles) =>
+      JSON.stringify(
+        delivery
+          .leafReach({ ...plan, field: { ...field, tiles } })
+          .partsOf(1, 1)
+          .map(({ read }) => read()),
+        (_, value: unknown) => (value instanceof Map ? [...value] : value),
+      );
+    assert.notEqual(parts(new Map([['0,0', new Map([[0, 5]])]])), parts(new Map()));
+
+    // A parent is kept by its rim, its children in order and what every tile shares.
+    let built = 0;
+    const pool = {
+      size: 1,
+      close: async () => {},
+      run: async () => {
+        built += 1;
+        const tile = {
+          columns: {},
+          lights: [],
+          sidecars: [],
+          errorTicks: 0,
+          glb: new Uint8Array(1),
+        };
+        return tile as never;
+      },
+    };
+    const kept = createDiskCache(root, 'test', { cacheDir: join(realpathSync(root), 'parents') });
+    const ask = async (rim: number, order: readonly number[], sun = context.sun) => {
+      const tiles = cachedTiles(regionalCache(kept), { ...context, sun }, plan, pool);
+      const children = order.map((at) => ({ columns: { at }, lights: [], errorTicks: 0 }));
+      const job = { kind: 'parent', level: 1, x: 0, z: 0, rim: { rim }, children };
+      await tiles.run(job as never);
+      return built;
+    };
+    const dim = { ...context.sun, rgb: [0, 0, 0] as const };
+    // Each row: a parent's rim, child order and shared light, and the parents built so far.
+    for (const [rim, order, sun, count] of [
+      [0, [1, 2], context.sun, 1],
+      [0, [1, 2], context.sun, 1],
+      [1, [1, 2], context.sun, 2],
+      [0, [2, 1], context.sun, 3],
+      [0, [1, 2], dim, 4],
+    ] as const)
+      assert.equal(await ask(rim, order, sun), count, `${rim} ${order}`);
+  });
+
+/** A compiled structure is kept until something its compile reads changes. */
+const solves = () =>
+  withDelivery(async (dir) => {
+    const root = realpathSync(dir);
+    mkdirSync(join(root, 'a'));
+    const write = (name: string, text: string) =>
+      writeFileSync(join(root, `a/${name}.ashfox`), text);
+    const names = ['a', 'b', 'm1', 'm2', 'm3'];
+    const modules = names.map((name) => ({ subpath: `./${name}`, path: `${name}.ashfox` }));
+    writeFileSync(join(root, '.ashfoxworkspace'), regionalWorkspaceConfig(modules, []));
+    const solids = 'import "std/structure/block/solids" as solids;';
+    const prefab = (module: string, imports: string, block: string) =>
+      write(module, `ashfox 1 module ${module} { ${imports} export prefab Post { ${block} } }`);
+    const post = 'set { at = (0b, 0b, 0b); block = top; }';
+    const shared = (block: string) =>
+      prefab('m3', `${solids} palette { top = solids.block_${block}; }`, post);
+    const house = (name: string, imports: string, places: string, height = 2) =>
+      write(
+        name,
+        `ashfox 1 structure ${name} { ${solids} ${imports} size = (3b, 5b, 3b);
+          palette { wall = solids.block_oak_planks; }
+          box { from = (0b, 0b, 0b); to = (2b, ${height}b, 2b); block = wall; } ${places} }`,
+      );
+    const at = (m: string, x: number, y: number) =>
+      `place ${m}.Post { at = (${x}b, ${y}b, 0b); rotate = 0; }`;
+    for (const m of ['m1', 'm2']) prefab(m, 'import "./m3.ashfox" as s;', at('s', 0, 0));
+    shared('bricks');
+    const both = 'import "./m1.ashfox" as m1; import "./m2.ashfox" as m2;';
+    house('a', both, at('m1', 0, 4) + at('m2', 2, 4));
+    house('b', '', '');
+    const cache = createDiskCache(root, 'test', { cacheDir: join(root, 'kept') });
+    const cut = () => {
+      for (const name of readdirSync(cache.directory)) {
+        const file = join(cache.directory, name);
+        writeFileSync(file, readFileSync(file).subarray(0, statSync(file).size - 1));
+      }
+    };
+    // Each row: an edit and how many of the two structures it compiles again.
+    for (const [row, edit, again] of [
+      ['cold', () => {}, 2],
+      ['unchanged', () => {}, 0],
+      ['a material in a module behind two imports', () => shared('stone_bricks'), 1],
+      ['a parameter', () => house('b', '', '', 3), 1],
+      ['cut entries', cut, 2],
+    ] as const) {
+      edit();
+      const snapshot = readSnapshot(join(root, '.ashfoxworkspace'));
+      const source = regionalSourceOf(snapshot, 'a/a.ashfox');
+      const { solved, stats } = regionalCache(cache);
+      const [kept, clean] = [solved, undefined].map((store) => {
+        const { gridOf } = openWorkspace({ ...source, solved: store });
+        return ['a', 'b'].map((name) => gridOf(`a/${name}.ashfox`));
+      });
+      assert.deepEqual([stats.structure.misses, kept], [again, clean], row);
+    }
+  });
+
 registerTest(
   withDelivery(async (root) => {
     // The same fireplace is installed in the hall and available for new placements.
@@ -103,5 +295,7 @@ registerTest(
     assert.equal(archetypes.filter(({ id }) => id === 'fireplace').length, 1);
   })
     .then(ownWater)
+    .then(reaches)
+    .then(solves)
     .then(() => workspace('reuse')),
 );

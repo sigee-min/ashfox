@@ -19,6 +19,7 @@ import {
   createDiskCache,
   pruneDiskCache,
   readCacheBinary,
+  readCacheJson,
   writeCacheBinary,
   writeCacheJson,
 } from '../../src/node/diskCache';
@@ -142,16 +143,36 @@ withTempDir('ashfox-cache-meta-', async (temp) => {
     writeCacheBinary(shared, 'entry', 'first', [interrupted]);
     assert.deepEqual([between, read()], ['second writer', 'first']);
 
-    // Pruning removes the cache's own files and abandoned temporaries, never another name.
+    // With a budget of nothing, of the entries from before this build only the two it hits stay.
     writeCacheJson(shared, 'facts', {});
+    writeCacheJson(shared, 'idle', {});
+    writeCacheBinary(shared, 'unused', '', [blob]);
+    const earlier = new Date(shared.since - 10_000);
+    for (const name of fs.readdirSync(shared.directory))
+      fs.utimesSync(path.join(shared.directory, name), earlier, earlier);
+    read();
+    readCacheJson(shared, 'facts', (value): value is object => !!value);
     const [notes, live, dead] = ['notes.json', '.ashfox-tmp-1-a.part', '.ashfox-tmp-1-b.part'];
     for (const name of [notes, live, dead])
       fs.writeFileSync(path.join(shared.directory, name!), '{}');
     fs.utimesSync(path.join(shared.directory, dead!), 0, 0);
     process.env.ASHFOX_CACHE_BUDGET_MB = '0';
-    pruneDiskCache(shared);
-    delete process.env.ASHFOX_CACHE_BUDGET_MB;
-    assert.deepEqual(fs.readdirSync(shared.directory).sort(), [live, notes]);
+    const { write } = process.stderr;
+    let told = '';
+    process.stderr.write = (chunk) => !!(told += chunk);
+    try {
+      pruneDiskCache(shared);
+    } finally {
+      process.stderr.write = write;
+      delete process.env.ASHFOX_CACHE_BUDGET_MB;
+    }
+    assert.match(told, /^ashfox: .*over the budget of 0 MB;.*\n$/u);
+    assert.deepEqual(fs.readdirSync(shared.directory).sort(), [
+      live,
+      'entry.ashfox-bin',
+      'facts.ashfox-json',
+      notes,
+    ]);
 
     process.env.ASHFOX_CACHE_DIR = 'relative';
     assert.throws(() => createDiskCache(temp, TOOLCHAIN), { code: 'cache.directory' });
@@ -222,7 +243,7 @@ withTempDir('ashfox-cache-meta-', async (temp) => {
   );
   const structSnap = makeSnap('struct-id', 'structures', 'kiln_hall', kilnSrc);
   const planDir = path.join(temp, 'plan-cache');
-  const fixedCache = { enabled: true, directory: planDir, fingerprint: 'fixed-fp' };
+  const fixedCache = { enabled: true, directory: planDir, since: 0, fingerprint: 'fixed-fp' };
   const filesDigest = digest(
     json(structSnap.files.map((f) => [f.path, digest(f.source)] as const)),
   );

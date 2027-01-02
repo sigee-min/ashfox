@@ -36,7 +36,7 @@ withTempDir('ashfox-read-budget-', (temp) => {
 
   // 3. Disk cache reader rejects malformed/wrong-shape payloads without throwing.
   const cacheDir = path.join(temp, 'cache');
-  const cache = { directory: cacheDir, fingerprint: 'test', enabled: true };
+  const cache = { directory: cacheDir, fingerprint: 'test', enabled: true, since: 0 };
   const shape = cacheShape.record({ name: cacheShape.text });
   writeCacheJson(cache, 'ok', { name: 'a' });
   assert.deepEqual(readCacheJson(cache, 'ok', shape), { name: 'a' });
