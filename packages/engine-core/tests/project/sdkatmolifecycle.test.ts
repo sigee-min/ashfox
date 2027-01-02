@@ -6,7 +6,7 @@ import { runBrowserModule, THREE_TEST_PRELUDE } from '../support/chromeHarness';
 import { parseGlbJson } from '../support/glb';
 import { registerTest } from '../support/pending';
 import {
-  publishedHall,
+  regionalFixture,
   REGIONAL_PAGE,
   type RegionalFixture,
 } from '../../../sdk/tests/support/regionalworld';
@@ -38,8 +38,7 @@ const publishedPane = (fixture: RegionalFixture) => {
 
 const run = async (): Promise<void> => {
   const threeTs = generateRuntimeSdk('three', ['world.alpine'])[0]!.content;
-  // Keep the spawn ring and its streamed children on a coarser block grid.
-  const fixture = await publishedHall({ block: 2 });
+  const fixture = await regionalFixture();
   const pane = publishedPane(fixture);
   // Real Chrome WebGL2: regional world runtime intent, remount & GPU teardown.
   const gpu = await runBrowserModule<{ readonly ok: boolean; readonly glErr: number }, unknown>(
@@ -203,22 +202,7 @@ const run = async (): Promise<void> => {
             e => ok(String(e).includes(bricks[0]!.split('/').pop()!), 'first requested brick fails first'));
           ok(peak > 1 && new Set(bricks).size > 1, 'independent brick packs overlap');
           corrupt = false; bricks.length = 0;
-          const unattached = await mount({ camera: lens, enableAtmosphere: false });
-          eq(unattached.atmosphere, undefined, 'unattached');
-          for (const camSpec of cams) { unattached.setCamera(camSpec); eq(lens.fov, camSpec.fov, 'fov'); }
-          for (const tier of ['mobile', 'high', 'mobile'] as const) {
-            unattached.setQuality(tier);
-            eq(unattached.atmosphere, undefined, 'no atmo');
-            const held = lights();
-            unattached.setQuality(tier);
-            eq(lights(), held, 'the same tier keeps its lights');
-          }
-          let threw = false;
-          try { unattached.setQuality('constructor' as never); } catch (e) { threw = /Invalid quality/.test(String(e)); }
-          ok(threw, 'rejects invalid quality');
-          unattached.dispose(); unattached.setQuality('high'); unattached.dispose();
-          eq(rtScene.children.length, 0, 'dispose empties scene');
-
+          renderer.shadowMap.enabled = true;
           requested = false;
           const draw = renderer.renderBufferDirect;
           let overlap = false, conversionQueued = false;
@@ -232,19 +216,35 @@ const run = async (): Promise<void> => {
           };
           const read = renderer.readRenderTargetPixels;
           renderer.readRenderTargetPixels = () => { throw new Error('blocking world entry read'); };
-          const attached = await mount({ quality: 'mobile' }).finally(() => { renderer.renderBufferDirect = draw; });
+          const attached = await mount({ camera: lens, quality: 'balanced' }).finally(() => { renderer.renderBufferDirect = draw; });
           renderer.readRenderTargetPixels = read;
           ok(overlap, 'entry pack reads start before the sky bake');
           ok(conversionQueued, 'cube conversion queued before sky capture');
-          const mountedFrame = async (world: typeof attached) => {
-            ok(world.stats().readyForView, 'start view published at mount');
-            // The lens test left a wider field of view than the authored start.
-            await world.streamAround(lens);
-            world.update(0.016, lens);
-            ok(world.stats().readyForView, 'wide view published before readback');
-            return readFrame(rtScene, lens);
-          };
-          const f1 = await mountedFrame(attached);
+          const shrinkShadows = () => rtScene.traverse((o) => {
+            const s = (o as THREE.DirectionalLight).isDirectionalLight ? (o as THREE.DirectionalLight).shadow : null;
+            if (s) { s.mapSize.set(64, 64); s.map?.dispose(); s.map = null; }
+          });
+          shrinkShadows();
+          ok(attached.stats().readyForView, 'start view published at mount');
+          const ready = new Set(renderer.info.programs);
+          attached.update(0, lens); attached.render(lens);
+          ok(renderer.info.programs!.every(p => !p.name.startsWith('voxel_') || ready.has(p)),
+            'entry draws reuse linked voxel programs');
+          await attached.streamAround(lens);
+          const surfaces = () => renderer.info.programs!.filter(p => p.name.startsWith('voxel_')).length;
+          const linked = surfaces();
+          attached.update(0.016, lens);
+          ok(attached.stats().readyForView, 'wide view published before readback');
+          const started = renderer.info.programs!.length;
+          const f1 = readFrame(rtScene, lens);
+          eq(renderer.info.programs!.length, started, 'the first frame of a loaded world starts no program');
+          attached.render(lens);
+          ok(linked > 0, 'surfaces are linked ahead of the frame');
+          eq(surfaces(), linked, 'the first frame links no surface again');
+          const near = lens.clone(); near.fov -= 10; near.updateProjectionMatrix();
+          await attached.updateStill(near, 0); attached.render(near);
+          eq(surfaces(), linked, 'a still of another camera links no surface again');
+          renderer.shadowMap.enabled = false;
           for (const [tier, atmoOn] of [['mobile', true], ['high', true], ['high', false], ['mobile', false]] as const) {
             attached.atmosphere!.setEnabled(atmoOn);
             attached.setQuality(tier);
@@ -268,34 +268,18 @@ const run = async (): Promise<void> => {
           attached.dispose();
 
           // Remount after dispose reproduces identical frame & tears down cleanly.
-          const remounted = await mount({ quality: 'mobile' });
-          const f2 = await mountedFrame(remounted);
+          renderer.shadowMap.enabled = true;
+          const remounted = await mount({ camera: lens, quality: 'balanced' });
+          shrinkShadows();
+          ok(remounted.stats().readyForView, 'start view published at mount');
+          await remounted.streamAround(lens);
+          remounted.update(0.016, lens);
+          ok(remounted.stats().readyForView, 'wide view published before readback');
+          const f2 = readFrame(rtScene, lens);
           ok(samePixels(f1.px, f2.px), 'remounted world renders deterministic frame');
           remounted.dispose();
-          renderer.shadowMap.enabled = true;
-          const cast = await mount({ camera: lens, quality: 'balanced' });
-          rtScene.traverse((o) => {
-            const s = (o as THREE.DirectionalLight).isDirectionalLight ? (o as THREE.DirectionalLight).shadow : null;
-            if (s) { s.mapSize.set(64, 64); s.map?.dispose(); s.map = null; }
-          });
-          const ready = new Set(renderer.info.programs);
-          cast.update(0, lens); cast.render(lens);
-          ok(renderer.info.programs!.every(p => !p.name.startsWith('voxel_') || ready.has(p)),
-            'entry draws reuse linked voxel programs');
-          await cast.streamAround(lens);
-          const surfaces = () => renderer.info.programs!.filter(p => p.name.startsWith('voxel_')).length;
-          const linked = surfaces();
-          cast.update(0.016, lens);
-          const started = renderer.info.programs!.length;
-          renderer.render(rtScene, lens);
-          eq(renderer.info.programs!.length, started, 'the first frame of a loaded world starts no program');
-          cast.render(lens);
-          ok(linked > 0, 'surfaces are linked ahead of the frame');
-          eq(surfaces(), linked, 'the first frame links no surface again');
-          const near = lens.clone(); near.fov -= 10; near.updateProjectionMatrix();
-          await cast.updateStill(near, 0); cast.render(near);
-          eq(surfaces(), linked, 'a still of another camera links no surface again');
-          cast.dispose();
+
+          renderer.shadowMap.enabled = false;
           const host = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshNormalMaterial());
           rtScene.add(host);
           renderer.compile(rtScene, lens);
@@ -324,22 +308,36 @@ const run = async (): Promise<void> => {
             return get(program, key);
           };
           const options = { camera: lens, transcoder, enableAtmosphere: false };
-          const loading = await rt.loadWorld('current.json', options);
+          const unattached = await mount({ camera: lens, enableAtmosphere: false });
           ok(verified.size > 0 && !verified.has(foreign), 'only world links checked');
           eq(logs, 0, 'no logs for successful links');
           ok(renderer.debug.checkShaderErrors, 'host diagnostics restored');
-          const cover = JSON.stringify(loading.shownTiles());
+          eq(unattached.atmosphere, undefined, 'unattached');
+          for (const tier of ['mobile', 'high', 'mobile'] as const) {
+            unattached.setQuality(tier);
+            eq(unattached.atmosphere, undefined, 'no atmo');
+            const heldLights = lights();
+            unattached.setQuality(tier);
+            eq(lights(), heldLights, 'the same tier keeps its lights');
+          }
+          let threw = false;
+          try { unattached.setQuality('constructor' as never); } catch (e) { threw = /Invalid quality/.test(String(e)); }
+          ok(threw, 'rejects invalid quality');
+          const cover = JSON.stringify(unattached.shownTiles());
           const reasons: string[] = [];
-          loading.onTile(e => { if (e.type === 'failed') reasons.push(e.reason); });
+          unattached.onTile(e => { if (e.type === 'failed') reasons.push(e.reason); });
           // A new light makes the arriving tiles link a fresh variant during play.
           const extra = new THREE.DirectionalLight(); rtScene.add(extra);
           failed = true;
-          const stats = await loading.streamAround(lens);
+          const stats = await unattached.streamAround(lens);
           extra.removeFromParent();
           ok(stats.failed && reasons.some(r => r.includes('broken_world_shader')), 'link failure reported');
-          eq(JSON.stringify(loading.shownTiles()), cover, 'failed children keep the parent');
+          eq(JSON.stringify(unattached.shownTiles()), cover, 'failed children keep the parent');
           eq(held, 0, 'no wait for host programs');
-          loading.dispose();
+          for (const camSpec of cams) { unattached.setCamera(camSpec); eq(lens.fov, camSpec.fov, 'fov'); }
+          host.removeFromParent(); host.geometry.dispose(); host.material.dispose();
+          unattached.dispose(); unattached.setQuality('high'); unattached.dispose();
+          eq(rtScene.children.length, 0, 'dispose empties scene');
           ok(logs > 0, 'failed shader log read');
           renderer.extensions.has = name => name !== 'KHR_parallel_shader_compile' && has(name);
           await rt.loadWorld('current.json', options).then(
@@ -348,7 +346,6 @@ const run = async (): Promise<void> => {
           failed = false; aborting = true;
           await rt.loadWorld('current.json', { ...options, signal: cancel.signal }).then(
             () => ok(false, 'cancelled world appeared'), e => eq(e.name, 'AbortError', 'cancelled link'));
-          host.removeFromParent(); host.geometry.dispose(); host.material.dispose();
           rt.dispose();
           eq(rtScene.children.length, 0, 'remount dispose empties scene');
           eq(renderer.info.memory.textures - baseTex, 0, 'zero leaked textures');
