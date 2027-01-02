@@ -1011,7 +1011,9 @@ fn one_sweep_meets_cells_and_boxes_without_cells() {
         max: [19.5, 1., 8.5],
     };
     assert_eq!(boxes.sweep(&cells, bounds, [4., 0., 0.], 0).unwrap(), None);
-    assert!(boxes.sweep(&cells, bounds, [64., 0., 0.], 1).is_err());
+    for far in [64., 1e5, f64::NAN, f64::INFINITY] {
+        assert!(boxes.sweep(&cells, bounds, [far, 0., 0.], 1).is_err());
+    }
     let ticket = boxes.request(leaf);
     assert!(boxes.publish(ticket.prepare(&items[1..])));
     assert_eq!(boxes.sweep(&cells, bounds, [4., 0., 0.], 1).unwrap(), None);

@@ -60,6 +60,9 @@ impl Default for SpatialBudget {
 mod read;
 pub use read::*;
 
+/// Leaves that one [`SpatialWorld::sweep`] may cross.
+pub const SWEEP_LEAVES: i64 = 16;
+
 /// First contact of [`SpatialWorld::sweep`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SweepContact {
@@ -928,6 +931,10 @@ impl SpatialWorld {
     /// rules of [`World::sweep`]. At equal times the cells answer. `cells` may be a later edit
     /// of the same generation. A box that holds the start lets the body leave by its nearest
     /// face, and never go deeper. Ground that is not loaded is an error.
+    ///
+    /// It spends no allowance. The step budget of `cells` bounds the cells, and the boxes cost the
+    /// leaves under the swept bounds times the boxes met in each. More than [`SWEEP_LEAVES`]
+    /// leaves or a number that is not finite is refused before any box is read.
     pub fn sweep(
         &self,
         cells: &World<'_>,
@@ -952,6 +959,10 @@ impl SpatialWorld {
         let (low, high) = (min + delta.min(V::ZERO), max + delta.max(V::ZERO));
         let tile = |p: V| (p / self.side).floor().as_ivec3();
         let (from, to) = (tile(low), tile(high));
+        let wide = |axis: usize| i64::from(to[axis]) - i64::from(from[axis]) + 1;
+        if wide(0).saturating_mul(wide(2)) > SWEEP_LEAVES {
+            return fail("sweep crosses too many leaves");
+        }
         for key in (from.z..=to.z).flat_map(|z| (from.x..=to.x).map(move |x| TileKey::new(0, x, z)))
         {
             let leaf = self
