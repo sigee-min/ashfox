@@ -132,7 +132,6 @@ pub(crate) struct Drive {
 
 pub(super) struct CoverRead {
     cover: super::voxels::Cover,
-    revision: u64,
     task: Task<Result<super::spatial::Cells, CoverFailure>>,
 }
 
@@ -207,6 +206,8 @@ pub(crate) struct OpenWorld {
     pub(super) loading: Option<CoverRead>,
     pub(crate) cover: Option<super::voxels::Cover>,
     pub(crate) incoming: Option<(super::voxels::Cover, Arc<super::voxels::Resident>)>,
+    /// The commits since the cover in flight began to load.
+    pub(crate) later: Vec<ashfox_voxel_core::WorldDiff>,
     pub(super) rejected: Option<Rejection>,
     frames: Option<Arc<super::voxels::Instances>>,
     reading_frames: Option<Task<Result<Arc<super::voxels::Instances>, CoverFailure>>>,
@@ -301,6 +302,7 @@ impl OpenWorld {
             loading: None,
             cover: None,
             incoming: None,
+            later: Vec::new(),
             rejected: None,
             frames: None,
             reading_frames: None,
@@ -526,15 +528,16 @@ impl OpenWorld {
             return false;
         }
         self.rejected = None;
-        if self
-            .loading
-            .as_ref()
-            .is_some_and(|r| r.cover != cover || r.revision != self.base.revision)
-        {
+        // A load in flight lands before the newer one starts. A walking eye changes
+        // the wanted cover faster than any cover loads.
+        let admits = |held: &super::voxels::Cover| {
+            held.draw == cover.draw && held.epoch == cover.epoch && held.pins == cover.pins
+        };
+        if self.loading.as_ref().is_some_and(|r| !admits(&r.cover)) {
             self.loading = None;
         }
         if let Some((pending, _)) = &self.incoming {
-            if pending == &cover {
+            if admits(pending) {
                 return false;
             }
             self.incoming = None;
@@ -546,34 +549,38 @@ impl OpenWorld {
             let Some(result) = block_on(poll_once(&mut job.task)) else {
                 return false;
             };
-            self.loading = None;
+            let loaded = self.loading.take().unwrap().cover;
             let cells = match result {
                 Ok(c) => c,
                 Err(why) => {
-                    self.reject(Some(cover), why);
+                    self.reject(Some(loaded), why);
                     return false;
                 }
             };
-            let book = self.interests.lock().unwrap();
-            if book.epoch != cover.epoch
-                || cells.live.load().snapshot().revision().revision != self.base.revision
+            if self.interests.lock().unwrap().epoch != loaded.epoch
+                || !self.follow(&cells.live.load())
             {
                 return false;
             }
             if let Some(old) = &self.voxels {
                 let resident = cells.live.into_inner();
                 if by.draw {
-                    self.incoming = Some((cover, resident));
+                    self.incoming = Some((loaded, resident));
                     return false;
                 }
                 old.live.store(resident);
             } else {
                 self.voxels = Some(Arc::new(cells));
             }
-            self.cover = Some(cover);
-            return true;
+            let current = loaded == cover;
+            self.cover = Some(loaded);
+            return current;
         }
-        if self.cover.as_ref() == Some(&cover) {
+        #[cfg(feature = "render")]
+        let behind = self.picture.projection.behind();
+        #[cfg(not(feature = "render"))]
+        let behind = false;
+        if !behind && self.cover.as_ref() == Some(&cover) {
             return true;
         }
         let task = super::voxels::load(
@@ -584,12 +591,43 @@ impl OpenWorld {
             frames.clone(),
             self.voxels.clone(),
         );
-        self.loading = Some(CoverRead {
-            cover,
-            revision: self.base.revision,
-            task,
-        });
+        self.later.clear();
+        self.loading = Some(CoverRead { cover, task });
         false
+    }
+
+    /// Brings a replacement cover to the committed revision. False when it refuses a commit.
+    pub(crate) fn follow(&self, cover: &super::voxels::Resident) -> bool {
+        let revision = || cover.snapshot().revision().revision;
+        for diff in &self.later {
+            if diff.base == revision() && cover.follow(diff).is_err() {
+                return false;
+            }
+        }
+        revision() == self.base.revision
+    }
+
+    /// Keeps a commit for the cover in flight. One past the edit budget, or a
+    /// restored cut, discards that cover instead.
+    pub(crate) fn record(&mut self, diff: &ashfox_voxel_core::WorldDiff) {
+        if self.loading.is_none() && self.incoming.is_none() {
+            return;
+        }
+        let held: usize = self.later.iter().map(|d| d.cells.len()).sum();
+        if diff.restored || held + diff.cells.len() > super::voxels::BUDGET.edits {
+            (self.loading, self.incoming) = (None, None);
+            self.later.clear();
+            return;
+        }
+        self.later.push(ashfox_voxel_core::WorldDiff {
+            generation: diff.generation,
+            base: diff.base,
+            result: diff.result,
+            bricks: diff.bricks.clone(),
+            cells: diff.cells.clone(),
+            cues: Vec::new(),
+            restored: false,
+        });
     }
 
     pub(crate) fn drive(&mut self, commands: &mut Commands, by: Drive) -> Vec<(TileKey, String)> {

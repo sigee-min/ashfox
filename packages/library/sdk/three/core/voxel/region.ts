@@ -171,6 +171,9 @@ function voxelIntersects(keys: Set<string>, side: number, min: VoxelPoint, max: 
 }
 type VoxelCover = ReturnType<typeof voxelCover>;
 
+/** The trim the last cover drew for a resident. The next one builds only what changed. */
+const drawnTrims = new WeakMap<VoxelResident, ReadonlyMap<string, VoxelTrimSource | undefined>>();
+
 async function voxelPlacementTrims(
   input: VoxelResident,
   section: VoxelSection,
@@ -190,19 +193,22 @@ async function voxelPlacementTrims(
     if (!shared.has(key))
       shared.set(
         key,
-        await voxelTrims(
-          directory,
-          section.trim,
-          models,
-          rows,
-          input.layers,
-          first?.at,
-          sources.get(transform.getBigUint64(0, true))?.design,
-        ),
+        // A released cover only drops the GPU copy. Three uploads it again when drawn.
+        drawnTrims.get(input)?.get(key) ??
+          (await voxelTrims(
+            directory,
+            section.trim,
+            models,
+            rows,
+            input.layers,
+            first?.at,
+            sources.get(transform.getBigUint64(0, true))?.design,
+          )),
       );
     const source = shared.get(key);
     if (source) trims.set(transform, { source, at: first!.at });
   }
+  drawnTrims.set(input, shared);
   return trims;
 }
 function appendVoxelFaces(
@@ -259,10 +265,11 @@ async function openVoxelRegion(
   cover: VoxelCover,
   models: VoxelModels,
   signal: AbortSignal,
-  previous?: VoxelRuntime,
+  shown?: { runtime: VoxelRuntime; arena: VoxelArena },
 ): Promise<Awaited<ReturnType<typeof openVoxelData>> & { arena: VoxelArena }> {
   const faces: VoxelFace[] = [];
-  const arena = new VoxelArena(mount, faces);
+  const previous = shown?.runtime;
+  const arena = new VoxelArena(mount, faces, shown?.arena);
   const terrain = new Set<number>(),
     archetype = new Set<number>();
   const trims = new Map<DataView, { source: VoxelTrimSource; at: VoxelPoint }>();

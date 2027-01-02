@@ -1,5 +1,6 @@
 use crate::*;
 use alloc::{
+    boxed::Box,
     collections::{BTreeMap, BTreeSet},
     vec,
     vec::Vec,
@@ -744,6 +745,10 @@ impl SkyMask {
     }
 }
 
+// Half cells to solve in each column of a page, by layer and page. The second
+// mask holds those under a changed cell, which also read the rain again.
+type Marks = BTreeMap<[i32; 3], Box<[[u32; 2]; 256]>>;
+
 fn spend(left: &mut usize, n: usize) -> Result<(), Error> {
     *left = left.checked_sub(n).ok_or(Error::Capacity)?;
     Ok(())
@@ -1178,12 +1183,13 @@ impl Projection<'_> {
         Ok(())
     }
 
-    fn sky_band(
-        &mut self,
+    fn mark_band(
+        &self,
         [x, y, z]: Tick,
         first: i32,
         layer: i32,
         low: i32,
+        marks: &mut Marks,
         left: &mut usize,
     ) -> Result<(), Error> {
         let bottom = layer.checked_mul(32).ok_or(Error::Coordinate)?;
@@ -1208,61 +1214,115 @@ impl Projection<'_> {
             as u32;
         // A deep shaft can have just one air column. Discard buried origins
         // before requesting their halo, which may be outside the resident set.
-        let mut origins = Vec::new();
-        let mut extent = 0;
         for (k, mut mask) in dirty.into_iter().enumerate() {
             if mask == 0 {
                 continue;
             }
-            let (a, b) = (k % WIDTH, k / WIDTH);
-            let p = [x - 12 + a as i32, bottom, z - 12 + b as i32];
+            let p = [
+                x - 12 + (k % WIDTH) as i32,
+                bottom,
+                z - 12 + (k / WIDTH) as i32,
+            ];
             let (key, j) = address_tick(p);
             spend(left, 1)?;
             let Some(i) = self.lookup(key)? else { continue };
-            if k != SUPPORT / 2 {
+            let edited = k == SUPPORT / 2;
+            if !edited {
                 mask &= !self.column_bits(i, j, true)?;
             }
             if mask != 0 {
-                extent = extent.max(a.abs_diff(RADIUS)).max(b.abs_diff(RADIUS));
-                origins.push((p, i, j, mask));
+                let page = marks
+                    .entry([layer, key.1[0], key.1[2]])
+                    .or_insert_with(|| Box::new([[0; 2]; 256]));
+                page[j][0] |= mask;
+                page[j][1] |= if edited { mask } else { 0 };
             }
         }
-        if origins.is_empty() {
-            return Ok(());
-        }
-        let reach = (extent + RADIUS) as i32;
-        let side = WIDTH + 2 * extent;
-        let cols = self.sky_window([x - reach, bottom, z - reach], side, true, left)?;
-        for (p, i, j, mut mask) in origins {
-            let at = (p[0] - x + reach) as usize + side * (p[2] - z + reach) as usize;
-            spend(left, SKY.len() + mask.count_ones() as usize)?;
-            let bytes =
-                visibility(&cols, side, at, mask).map_err(|gap| self.missing_sky(p, true, gap))?;
-            while mask != 0 {
-                let h = mask.trailing_zeros() as usize;
-                mask &= mask - 1;
-                let q = [p[0], bottom + h as i32, p[2]];
-                let old = self.near_tick(q, true, i)?.ok_or(Error::Unavailable)?.0;
-                let rain = if at == cols.len() / 2 {
-                    u16::from(cols[at].covered >> h & 1 == 0) << 12
-                } else {
-                    old & RAIN
-                };
-                let next = old & !ENVIRONMENT | rain | u16::from(bytes[h]);
-                if next != old {
-                    self.write_tick(i, j + 256 * h, next)?;
+        Ok(())
+    }
+
+    // Overlapping edits share one solve of each marked column. A column read
+    // for one page serves its neighbours in the same layer.
+    fn solve_marks(
+        &mut self,
+        marks: &Marks,
+        cancel: &mut dyn FnMut() -> bool,
+    ) -> Result<(), Error> {
+        let mut read = BTreeMap::<[i32; 3], Box<[Option<Column>; 256]>>::new();
+        for (&[layer, a, b], page) in marks {
+            if cancel() {
+                return Err(Error::Cancelled);
+            }
+            let mut left = self.budget.steps;
+            read.retain(|k, _| k[0] == layer && k[1] + 1 >= a);
+            let bottom = layer * 32;
+            let (mut lo, mut hi) = ([15; 2], [0; 2]);
+            for (j, _) in page.iter().enumerate().filter(|(_, m)| m[0] != 0) {
+                for (k, v) in [j % 16, j / 16].into_iter().enumerate() {
+                    lo[k] = lo[k].min(v);
+                    hi[k] = hi[k].max(v);
+                }
+            }
+            let side = hi[0] - lo[0] + WIDTH;
+            let start = [a * 16 + lo[0] as i32 - 12, b * 16 + lo[1] as i32 - 12];
+            let area = side * (hi[1] - lo[1] + WIDTH);
+            spend(&mut left, area)?;
+            let mut cols = vec![Column::default(); area];
+            let end = [start[0] + side as i32, start[1] + (area / side) as i32];
+            for u in start[0] >> 4..=(end[0] - 1) >> 4 {
+                for v in start[1] >> 4..=(end[1] - 1) >> 4 {
+                    let shared = read
+                        .entry([layer, u, v])
+                        .or_insert_with(|| Box::new([None; 256]));
+                    for z in start[1].max(v * 16)..end[1].min(v * 16 + 16) {
+                        for x in start[0].max(u * 16)..end[0].min(u * 16 + 16) {
+                            let slot = &mut shared[((z & 15) * 16 + (x & 15)) as usize];
+                            let col = match *slot {
+                                Some(col) => col,
+                                None => {
+                                    let at = [x, bottom, z];
+                                    self.sky_column(at, true, &mut left, true, None, None)?
+                                }
+                            };
+                            *slot = Some(col);
+                            cols[(x - start[0]) as usize + side * (z - start[1]) as usize] = col;
+                        }
+                    }
+                }
+            }
+            for (j, &[mut mask, edited]) in page.iter().enumerate().filter(|(_, m)| m[0] != 0) {
+                let at = j % 16 - lo[0] + RADIUS + side * (j / 16 - lo[1] + RADIUS);
+                let p = [a * 16 + (j % 16) as i32, bottom, b * 16 + (j / 16) as i32];
+                spend(&mut left, SKY.len() + mask.count_ones() as usize)?;
+                let bytes = visibility(&cols, side, at, mask)
+                    .map_err(|gap| self.missing_sky(p, true, gap))?;
+                let i = self.lookup(address_tick(p).0)?.ok_or(Error::Unavailable)?;
+                while mask != 0 {
+                    let h = mask.trailing_zeros() as usize;
+                    mask &= mask - 1;
+                    let q = [p[0], bottom + h as i32, p[2]];
+                    let old = self.near_tick(q, true, i)?.ok_or(Error::Unavailable)?.0;
+                    let rain = if edited >> h & 1 != 0 {
+                        u16::from(cols[at].covered >> h & 1 == 0) << 12
+                    } else {
+                        old & RAIN
+                    };
+                    let next = old & !ENVIRONMENT | rain | u16::from(bytes[h]);
+                    if next != old {
+                        self.write_tick(i, j + 256 * h, next)?;
+                    }
                 }
             }
         }
         Ok(())
     }
 
-    fn edit_sky(
-        &mut self,
+    fn mark_sky(
+        &self,
         p: Tick,
         first: i32,
+        marks: &mut Marks,
         left: &mut usize,
-        cancel: &mut dyn FnMut() -> bool,
     ) -> Result<(), Error> {
         let [x, y, z] = p;
         if x.checked_add(24).is_none()
@@ -1304,10 +1364,7 @@ impl Projection<'_> {
             }
         }
         for layer in layers {
-            if cancel() {
-                return Err(Error::Cancelled);
-            }
-            self.sky_band(p, first, layer, low, left)?;
+            self.mark_band(p, first, layer, low, marks, left)?;
         }
         Ok(())
     }
@@ -1396,8 +1453,9 @@ impl Projection<'_> {
         self.enqueue(Cell(0, p), old)
     }
     pub(crate) fn relight_ground(&mut self, cancel: &mut dyn FnMut() -> bool) -> Result<(), Error> {
-        let mut left = self.budget.steps;
+        // The step budget bounds one page or changed column, the edit budget their number.
         for n in 0..self.provisional.len() {
+            let mut left = self.budget.steps;
             self.init_ground(self.provisional[n], &mut left)?;
         }
         // A shaft dug in one transaction shares one reverse stencil per band.
@@ -1429,12 +1487,17 @@ impl Projection<'_> {
                 self.relax_tick([x, tick, z], None)?
             }
         }
+        let mut marks = Marks::new();
         for ([x, z], [first, last]) in shafts {
-            self.edit_sky([x, last, z], first, &mut left, cancel)?;
+            if cancel() {
+                return Err(Error::Cancelled);
+            }
+            let mut left = self.budget.steps;
+            self.mark_sky([x, last, z], first, &mut marks, &mut left)?;
         }
+        self.solve_marks(&marks, cancel)?;
         let mut head = 0;
         while head < self.queue.len() {
-            spend(&mut left, 1)?;
             if cancel() {
                 return Err(Error::Cancelled);
             }

@@ -35,6 +35,7 @@ use bevy::log::error;
 use bevy::mesh::{Mesh, Mesh3d};
 use bevy::pbr::{MeshMaterial3d, StandardMaterial};
 use bevy::prelude::{DetectChanges, DetectChangesMut};
+use bevy::render::renderer::RenderDevice;
 use bevy::state::state_scoped::DespawnOnExit;
 use bevy::tasks::{AsyncComputeTaskPool, IoTaskPool, Task, block_on, poll_once};
 use bevy::transform::components::Transform;
@@ -263,13 +264,28 @@ struct FragmentSet {
     roots: Vec<Entity>,
 }
 
-fn stage_fragments(open: &mut OpenWorld, commands: &mut Commands, scenes: &Scenes, look: &Dress) {
+fn stage_fragments(
+    open: &mut OpenWorld,
+    commands: &mut Commands,
+    scenes: &Scenes,
+    look: &Dress,
+    device: Option<&RenderDevice>,
+) {
     let Some(cover) = open.incoming.as_ref().map(|c| &c.0).or(open.cover.as_ref()) else {
         return;
     };
     if open.rejected(cover) {
         return;
     }
+    // A coming cover keeps the buffers that live fragments are bound to, unless
+    // they belong to another device.
+    let kept = open.incoming.is_none()
+        || open
+            .picture
+            .pages
+            .as_ref()
+            .zip(device)
+            .is_some_and(|(p, d)| p.on(d));
     let models = &mut open.picture.models;
     let count = models.buildings.len();
     models
@@ -303,7 +319,7 @@ fn stage_fragments(open: &mut OpenWorld, commands: &mut Commands, scenes: &Scene
                     commands.entity(e).try_despawn();
                 }
             }
-            if b.live.as_ref().is_some_and(|s| s.ids == ids) && open.incoming.is_none() {
+            if kept && b.live.as_ref().is_some_and(|s| s.ids == ids) {
                 if let Some(p) = b.pending.take() {
                     for e in p.roots {
                         commands.entity(e).try_despawn();
@@ -836,6 +852,7 @@ pub(crate) fn raise_models(
     mut shapes: ResMut<Assets<Mesh>>,
     (mut maps, mut cluster_assets): (MapAssets, ClusterAssets),
     mut graphs: Option<ResMut<Assets<AnimationGraph>>>,
+    device: Option<Res<RenderDevice>>,
 ) {
     let state = &mut *state;
     for open in state.open.iter_mut().chain(&mut state.next) {
@@ -888,7 +905,7 @@ pub(crate) fn raise_models(
             key: scenes.look.key.clone(),
             arrays: picture.arrays.clone(),
         };
-        stage_fragments(open, &mut commands, &scenes, &look);
+        stage_fragments(open, &mut commands, &scenes, &look, device.as_deref());
         for (key, tile) in raise(open, &mut commands, &scenes, &look, &mut cluster_assets) {
             uploads.wait((serial, key), tile);
         }

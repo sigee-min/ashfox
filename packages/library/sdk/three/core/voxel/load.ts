@@ -1,7 +1,7 @@
 import { voxelResidents } from './resident';
 import { loadPoseModule } from '../actorPose';
 import { requireSimulationModule } from '../../../spec/simulation';
-import type { VoxelModelBlock } from './runtime';
+import type { VoxelModelBlock, VoxelRuntime } from './runtime';
 import * as THREE from 'three';
 import { threeAdapter } from '../adapter';
 import { checkVoxel } from '../../../spec/regionalVoxels';
@@ -20,6 +20,7 @@ import type { regionalGeometry } from '../regionalGeometry';
 import type { RegionalSpatial } from '../spatial/regional';
 import type { VoxelContacts } from './contacts';
 import { VoxelPrimaryView } from './visibility';
+import { RegionalLinkError } from '../regionalPrograms';
 import { DeltaError } from '../gameplay/delta/codec';
 import { voxelCover, type VoxelCover, type VoxelSight } from './region';
 import { type VoxelOperations, bindVoxelOperations, VOXEL_BUDGET } from './operations';
@@ -108,18 +109,74 @@ async function voxelWaitForFence(
   checkVoxel(available());
 }
 
+/** Publishes a prepared cover, or releases it. It is published only with every page it draws
+ * itself ready, and the shown cover is let go either way. */
+function voxelExchange(
+  next: VoxelView,
+  valid: () => boolean,
+  publish: () => void,
+  release: () => void,
+) {
+  return (accepted = true) => {
+    try {
+      let ready = false;
+      try {
+        ready = accepted && valid() && next.arena.prepare();
+      } finally {
+        if (!ready) next.release();
+      }
+      if (ready) publish();
+    } finally {
+      release();
+    }
+  };
+}
+
+/** What the shown cover has drawn when the new one is ready is the least the new one may
+ * show. The shown cover draws no further from then, and the new one first draws up to it. */
+async function voxelCatchUp(shown: VoxelRuntime, next: VoxelRuntime, valid: () => boolean) {
+  const release = shown.hold();
+  await shown.settleProjection();
+  await next.catchUp(shown.drawn);
+  if (!next.projectionError || !valid()) return release;
+  release();
+  throw next.projectionError;
+}
+
+/** Frees replaced pages after their fence. It is polled once a frame, so a world disposed
+ * before that frees them at once. */
+function freeVoxelPages(free: () => void, passed: Promise<void>, signal: AbortSignal) {
+  signal.addEventListener('abort', free, { once: true });
+  void passed
+    .catch(() => {})
+    .finally(() => {
+      signal.removeEventListener('abort', free);
+      free();
+    });
+}
+
 function rejectVoxelCover(error: unknown, current: boolean, remember: () => void) {
   if (!current) return;
-  if (error instanceof VoxelPageError && error.intrinsic) remember();
+  // Neither a page the reader can never hold nor a broken program passes on retry.
+  if ((error instanceof VoxelPageError && error.intrinsic) || error instanceof RegionalLinkError)
+    remember();
   throw error;
 }
 
 async function settleVoxelStill(linked: VoxelView, recover: () => Promise<void>) {
-  await recover();
-  await linked.runtime.settleProjection();
+  do {
+    await recover();
+    await linked.runtime.settleProjection();
+  } while (linked.runtime.behind);
   if (linked.runtime.projectionError) throw linked.runtime.projectionError;
   if (!linked.arena.current()) throw new Error('Voxel projection unavailable');
 }
+
+type VoxelLink = (
+  meshes: readonly THREE.Mesh[],
+  current: () => boolean,
+  signal: AbortSignal,
+) => Promise<unknown>;
 
 function stageVoxelCover(
   linked: VoxelView,
@@ -127,7 +184,7 @@ function stageVoxelCover(
     cover: VoxelCover,
     current: () => boolean,
     scope: AbortSignal,
-    prior?: VoxelView['runtime'],
+    shown?: VoxelView,
   ) => Promise<VoxelView>,
   active: VoxelCover,
   select: (keys: Set<string>, pins: ReadonlySet<string>) => VoxelCover,
@@ -135,6 +192,7 @@ function stageVoxelCover(
   renderer: THREE.WebGLRenderer,
   signal: AbortSignal,
   operations: VoxelOperations,
+  link: VoxelLink,
 ) {
   let pending: AbortController | undefined;
   let rejected: { cover: VoxelCover; revision: number; failure: Promise<void> } | undefined;
@@ -160,10 +218,11 @@ function stageVoxelCover(
     },
     { signal },
   );
+  const drawing = () => linked.arena.current() && !linked.runtime.behind;
   // A commit can invalidate an in-flight cover. With no streaming tick during
   // recovery, reopen from the latest simulation root until a view is published.
   const recover = async () => {
-    while (available() && !linked.arena.current()) await advance();
+    while (available() && !drawing()) await advance();
   };
   renderer.domElement.addEventListener(
     'webglcontextrestored',
@@ -172,35 +231,44 @@ function stageVoxelCover(
   );
   const stage = (keys: Set<string>) => {
     const cover = select(keys, active.pins);
-    if (requested.signature !== cover.signature) {
-      requested = cover;
-      pending?.abort();
-    }
+    // A load in flight lands before the newer one starts. A walking eye changes
+    // the wanted cover faster than any cover loads.
+    if (requested.signature !== cover.signature) requested = cover;
     return advance();
   };
   async function prepare(cover: VoxelCover, scope: AbortSignal) {
-    const prior = linked.runtime,
-      revision = prior.revision;
+    const prior = linked.runtime;
     let published = false;
+    let staged: VoxelView | undefined;
+    // Later commits keep the cover. Only a refusal of one of them discards it.
     const valid = () =>
       available() &&
-      (published || (!scope.aborted && prior === linked.runtime && prior.revision === revision));
-    const next = await open(cover, valid, scope, prior);
-    return (accepted = true) => {
-      if (!accepted || !valid()) {
+      (published || (!scope.aborted && prior === linked.runtime && !staged?.runtime.behind));
+    const next = (staged = await open(cover, valid, scope, linked));
+    // Link while the old materials still hold the programs. Released first, three
+    // deletes them and the next frame links each one again before it returns.
+    const release = await link(next.arena.stagedMeshes(), valid, scope)
+      .then(() => voxelCatchUp(prior, next.runtime, valid))
+      .catch((error) => {
         next.release();
-        return;
-      }
+        throw error;
+      });
+    const publish = () => {
       releaseFence();
       fence = voxelUploadFence(gl, next);
       published = true;
+      // One step: the new cover takes the pages it keeps, then the rest leave the scene.
+      next.publish();
+      const free = linked.arena.retire();
+      freeVoxelPages(free, voxelWaitForFence(gl, fence, signal, available), signal);
       linked.release();
       Object.assign(linked, next);
-      linked.publish();
+      linked.runtime.show();
       operations.reindex();
       active = cover;
       rejected = undefined;
     };
+    return voxelExchange(next, valid, publish, release);
   }
   async function replace(pins: ReadonlySet<string>, scope: AbortSignal) {
     pending?.abort();
@@ -228,13 +296,9 @@ function stageVoxelCover(
       .then(() => prepare(cover, scope))
       .then((publish) => publish())
       .catch((error) =>
-        rejectVoxelCover(
-          error,
-          !scope.aborted && available() && revision === linked.runtime.revision,
-          () => {
-            rejected = { cover, revision, failure: loading! };
-          },
-        ),
+        rejectVoxelCover(error, !scope.aborted && available(), () => {
+          rejected = { cover, revision, failure: loading! };
+        }),
       )
       .finally(() => {
         pending = undefined;
@@ -242,10 +306,14 @@ function stageVoxelCover(
       });
     return loading;
   }
-  const settled = () => active.signature === requested.signature && linked.arena.current();
+  const settled = () => active.signature === requested.signature && drawing();
   return {
     stage,
-    settleStill: () => settleVoxelStill(linked, recover),
+    settleStill: async () => {
+      // Commits held for a cover about to land are drawn once that one is shown.
+      if (linked.runtime.holding) await loading?.catch(() => {});
+      await settleVoxelStill(linked, recover);
+    },
     replace,
     has: (key: string) => active.keys.has(key),
     settled,
@@ -359,6 +427,7 @@ async function loadRegionalVoxels(
   models: FragmentModels,
   publish: (cover: RegionalFragmentCover) => void,
   wind: Pick<VoxelMount['wind'], 'voxelTime' | 'voxelWind'>,
+  link: VoxelLink,
   blocks?: readonly VoxelModelBlock[],
 ) {
   const panes = palette.filter((m) => m.surfaceState === 'glass');
@@ -397,7 +466,7 @@ async function loadRegionalVoxels(
     cover: VoxelCover,
     valid: () => boolean,
     scope: AbortSignal,
-    previous?: Awaited<ReturnType<VoxelReader['openVoxels']>>['runtime'],
+    shown?: VoxelView,
   ): Promise<VoxelView> => {
     const owner = new AbortController();
     const pin = AbortSignal.any([scope, owner.signal]);
@@ -433,7 +502,7 @@ async function loadRegionalVoxels(
         cover,
         geometry,
         pin,
-        previous,
+        shown,
       );
       opened.runtime.onPublished = () => {
         contacts.publish();
@@ -458,7 +527,17 @@ async function loadRegionalVoxels(
   const linked = await open(active, current, signal);
   linked.publish();
   const { contacts, operations } = bindVoxelOperations(linked, spatial, source, data);
-  stream = stageVoxelCover(linked, open, active, select, current, renderer, signal, operations);
+  stream = stageVoxelCover(
+    linked,
+    open,
+    active,
+    select,
+    current,
+    renderer,
+    signal,
+    operations,
+    link,
+  );
   const { stage } = stream;
   return {
     operations,
@@ -466,6 +545,7 @@ async function loadRegionalVoxels(
     projectionReady: () =>
       linked.arena.current() &&
       !linked.runtime.pendingProjection &&
+      !linked.runtime.behind &&
       !linked.runtime.projectionError,
     primary: voxelPrimary(linked, operations, meters),
     batches: (): RegionalBlockBatches => contacts.batches,

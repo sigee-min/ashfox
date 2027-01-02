@@ -177,6 +177,7 @@ function voxelCarriers(trim: VoxelTrimTables) {
         pending.get(key)!.add((x & 15) + 16 * (z & 15) + 256 * (y & 15));
       }
   return {
+    wants: (at: readonly number[]) => pending.has(at.join()),
     check(abi: VoxelRecordAbi, at: readonly number[], occupied: number) {
       if (!pending.size) return;
       const key = at.join(),
@@ -186,6 +187,24 @@ function voxelCarriers(trim: VoxelTrimTables) {
     },
     finish: () => checkVoxel(!pending.size),
   };
+}
+
+/** Whether the grid check an earlier read passed still stands. Only a carrier check needs the
+ * occupancy of that grid again. */
+function knownFact(
+  known: ReadonlySet<number> | undefined,
+  fact: number,
+  carriers: ReturnType<typeof voxelCarriers>,
+  at: readonly number[],
+) {
+  return !!known?.has(fact) && !carriers.wants(at);
+}
+
+/** Whether an earlier brick of this read checked the same slice with the same palette. */
+function repeatedSlice(checked: Set<number>, key: number) {
+  const repeated = checked.has(key);
+  checked.add(key);
+  return repeated;
 }
 
 /** The envelope owns external references and bounds. Only Rust decodes the records. */
@@ -198,7 +217,7 @@ function readVoxelRecords(
   visit?: VoxelPaletteVisitor,
 ) {
   const section = regionalVoxelSection(input, layers.length, !!tile);
-  const { directory: d, slice } = section;
+  const { directory: d, slice, passed } = section;
   const palettes = new Map<number, ReturnType<typeof voxelPalette>>();
   const checked = new Set<number>();
   const carriers = voxelCarriers(section.trim);
@@ -215,17 +234,20 @@ function readVoxelRecords(
       palettes.set(palette, row);
     }
     if (input.selected?.has(i) === false) continue;
+    const fact = input.data.length + i;
+    passed.add(fact);
+    if (knownFact(input.known, fact, carriers, at)) {
+      slice(grid);
+      continue;
+    }
     const x = 16 * at[0],
       y = 16 * at[1],
       z = 16 * at[2];
     const dx = originX - x,
       dz = originZ - z;
     // Whole interior bricks often share one bedrock slice and palette.
-    if (tile && dx <= 0 && dz <= 0 && dx + tile.side >= 16 && dz + tile.side >= 16) {
-      const key = palette * input.data.length + grid;
-      if (checked.has(key)) continue;
-      checked.add(key);
-    }
+    const covers = tile && dx <= 0 && dz <= 0 && dx + tile.side >= 16 && dz + tile.side >= 16;
+    if (covers && repeatedSlice(checked, palette * input.data.length + grid)) continue;
     const occupied = voxelResult(
       voxelInput(abi, slice(grid)).grid(
         row.id,
