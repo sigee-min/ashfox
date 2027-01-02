@@ -8,24 +8,22 @@ import type { Bounds2 } from '../frontage';
 import { tileMedia } from './media';
 import { tileColumns, tileDecorations } from './columns';
 import { solidColumns } from '../../structure/bricks';
-import { worldCell } from './shape';
-import type { PlacedStructure, StructureShapeGrid } from './types';
+import { gridMiddle, gridPivot, objectCell, worldCell } from './shape';
+import type { StructureShapeGrid } from './types';
 import { explicitRuns, placedRuns, projectTerrain, type Run } from './volume';
 import { NO_EDITS } from './terrain';
 import type { FlightGroup, RegionalPlan, RegionalTile, TileContent, ZonePlan } from './types';
 
 function excavate(
-  structure: PlacedStructure,
+  bottomTick: number,
+  cellAt: (sx: number, sz: number) => { readonly x: number; readonly z: number },
   columns: ReturnType<typeof solidColumns>,
   width: number,
   side: number,
   at: (tx: number, tz: number) => TileContent,
 ) {
   for (const [index, runs] of columns) {
-    const { x, z } = worldCell(structure, {
-      x: index % width,
-      z: Math.floor(index / width),
-    });
+    const { x, z } = cellAt(index % width, Math.floor(index / width));
     const tx = floorDiv(x, side),
       tz = floorDiv(z, side);
     const cuts = at(tx, tz).cuts;
@@ -35,12 +33,24 @@ function excavate(
       [
         ...(cuts.get(column) ?? []),
         ...runs.map(({ low, high }) => ({
-          low: structure.bottomTick + 2 * low,
-          high: structure.bottomTick + 2 * high,
+          low: bottomTick + 2 * low,
+          high: bottomTick + 2 * high,
         })),
       ].sort((a, b) => a.low - b.low),
     );
   }
+}
+
+function embeddedRuns(grid: StructureShapeGrid) {
+  const depth = -(grid.originY ?? 0);
+  const columns = new Map<number, Run[]>();
+  for (const [col, runs] of solidColumns(grid.voxels)) {
+    const cut = runs.flatMap(({ low, high }) =>
+      low < depth ? [{ low, high: Math.min(high, depth) }] : [],
+    );
+    if (cut.length > 0) columns.set(col, cut);
+  }
+  return columns;
 }
 
 export const indexTiles = (
@@ -48,10 +58,20 @@ export const indexTiles = (
   zones: readonly ZonePlan[],
   flights: readonly FlightGroup[],
   tileBlocks: number,
+  objectGrids: ReadonlyMap<string, StructureShapeGrid> = new Map(),
 ): ReadonlyMap<string, TileContent> => {
   const tiles = new Map<string, TileContent>();
   const written = new Map(
     [...grids].map(([id, grid]) => [id, solidColumns(grid.voxels, 0)] as const),
+  );
+  const embedded = new Map(
+    [...objectGrids].map(
+      ([id, grid]) =>
+        [
+          id,
+          { grid, columns: embeddedRuns(grid), pivot: gridPivot(grid), middle: gridMiddle(grid) },
+        ] as const,
+    ),
   );
   const at = (tx: number, tz: number): TileContent => {
     const key = `${tx},${tz}`;
@@ -86,7 +106,8 @@ export const indexTiles = (
     }
     for (const structure of zone.structures) {
       excavate(
-        structure,
+        structure.bottomTick,
+        (x, z) => worldCell(structure, { x, z }),
         written.get(structure.packId)!,
         grids.get(structure.packId)!.size[0],
         tileBlocks,
@@ -95,6 +116,17 @@ export const indexTiles = (
       for (const content of reached(structure.lot)) content.structures.push(structure);
     }
     for (const object of zone.objects) {
+      const built = embedded.get(object.packId);
+      if (built && built.columns.size > 0) {
+        excavate(
+          object.origin.y + 2 * (built.grid.originY ?? 0),
+          (x, z) => objectCell(object, built.pivot, built.middle, x, z),
+          built.columns,
+          built.grid.size[0],
+          tileBlocks,
+          at,
+        );
+      }
       for (const content of reached(object.footprint)) content.objects.push(object);
     }
   }

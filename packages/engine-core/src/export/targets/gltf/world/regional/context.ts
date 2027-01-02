@@ -20,6 +20,7 @@ import type { StructureShapeGrid } from '../../../../../compiler/world/regional'
 import { contentOf } from '../../../../../compiler/world/regional/lookup';
 import { structureSources } from '../../../../../compiler/world/regional/plan';
 import { measureObject } from '../../../../../compiler/world/regional/measure';
+import { gridMiddle, gridPivot } from '../../../../../compiler/world/regional/shape';
 import type { CompiledModel } from '../../../../../model/compiled';
 import type { WorldAtmosphereWire } from '../../../../../../../library/sdk/spec/lookWire';
 import { blockKind, createCellTable, LAMP_EXTENT_M } from './cells';
@@ -42,27 +43,6 @@ const usedStates = (grid: StructureShapeGrid): Map<number, Descriptor> => {
   return used;
 };
 
-/** Centre of the cells that stand on the ground, which the plan centres in the footprint. */
-const pivotOf = (grid: StructureShapeGrid): readonly [number, number] => {
-  const [width, , depth] = grid.size;
-  let minX = width,
-    maxX = -1,
-    minZ = depth,
-    maxZ = -1,
-    limit = Infinity;
-  for (const i of cellIndices(grid.voxels, 1)) {
-    if (i >= limit) break;
-    const x = i % width,
-      z = Math.floor(i / width) % depth;
-    limit = (Math.floor(i / (width * depth)) + 1) * width * depth;
-    minX = Math.min(minX, x);
-    maxX = Math.max(maxX, x);
-    minZ = Math.min(minZ, z);
-    maxZ = Math.max(maxZ, z);
-  }
-  return maxX < 0 ? [width / 2, depth / 2] : [(minX + maxX + 1) / 2, (minZ + maxZ + 1) / 2];
-};
-
 /** Quarter turns from south, as placements count them; a model without a word looks north. */
 const FORWARD_TURNS = { south: 0, east: 1, north: 2, west: 3 } as const;
 
@@ -82,22 +62,6 @@ export const regionalModelFrame = (model: Exclude<ObjectSource, StructureShapeGr
     lightSockets: sockets.map(filePoint),
     lightParts,
   };
-};
-
-/** Centre of the bounds of every filled cell. */
-const middleOf = (grid: StructureShapeGrid): readonly [number, number] => {
-  const [width, , depth] = grid.size;
-  const xs: number[] = [];
-  const zs: number[] = [];
-  for (const index of cellIndices(grid.voxels, 1)) {
-    if (readCell(grid.voxels, index) <= 0) continue;
-    xs.push(index % width);
-    zs.push(Math.floor(index / width) % depth);
-  }
-  if (xs.length === 0) return [width / 2, depth / 2];
-  const centre = (at: readonly number[]) =>
-    (at.reduce((a, b) => Math.min(a, b)) + at.reduce((a, b) => Math.max(a, b)) + 1) / 2;
-  return [centre(xs), centre(zs)];
 };
 
 /**
@@ -168,8 +132,8 @@ const gridSolid = (grid: StructureShapeGrid, shading: Shading): Solid => {
     light,
     code,
     closed,
-    pivot: pivotOf(grid),
-    middle: middleOf(grid),
+    pivot: gridPivot(grid),
+    middle: gridMiddle(grid),
     forward: 0,
     crown: measureObject(grid, blockMeters).crown,
   };

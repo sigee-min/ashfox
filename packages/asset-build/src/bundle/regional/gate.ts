@@ -285,7 +285,12 @@ export const createWorldGate = (header: RegionalHeader, read: (path: string) => 
     if (draws > MAX_TILE_DRAWS) {
       refuseWorld(`${name} draws ${draws} times without buildings and residents`);
     }
-    return placements.filter(({ id }) => id.startsWith('lot:')).flatMap(floors);
+    return placements
+      .filter(
+        ({ id, archetype }) =>
+          id.startsWith('lot:') || Boolean(header.archetypes[archetype]!.fragments),
+      )
+      .flatMap(floors);
   };
 };
 

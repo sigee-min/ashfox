@@ -21,6 +21,8 @@ import {
   type RegionalInput,
   type RegionalPlan,
   type RegionalResult,
+  type StructureShapeGrid,
+  type ZonePlan,
 } from './types';
 import { lightZones } from './roadLights';
 import { dressZone, layZone, type ZoneStats } from './zone';
@@ -149,6 +151,25 @@ function planExterior(input: RegionalInput, domain: WorldTerrain, shore: number)
   return { rootLevel, rivers };
 }
 
+function embeddedObjectGrids(input: RegionalInput, zones: readonly ZonePlan[]) {
+  const grids = new Map<string, StructureShapeGrid>();
+  const add = (id: string, file: string) => {
+    if (grids.has(id)) return;
+    const source = input.objectOf(file);
+    if ('voxels' in source && (source.originY ?? 0) < 0) grids.set(id, source);
+  };
+  for (const zone of zones) for (const [id, file] of zone.kit) add(id, file);
+  for (const { use, span } of [
+    ...input.intent.populates,
+    ...input.intent.ats.filter((b) => b.use.kind !== 'structure'),
+  ]) {
+    if (use.kind === 'block') continue;
+    const kind = use.kind === 'actor' || use.kind === 'light' ? use.kind : 'prop';
+    add(use.id, contentOf(input.packs, use, kind, span).object);
+  }
+  return grids;
+}
+
 export const planRegionalWorld = (input: RegionalInput): RegionalResult => {
   try {
     const terrain = resolveTerrain(input.intent, input.packs);
@@ -195,7 +216,13 @@ export const planRegionalWorld = (input: RegionalInput): RegionalResult => {
       start: planStart(input.intent, zones),
       waterKinds: waterKindsOf(terrain),
       flights,
-      tiles: indexTiles(grids, zones, flights, terrain.tileBlocks),
+      tiles: indexTiles(
+        grids,
+        zones,
+        flights,
+        terrain.tileBlocks,
+        embeddedObjectGrids(input, zones),
+      ),
       stats,
     };
     const plan = { ...laidOut, warnings: [...heard, ...unheardRules(input, laidOut)] };
