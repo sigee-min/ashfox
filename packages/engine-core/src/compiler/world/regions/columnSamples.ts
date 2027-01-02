@@ -1,6 +1,6 @@
 /**
  * Ownership: how the flood of a world's cuts remembers the ground it has evaluated.
- * Guarantees: a column costs twenty bytes outside the old generation, in the tiles that were read.
+ * Guarantees: a column costs forty bytes outside the old generation, in the tiles that were read.
  * A cut stays a cut.
  */
 import { floorDiv } from './coords';
@@ -15,14 +15,14 @@ export interface ColumnSample {
   readonly root: number;
 }
 
-/** Five words a column: marks and kind, height, level, flow, root. */
+/** Five numbers a column: marks and kind, height, level, flow, root. A flow need not be whole. */
 const STRIDE = 5;
 const HELD = 1;
 const CUT = 2;
 
 export interface ColumnSamples {
   readonly side: number;
-  readonly pages: Map<string, Int32Array>;
+  readonly pages: Map<string, Float64Array>;
 }
 
 export const columnSamples = (side: number): ColumnSamples => ({ side, pages: new Map() });
@@ -58,7 +58,7 @@ export const holdColumnSample = (
 ): void => {
   const { tile, at } = slot(side, x, z);
   let page = pages.get(tile);
-  if (!page) pages.set(tile, (page = new Int32Array(STRIDE * side * side)));
+  if (!page) pages.set(tile, (page = new Float64Array(STRIDE * side * side)));
   page.set([(kind << 2) | (cut ? CUT : HELD), height, level, flow, root], at);
 };
 
