@@ -17,6 +17,7 @@ import { endStreets } from './ends';
 import { fail, fillBounds, gridIndex, isLandCell, isSafeCoord } from './grid';
 import { finishLot } from './interval';
 import { doorOf, solveLots, type DoorLog, type SolvedLots } from './lots';
+import type { WalkMemo } from './doors';
 import { solveNetwork, type Builder } from './network';
 import type { Network } from './networkState';
 import { groundFor } from './places';
@@ -25,6 +26,7 @@ import type { FrontageError, FrontageInput, FrontageResult, LotRequest, UsableGr
 export { forEachStreetCell, lateralOf, widthAt, widthProfile } from './crossSection';
 export { coverAt, crossOffsets, sideOf } from './grid';
 export { toWater } from './waterfront';
+export type { WalkMemo } from './doors';
 export type {
   Band,
   Bounds2,
@@ -241,7 +243,10 @@ const departures = (
 };
 
 /** Solves plazas, streets, squares, global distances and exact-count lots. */
-export const solveFrontage = (input: FrontageInput): FrontageResult => {
+export const solveFrontage = (
+  input: FrontageInput,
+  walkMemo: WalkMemo = new Map(),
+): FrontageResult => {
   const { grid, zone, tileBlocks, maxCutFill } = input;
   if (!Number.isInteger(input.seed)) return fail('invalid_input', 'invalid_seed');
   if (!Number.isInteger(tileBlocks) || tileBlocks < 1)
@@ -261,7 +266,7 @@ export const solveFrontage = (input: FrontageInput): FrontageResult => {
   const network = solveNetwork(input);
   if (!network.ok) return network;
   const { builder } = network;
-  const doorLog: DoorLog = { shapes: new Map(), walks: new Map() };
+  const doorLog: DoorLog = { shapes: new Map(), walks: walkMemo };
   let solved = growUntilPlaced(input, builder, doorLog);
   if (!solved.ok) return solved;
   const undo = builder.close();

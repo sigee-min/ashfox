@@ -53,6 +53,9 @@ interface Arena {
   heapSize: number;
   best: Map<number, number>;
   alt: Map<number, number>;
+  laidStamp: Int32Array;
+  laidY: Int32Array;
+  stamp: number;
 }
 
 interface Ctx {
@@ -83,6 +86,9 @@ const createArena = (cap = 1024): Arena => ({
   heapSize: 0,
   best: new Map(),
   alt: new Map(),
+  laidStamp: new Int32Array(0),
+  laidY: new Int32Array(0),
+  stamp: 0,
 });
 
 const cmpNode = (a: Arena, i: number, j: number): number => {
@@ -344,16 +350,38 @@ const checkGoal = (run: PortRun, cur: number, cCol: number, cY: number): boolean
   return matched;
 };
 
-/** Whether the walk up to `cur` has already laid (x, z) at another height. */
-const laidAtOtherY = (ctx: Ctx, cur: number, x: number, z: number, y: number): boolean => {
+const resetArena = (a: Arena, cols: number): void => {
+  a.count = 0;
+  a.heapSize = 0;
+  a.best.clear();
+  a.alt.clear();
+  if (a.laidStamp.length >= cols) return;
+  a.laidStamp = new Int32Array(cols);
+  a.laidY = new Int32Array(cols);
+  a.stamp = 0;
+};
+const stampLaid = (ctx: Ctx, cur: number): void => {
   const { index, arena: a, width } = ctx;
-  let laid: number | undefined;
-  for (let id = cur; id !== -1; id = a.d[id * S + 7]) {
-    const dx = x - O.colX(index, a.d[id * S]);
-    const dz = z - O.colZ(index, a.d[id * S]);
-    if (dx >= 0 && dx < width && dz >= 0 && dz < width) laid = a.d[id * S + 1];
+  if (a.stamp >= 0x7fffffff) {
+    a.laidStamp.fill(0);
+    a.stamp = 0;
   }
-  return laid !== undefined && laid !== y;
+  const stamp = ++a.stamp;
+  const { depth, bounds } = index;
+  for (let id = cur; id !== -1; id = a.d[id * S + 7]) {
+    const base = a.d[id * S];
+    const y = a.d[id * S + 1];
+    const maxDx = Math.min(width, bounds.maxX - O.colX(index, base) + 1);
+    const maxDz = Math.min(width, bounds.maxZ - O.colZ(index, base) + 1);
+    for (let dx = 0; dx < maxDx; dx += 1) {
+      const row = base + dx * depth;
+      for (let dz = 0; dz < maxDz; dz += 1) {
+        const ci = row + dz;
+        a.laidStamp[ci] = stamp;
+        a.laidY[ci] = y;
+      }
+    }
+  }
 };
 
 /**
@@ -361,12 +389,12 @@ const laidAtOtherY = (ctx: Ctx, cur: number, x: number, z: number, y: number): b
  * the walk cannot lie there.
  */
 const layCell = (run: PortRun, cur: number, x: number, z: number, y: number): number | null => {
-  const { index } = run.ctx;
+  const { index, arena: a } = run.ctx;
   if (!O.inBounds(index.bounds, x, z)) return null;
   const ci = O.colIndex(index, x, z);
   if (run.thresholdCols.has(ci)) return null;
   if (run.stoopCols.has(ci) && y !== run.port.threshold.y) return null;
-  if (cur !== -1 && laidAtOtherY(run.ctx, cur, x, z, y)) return null;
+  if (cur !== -1 && a.laidStamp[ci] === a.stamp && a.laidY[ci] !== y) return null;
   const isGoal = O.hasPublicAt(index, ci, y);
   const blocker = O.checkWalkCell(index, x, z, y, run.port.headroomTicks, isGoal);
   if (blocker) {
@@ -435,8 +463,8 @@ const tryNeighbor = (run: PortRun, cur: number, cCol: number, dirIdx: number, dy
 
 const expandNode = (run: PortRun, cur: number, cCol: number): void => {
   const { index, arena: a, radius } = run.ctx;
-  const cx = O.colX(index, cCol);
-  const cz = O.colZ(index, cCol);
+  stampLaid(run.ctx, cur);
+  const [cx, cz] = [O.colX(index, cCol), O.colZ(index, cCol)];
   const dist = a.d[cur * S + 3] + 1;
   for (let dirIdx = 0; dirIdx < 4; dirIdx += 1) {
     const dir = CARDINAL_DIRS[dirIdx];
@@ -582,10 +610,7 @@ const solvePort = (
   const env = inspectDoorway(index, reserved, port);
   if (env.blockers.length > 0) return fail(port, env.blockers[0].reason, env.blockers);
   if (index.publicTargets.size === 0) return fail(port, 'no-public-target');
-  a.count = 0;
-  a.heapSize = 0;
-  a.best.clear();
-  a.alt.clear();
+  resetArena(a, index.targetDist.length);
   const run: PortRun = {
     ctx,
     reserved,
