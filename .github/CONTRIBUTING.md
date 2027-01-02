@@ -94,7 +94,8 @@ New tests run by default. Nightly cases and tool requirements live in `scripts/c
 
 Pull requests select changed workspaces and their transitive consumers.
 Engine changes reach integration tests through package dependencies. CLI changes do not select the engine workspace. Shared and
-unknown paths select the full suite. Main runs the full standard suite.
+unknown paths select the full suite. Main runs the full standard suite, unless a green pull
+request run of this repository already tested the same tree; then its test shards run no files.
 Static checks, product validation and delivery checks run independently.
 Only current main pushes publish caches.
 
