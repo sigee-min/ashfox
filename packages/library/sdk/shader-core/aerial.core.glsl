@@ -25,18 +25,29 @@ float ashfoxHeightFogOpticalDepth(float dist, float camY, float worldY, float re
   return rho * d * (below + (1.0 - below) * exp(-k * h0) * hTerm);
 }
 
-// Distance before the first participating medium, in metres.
-vec4 ashfoxEvalAerialFog(float clearAirM, float dist, float camY, float worldY, float refY, float density, float heightFalloff, float mistAltitude, float mistDensity, vec3 skyScatter, float skyAccess, float cameraSubterranean) {
-  if (dist <= clearAirM) { return vec4(0.0, 0.0, 0.0, 0.0); }
-  float y0 = mix(camY, worldY, clearAirM / dist);
+// Share of a sight line past the clear air. It starts at zero.
+float ashfoxAerialOnset(float clearAirM, float dist) {
+  return dist > clearAirM ? 1.0 - clearAirM / dist : 0.0;
+}
+
+// Opacity of height fog and valley mist beyond the clear air, in metres. The onset
+// scales the optical depth, so the veil leaves zero without a kink.
+float ashfoxAerialVeil(float clearAirM, float dist, float camY, float worldY, float refY, float density, float heightFalloff, float mistAltitude, float mistDensity) {
+  float onset = ashfoxAerialOnset(clearAirM, dist);
+  if (onset <= 0.0) { return 0.0; }
+  float y0 = mix(worldY, camY, onset);
   float segDist = dist - clearAirM;
   float od = ashfoxHeightFogOpticalDepth(segDist, y0, worldY, refY, density, heightFalloff);
   od += ashfoxHeightFogOpticalDepth(segDist, y0, worldY, mistAltitude, mistDensity, max(heightFalloff * 3.0, 0.04));
-  if (od <= 0.0) { return vec4(0.0, 0.0, 0.0, 0.0); }
-  float fogAlpha = saturate(1.0 - exp(-od));
+  return min(1.0 - exp(-od * onset), 0.96);
+}
+
+vec4 ashfoxEvalAerialFog(float clearAirM, float dist, float camY, float worldY, float refY, float density, float heightFalloff, float mistAltitude, float mistDensity, vec3 skyScatter, float skyAccess, float cameraSubterranean) {
+  float fogAlpha = ashfoxAerialVeil(clearAirM, dist, camY, worldY, refY, density, heightFalloff, mistAltitude, mistDensity);
+  if (fogAlpha <= 0.0) { return vec4(0.0, 0.0, 0.0, 0.0); }
   float subMix = ashfoxAerialSubMix(skyAccess, cameraSubterranean);
   vec3 inscatter = ashfoxAerialSubShadow(skyScatter, subMix);
-  return vec4(inscatter, min(fogAlpha, 0.96));
+  return vec4(inscatter, fogAlpha);
 }
 
 // Shared zero-loop physical-sky aerial perspective, height fog, and valley mist (Three.js).

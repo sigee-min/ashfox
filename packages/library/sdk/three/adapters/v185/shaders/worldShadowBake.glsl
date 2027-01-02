@@ -69,7 +69,8 @@ vec4 ashfoxCascadeOrthoFor(int idx) {
   return uAshfoxCascadeOrtho[3];
 }
 
-float ashfoxPcssCloudAtten() {
+// Cloud share of the direct sun, apart from the shadow maps and their reach.
+float ashfoxCloudSunAtSurface() {
   vec3 sunDir = normalize(uAshfoxSunVisDir.xyz);
   return ashfoxSampleCloudTransmittanceField(
     uAshfoxCloudFieldTex,
@@ -103,12 +104,11 @@ float ashfoxGetCsmShadowPcss(
   float shadowRadius,
   vec4 shadowCoord
 ) {
-  float cloudTrans = ashfoxPcssCloudAtten();
   vec4 rawShadowCoord = shadowCoord;
   shadowCoord.xyz /= shadowCoord.w;
   shadowCoord.z += shadowBias;
   bool inFrustum = shadowCoord.x >= 0.0 && shadowCoord.x <= 1.0 && shadowCoord.y >= 0.0 && shadowCoord.y <= 1.0;
-  if (!inFrustum || shadowCoord.z > 1.0) return cloudTrans;
+  if (!inFrustum || shadowCoord.z > 1.0) return 1.0;
   vec2 texelSize = vec2(1.0) / shadowMapSize;
   float phi = interleavedGradientNoise(gl_FragCoord.xy) * PI2;
   int idx = ashfoxFindCascadeIndex(rawShadowCoord);
@@ -135,7 +135,7 @@ float ashfoxGetCsmShadowPcss(
         blockerCount += 1.0;
       }
     }
-    if (blockerCount <= 0.0) return cloudTrans;
+    if (blockerCount <= 0.0) return 1.0;
     float avgBlockerM = blockerSumM / blockerCount;
     float penumbraM = ashfoxSunVisPenumbraMeters(avgBlockerM, receiverDistM, uAshfoxSunVisParams.x, uAshfoxSunVisParams.y);
     filterRadius = ashfoxSunVisPenumbraUv(penumbraM, ortho.x, texelSize.x, uAshfoxSunVisParams.z, uAshfoxSunVisParams.w);
@@ -149,7 +149,7 @@ float ashfoxGetCsmShadowPcss(
     shadow += texture(shadowMap, vec3(shadowCoord.xy + offset, shadowCoord.z));
   }
   shadow /= float(taps);
-  return mix(1.0, shadow, shadowIntensity) * cloudTrans;
+  return mix(1.0, shadow, shadowIntensity);
 }
 #else
 float ashfoxGetCsmShadowPcss(
@@ -160,12 +160,11 @@ float ashfoxGetCsmShadowPcss(
   float shadowRadius,
   vec4 shadowCoord
 ) {
-  float cloudTrans = ashfoxPcssCloudAtten();
   vec4 rawShadowCoord = shadowCoord;
   shadowCoord.xyz /= shadowCoord.w;
   shadowCoord.z += shadowBias;
   bool inFrustum = shadowCoord.x >= 0.0 && shadowCoord.x <= 1.0 && shadowCoord.y >= 0.0 && shadowCoord.y <= 1.0;
-  if (!inFrustum || shadowCoord.z > 1.0) return cloudTrans;
+  if (!inFrustum || shadowCoord.z > 1.0) return 1.0;
   vec2 texelSize = vec2(1.0) / shadowMapSize;
   float phi = ashfoxSunVisHash21(gl_FragCoord.xy) * PI2;
   int idx = ashfoxFindCascadeIndex(rawShadowCoord);
@@ -185,7 +184,7 @@ float ashfoxGetCsmShadowPcss(
       blockerCount += 1.0;
     }
   }
-  if (blockerCount <= 0.0) return cloudTrans;
+  if (blockerCount <= 0.0) return 1.0;
   float avgBlockerM = blockerSumM / blockerCount;
   float penumbraM = ashfoxSunVisPenumbraMeters(avgBlockerM, receiverDistM, uAshfoxSunVisParams.x, uAshfoxSunVisParams.y);
   float filterRadius = ashfoxSunVisPenumbraUv(penumbraM, ortho.x, texelSize.x, uAshfoxSunVisParams.z, uAshfoxSunVisParams.w);
@@ -197,7 +196,7 @@ float ashfoxGetCsmShadowPcss(
     shadow += step(shadowCoord.z, depth);
   }
   shadow /= float(filterTaps);
-  return mix(1.0, shadow, shadowIntensity) * cloudTrans;
+  return mix(1.0, shadow, shadowIntensity);
 }
 #endif
 #endif

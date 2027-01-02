@@ -265,24 +265,14 @@ fn ashfoxCloudOpticalDepth(worldPos: vec3<f32>, sunDir: vec3<f32>, altitude: f32
     var t: f32 = tEnter + (f32(i) + 0.5) * stepLen;
     var wp: vec3<f32> = worldPos + rayDir * t;
     var h01: f32 = clamp((wp.y - baseAlt) / slabThick, 0.0, 1.0);
-    od += ashfoxSampleCloudDensity(wp * invScale + windOffset, h01, effCover, effDensity, stormDeck, 0.55) * (stepLen * sigmaEff);
+    od += ashfoxSampleCloudDensity(wp * invScale + windOffset, h01, effCover, effDensity, stormDeck, 0.0) * (stepLen * sigmaEff);
   }
   return max(od, 0.0);
 }
 
-// Converts integrated solar optical depth (already contrast-weighted) into bounded direct transmittance.
-fn ashfoxCloudTransmittanceFromDepth(opticalDepth: f32, contrast: f32, sunY: f32) -> f32 {
-  if (opticalDepth <= 0.0001 || sunY <= 0.004) { return 1.0; }
-  var horizonFade: f32 = smoothstep(0.004, 0.10, sunY);
-  return mix(1.0, clamp(exp(-opticalDepth), 0.0, 1.0), horizonFade);
-}
-
-// Direct world-space cloud shadow transmittance toward sunDir (no 2D plane approximations).
-fn ashfoxCloudTransmittance(worldPos: vec3<f32>, sunDir: vec3<f32>, altitude: f32, coverage: f32, density: f32, contrast: f32, storm: f32, time: f32, windDir: vec2<f32>, windSpeed: f32, lightSteps: i32) -> f32 {
-  if (sunDir.y <= 0.004 || coverage <= 0.001 || density <= 0.001 || lightSteps <= 0) {
-    return 1.0;
-  }
-  var layer: vec4<f32> = ashfoxCloudLayerState(coverage, density, contrast, storm);
+// Share of the direct sun that reaches a world point under the deck: 1 in clear air and 0.62 in a
+// full shadow. The deck scatters much of the beam forward, so the edge follows the optical depth softly.
+fn ashfoxCloudSunlight(worldPos: vec3<f32>, sunDir: vec3<f32>, altitude: f32, coverage: f32, density: f32, contrast: f32, storm: f32, time: f32, windDir: vec2<f32>, windSpeed: f32, lightSteps: i32) -> f32 {
   var od: f32 = ashfoxCloudOpticalDepth(
     worldPos,
     sunDir,
@@ -296,7 +286,7 @@ fn ashfoxCloudTransmittance(worldPos: vec3<f32>, sunDir: vec3<f32>, altitude: f3
     windSpeed,
     lightSteps
   );
-  return ashfoxCloudTransmittanceFromDepth(od, layer.z, sunDir.y);
+  return 1.0 - 0.38 * (1.0 - exp(-0.5 * od)) * smoothstep(0.004, 0.10, sunDir.y);
 }
 // @ashfox:generated-end cloudDensity
 

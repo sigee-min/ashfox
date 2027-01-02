@@ -11,7 +11,7 @@ void main() {
   vec2 hitXZ = (vUv - 0.5) / max(uAshfoxCloudFieldWindow.z, 0.00001) + uAshfoxCloudFieldWindow.xy;
   vec3 worldPos = vec3(hitXZ.x, uAshfoxCloudFieldWindow.w, hitXZ.y);
   vec3 sunDir = normalize(uAshfoxSunVisDir.xyz);
-  float t = ashfoxCloudTransmittance(
+  float t = ashfoxCloudSunlight(
     worldPos,
     sunDir,
     uAshfoxCloudShadow.x,

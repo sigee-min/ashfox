@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { SunVisibilityTierSpec } from '../../../spec/quality';
+import { STOCK_ART_TARGETS, type SunVisibilityTierSpec } from '../../../spec/quality';
 import {
   SUN_VISIBILITY_DEFAULT_ANGULAR_RADIUS_RAD,
   SUN_VISIBILITY_DEPTH_REJECT_SIGMA_M,
@@ -27,6 +27,7 @@ interface SunVisibilityUniforms {
   readonly uAshfoxSunVisDir: { value: THREE.Vector4 };
   readonly uAshfoxSunVisSunColor: { value: THREE.Color };
   readonly uAshfoxShaftParams: { value: THREE.Vector4 };
+  readonly uAshfoxShaftClearAirM: { value: number };
 }
 
 const SUN_VIS_MAX_CASCADES = 4;
@@ -77,6 +78,7 @@ export function createSunVisUniforms(tierSpec: SunVisibilityTierSpec): SunVisibi
         SUN_VISIBILITY_DEPTH_REJECT_SIGMA_M,
       ),
     },
+    uAshfoxShaftClearAirM: { value: STOCK_ART_TARGETS.clearAirMinM },
   };
 }
 
@@ -101,6 +103,7 @@ export function syncSunVisUniformValues(
   target.uAshfoxSunVisDir.value.copy(source.uAshfoxSunVisDir.value);
   target.uAshfoxSunVisSunColor.value.copy(source.uAshfoxSunVisSunColor.value);
   target.uAshfoxShaftParams.value.copy(source.uAshfoxShaftParams.value);
+  target.uAshfoxShaftClearAirM.value = source.uAshfoxShaftClearAirM.value;
 }
 
 export { SUN_VIS_MAX_CASCADES, defaultWindDir, type SunVisibilityUniforms };

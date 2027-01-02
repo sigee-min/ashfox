@@ -21,9 +21,13 @@ uniform vec4 uAshfoxSunVisDir;
 uniform float toneMappingExposure;
 uniform vec3 uAshfoxSunVisSunColor;
 uniform vec4 uAshfoxShaftParams;
+uniform float uAshfoxShaftClearAirM;
 uniform mat4 uInvProjection;
 uniform mat4 uCameraMatrixWorld;
 uniform vec2 uCameraNearFar;
+
+// @ashfox:generated-start aerial
+// @ashfox:generated-end aerial
 
 float ashfoxShaftLinearViewDepth(float depthSample) {
   float ndcZ = depthSample * 2.0 - 1.0;
@@ -145,8 +149,8 @@ void main() {
     viewTrans *= stepTrans;
   }
 
-  // Preserve foreground/midground silhouette shade contrast while open sky and air gaps hold full shafts.
-  float occlDistFade = mix(0.08, 1.0, smoothstep(24.0, 88.0, linearDepthM));
-  vec3 radiance = uAshfoxSunVisSunColor * (scatterAcc * 3.4 * occlDistFade) * daylightGate;
+  // A surface receives shaft light with the haze, so the clear air stays clear. Open sky holds it all.
+  float onset = rawDepth < 1.0 ? ashfoxAerialOnset(uAshfoxShaftClearAirM, rayLen) : 1.0;
+  vec3 radiance = uAshfoxSunVisSunColor * (scatterAcc * 3.4 * onset) * daylightGate;
   gl_FragColor = vec4(radiance * toneMappingExposure, linearDepthM);
 }

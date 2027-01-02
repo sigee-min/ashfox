@@ -13,7 +13,7 @@ export const STOCK_ART_TARGETS = Object.freeze({
   dryRoughnessMin: 0.78,
   dryRoughnessMax: 0.95,
   wetRoughnessMin: 0.04,
-  clearAirMinM: 40,
+  clearAirMinM: 60,
   luminanceToleranceMin: 0.08,
   luminanceToleranceMax: 0.12,
   defaultLuminanceTolerance: 0.1,

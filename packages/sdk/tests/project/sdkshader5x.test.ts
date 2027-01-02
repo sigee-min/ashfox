@@ -191,14 +191,16 @@ export function run(brokenStock: boolean) {
   ok(draw(false, [], '', false, 0).light > 0, 'open iris emits');
   eq(draw(false, [], '', false, 1).light, 0, 'closed lids select the dark emissive tile');
   const noSun = '#define ASHFOX_POM_SHADOW_STEPS 1\nfloat ashfoxSunTransmission = 0.0;\n';
-  const pcssShadow = '#define ASHFOX_CSM_PCSS\nfloat ashfoxGetCsmShadowPcss(sampler2DShadow m, vec2 s, float i, float b, float r, vec4 c) { return 0.0; }\n';
+  const pcss = (shadow: string, cloud: string) => '#define ASHFOX_CSM_PCSS\nfloat ashfoxGetCsmShadowPcss(sampler2DShadow m, vec2 s, float i, float b, float r, vec4 c) { return ' + shadow + '; }\nfloat ashfoxCloudSunAtSurface() { return ' + cloud + '; }\n';
   for (const cascaded of [false, true]) {
     const before = draw(cascaded, lamps, '', true), after = draw(cascaded, lamps);
     ok(after.px.every((v, i) => Math.abs(v - before.px[i]!) <= 1), 'same picture ' + cascaded);
     ok(draw(cascaded, []).light > 0, 'sun ' + cascaded);
     eq(draw(cascaded, [], noSun).light, 0, 'sun transmission ' + cascaded);
   }
-  eq(draw(true, [], pcssShadow).light, 0, 'cascades take the PCSS lookup when defined');
+  eq(draw(true, [], pcss('0.0', '1.0')).light, 0, 'cascades take the PCSS lookup when defined');
+  ok(draw(true, [], pcss('1.0', '1.0')).light > 0, 'open sky');
+  eq(draw(true, [], pcss('1.0', '0.0')).light, 0, 'cloud light is apart from the shadow lookup');
   const raw = CSMShader.lights_fragment_begin;
   const create = () => hooks.createCsm({ camera: new THREE.PerspectiveCamera(), parent: new THREE.Scene() });
   create();

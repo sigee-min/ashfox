@@ -91,7 +91,7 @@ registerTest(
     for (const s of stages) {
       const fogIdx = aerialExprs.length;
       aerialExprs.push(
-        `ashfoxEvalNativeAerial(40.0, vec3(0.0,20.0,0.0), vec3(2000.0,20.0,0.0), ${gf(s.refY)}, ${gf(s.density)}, ${gf(s.falloff)}, ${gv(s.mist)}, ${s.basis.map(gv).join(', ')}, ${gv(s.sunDir)}, 1.0, 0.0)`,
+        `ashfoxEvalNativeAerial(60.0, vec3(0.0,20.0,0.0), vec3(2000.0,20.0,0.0), ${gf(s.refY)}, ${gf(s.density)}, ${gf(s.falloff)}, ${gv(s.mist)}, ${s.basis.map(gv).join(', ')}, ${gv(s.sunDir)}, 1.0, 0.0)`,
       );
       const skyIdx = aerialExprs.length;
       aerialExprs.push(
@@ -123,8 +123,8 @@ registerTest(
       `vec4(ashfoxEvalPhysicalSky(vec3(0.0,1.0,0.0), ${gv(sunDir(-14))}, vec3(1.0,0.96,0.9), vec3(0.02,0.03,0.05), vec3(0.02,0.03,0.05), 0.25, 0.35, ${SKY_SAMPLES.view}, ${SKY_SAMPLES.sun}), 1.0)`,
       `ashfoxEvalCloudLayers(0, vec3(0.0,0.5,0.86), ${gv(sunDir(40))}, vec3(1.0,0.95,0.88), vec3(0.6,0.72,0.85), vec3(0.18,0.38,0.72), 0.6, 1.0, 1.0, 220.0, 10.0, 3)`,
       `ashfoxEvalCloudLayers(3, normalize(vec3(0.35,0.55,0.75)), ${gv(sunDir(40))}, vec3(1.0,0.95,0.88), vec3(0.6,0.72,0.85), vec3(0.18,0.38,0.72), 0.65, 1.0, 1.0, 220.0, 12.0, 3)`,
-      `ashfoxEvalAerialFog(40.0, 120.0, 2.0, 2.0, 0.0, 0.002, 0.015, 0.0, 0.0, vec3(0.45,0.58,0.75), 1.0, 0.0)`,
-      `ashfoxEvalAerialFog(40.0, 120.0, 2.0, 2.0, 0.0, 0.002, 0.015, 0.0, 0.0, vec3(0.45,0.58,0.75), 0.0, 1.0)`,
+      `ashfoxEvalAerialFog(60.0, 120.0, 2.0, 2.0, 0.0, 0.002, 0.015, 0.0, 0.0, vec3(0.45,0.58,0.75), 1.0, 0.0)`,
+      `ashfoxEvalAerialFog(60.0, 120.0, 2.0, 2.0, 0.0, 0.002, 0.015, 0.0, 0.0, vec3(0.45,0.58,0.75), 0.0, 1.0)`,
     ];
     // Reversing 10 m/s for five seconds is offset by a 100 m observer translation.
     const drift = skyExprs.length;
@@ -137,7 +137,7 @@ registerTest(
         `ashfoxEvalCloudVolume(32,4,vec3(${gf(x)},0.0,0.0),normalize(vec3(0.35,0.55,0.75)),${gv(sunDir(40))},vec3(1.0),vec3(0.6,0.72,0.85),vec3(0.18,0.38,0.72),0.65,1.0,1.0,220.0,5.0,vec2(${gf(wind)},0.0),10.0,3)`,
       );
     }
-    const clearDists = [0, 39.99, 40, 40.01, 100, 256, 1000] as const;
+    const clearDists = [0, 59.9, 60, 60.1, 100, 256, 1000] as const;
     const oracleRays = [
       [2, 2],
       [2, 50],
@@ -147,7 +147,7 @@ registerTest(
     for (const [cy, wy] of oracleRays) {
       for (const d of clearDists) {
         skyExprs.push(
-          `ashfoxEvalAerialFog(40.0, ${gf(d)}, ${gf(cy)}, ${gf(wy)}, 0.0, 0.0024, 0.01, 11.0, 0.00036, vec3(0.4,0.5,0.7), 1.0, 0.0)`,
+          `ashfoxEvalAerialFog(60.0, ${gf(d)}, ${gf(cy)}, ${gf(wy)}, 0.0, 0.0024, 0.01, 11.0, 0.00036, vec3(0.4,0.5,0.7), 1.0, 0.0)`,
         );
       }
     }
@@ -234,20 +234,20 @@ registerTest(
       { rho: 0.00036, k: 0.04, top: 11 }, // k is the mist's floor
     ];
     const fogAlpha = (d: number, cy: number, wy: number, steps: number): number => {
-      const ds = (d - 40) / steps;
+      const ds = (d - 60) / steps;
       let depth = 0;
       for (let i = 0; i < steps; i++) {
-        const y = cy + ((wy - cy) * (40 + (i + 0.5) * ds)) / d;
+        const y = cy + ((wy - cy) * (60 + (i + 0.5) * ds)) / d;
         for (const { rho, k, top } of layers)
           depth += rho * Math.exp(-k * Math.max(y - top, 0)) * ds;
       }
-      return 1 - Math.exp(-depth);
+      return 1 - Math.exp(-depth * (1 - 60 / d)); // the onset leaves zero without a kink
     };
     let stepError = 0;
     oracleRays.forEach(([cy, wy], ri) => {
       clearDists.forEach((d, di) => {
         const g = skyRows![oracleBase + ri * clearDists.length + di]!;
-        if (d <= 40) return assert.deepEqual([...g], [0, 0, 0, 0], `clear near air d=${d}`);
+        if (d <= 60) return assert.deepEqual([...g], [0, 0, 0, 0], `clear near air d=${d}`);
         const ref = [0.4, 0.5, 0.7, fogAlpha(d, cy, wy, 1024)];
         stepError = Math.max(stepError, Math.abs(ref[3]! - fogAlpha(d, cy, wy, 2048)));
         const ok = ref.every((v, c) => Math.abs(g[c]! - v) <= 1e-4);

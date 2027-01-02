@@ -15,16 +15,21 @@ export const CLOUD_VOLUME_CONFIG = Object.freeze({
   baseWindDirZ: 0.39,
   baseWindSpeedMps: 7.5,
   rainWindBoostMps: 11.0,
-  fieldSize: 256,
-  fieldSpanM: 512,
-  fieldLightSteps: 4,
+  fieldSize: 512,
+  fieldSpanM: 4096,
+  fieldLightSteps: 6,
 });
 
-/** Writes texel-snapped world-space cloud-base window `(centerX, centerZ, invSpan, baseAlt)`. */
+/**
+ * Writes the cloud-base window `(centerX, centerZ, invSpan, baseAlt)` of the sun field. Its texels are
+ * fixed to the clouds, not to the ground, so one bake glides with the wind without a step.
+ */
 export function computeCloudFieldWindow(
   camPos: THREE.Vector3,
   sunDir: THREE.Vector3,
   cloudAltM: number,
+  travelX: number,
+  travelZ: number,
   out: THREE.Vector4,
 ): THREE.Vector4 {
   const baseAlt = Math.min(900, Math.max(90, cloudAltM));
@@ -34,8 +39,8 @@ export function computeCloudFieldWindow(
   const hitZ = camPos.z + sunDir.z * tBase;
   const span = CLOUD_VOLUME_CONFIG.fieldSpanM;
   const texelM = span / CLOUD_VOLUME_CONFIG.fieldSize;
-  const cx = Math.round(hitX / texelM) * texelM;
-  const cz = Math.round(hitZ / texelM) * texelM;
+  const cx = Math.round((hitX + travelX) / texelM) * texelM - travelX;
+  const cz = Math.round((hitZ + travelZ) / texelM) * texelM - travelZ;
   return out.set(cx, cz, 1 / span, baseAlt);
 }
 

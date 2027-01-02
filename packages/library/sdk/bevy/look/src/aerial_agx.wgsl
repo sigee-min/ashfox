@@ -78,63 +78,81 @@ struct SkyMoment {
 }
 @if(!ASHFOX_TRANSPARENT) @group(1) @binding(2) var<uniform> moment: SkyMoment;
 
-// Closed-form exponential height-fog optical depth matching `shader-core/aerial.core.glsl`.
-fn ashfox_height_fog_optical_depth(
-    dist: f32,
-    cam_y: f32,
-    world_y: f32,
-    ref_y: f32,
-    density: f32,
-    height_falloff: f32,
-) -> f32 {
-    let d = max(dist, 0.0);
-    let rho = max(density, 0.0);
-    if d <= 0.0 || rho <= 0.0 {
-        return 0.0;
-    }
-    let lo = min(cam_y, world_y) - ref_y;
-    let hi = max(cam_y, world_y) - ref_y;
-    if hi <= 0.0 {
-        return rho * d;
-    }
-    let k = max(height_falloff, 0.0);
-    let below = select(0.0, -lo / (hi - lo), lo < 0.0);
-    let h0 = max(lo, 0.0);
-    let x = k * (hi - h0);
-    let h_term = select(1.0 - 0.5 * x + x * x * 0.1666667, (1.0 - exp(-x)) / x, x > 0.001);
-    return rho * d * (below + (1.0 - below) * exp(-k * h0) * h_term);
+// @ashfox:generated-start aerial
+// Generated from packages/library/sdk/shader-core/aerial.core.glsl (wgsl); do not edit.
+// Aerial perspective & exponential height fog. Sky access is cave-only: it darkens aerial haze, never gates rain.
+fn ashfoxAerialSubMix(skyAccess: f32, cameraSubterranean: f32) -> f32 {
+  return clamp(max(1.0 - skyAccess, cameraSubterranean * 0.85), 0.0, 1.0);
 }
 
-fn ashfox_eval_aerial_fog_alpha(
-    dist: f32,
-    cam_y: f32,
-    world_y: f32,
-    ref_y: f32,
-    density: f32,
-    height_falloff: f32,
-    mist_altitude: f32,
-    mist_density: f32,
-    clear_air_m: f32,
-) -> f32 {
-    if dist <= clear_air_m {
-        return 0.0;
-    }
-    let y0 = mix(cam_y, world_y, clear_air_m / dist);
-    let seg_dist = dist - clear_air_m;
-    var od = ashfox_height_fog_optical_depth(seg_dist, y0, world_y, ref_y, density, height_falloff);
-    od += ashfox_height_fog_optical_depth(
-        seg_dist,
-        y0,
-        world_y,
-        mist_altitude,
-        mist_density,
-        max(height_falloff * 3.0, 0.04),
-    );
-    if od <= 0.0 {
-        return 0.0;
-    }
-    return min(clamp(1.0 - exp(-od), 0.0, 1.0), 0.96);
+fn ashfoxAerialSubShadow(scatter: vec3<f32>, subMix: f32) -> vec3<f32> {
+  return mix(scatter, vec3<f32>(0.0024, 0.0034, 0.0056), subMix);
 }
+
+// Closed-form exponential height-fog optical depth along ray (camY -> worldY) over dist.
+fn ashfoxHeightFogOpticalDepth(dist: f32, camY: f32, worldY: f32, refY: f32, density: f32, heightFalloff: f32) -> f32 {
+  var d: f32 = max(dist, 0.0);
+  var rho: f32 = max(density, 0.0);
+  if (d <= 0.0 || rho <= 0.0) { return 0.0; }
+  // Density is capped at rho below refY. Sort endpoints so the integral
+  // is orientation independent, then integrate the two actual segment lengths.
+  var lo: f32 = min(camY, worldY) - refY;
+  var hi: f32 = max(camY, worldY) - refY;
+  if (hi <= 0.0) { return rho * d; }
+  var k: f32 = max(heightFalloff, 0.0);
+  var below: f32 = lo < 0.0 ? -lo / (hi - lo) : 0.0;
+  var h0: f32 = max(lo, 0.0);
+  var x: f32 = k * (hi - h0);
+  var hTerm: f32 = x > 0.001 ? (1.0 - exp(-x)) / x : 1.0 - 0.5 * x + x * x * 0.1666667;
+  return rho * d * (below + (1.0 - below) * exp(-k * h0) * hTerm);
+}
+
+// Share of a sight line past the clear air. It starts at zero.
+fn ashfoxAerialOnset(clearAirM: f32, dist: f32) -> f32 {
+  return dist > clearAirM ? 1.0 - clearAirM / dist : 0.0;
+}
+
+// Opacity of height fog and valley mist beyond the clear air, in metres. The onset
+// scales the optical depth, so the veil leaves zero without a kink.
+fn ashfoxAerialVeil(clearAirM: f32, dist: f32, camY: f32, worldY: f32, refY: f32, density: f32, heightFalloff: f32, mistAltitude: f32, mistDensity: f32) -> f32 {
+  var onset: f32 = ashfoxAerialOnset(clearAirM, dist);
+  if (onset <= 0.0) { return 0.0; }
+  var y0: f32 = mix(worldY, camY, onset);
+  var segDist: f32 = dist - clearAirM;
+  var od: f32 = ashfoxHeightFogOpticalDepth(segDist, y0, worldY, refY, density, heightFalloff);
+  od += ashfoxHeightFogOpticalDepth(segDist, y0, worldY, mistAltitude, mistDensity, max(heightFalloff * 3.0, 0.04));
+  return min(1.0 - exp(-od * onset), 0.96);
+}
+
+fn ashfoxEvalAerialFog(clearAirM: f32, dist: f32, camY: f32, worldY: f32, refY: f32, density: f32, heightFalloff: f32, mistAltitude: f32, mistDensity: f32, skyScatter: vec3<f32>, skyAccess: f32, cameraSubterranean: f32) -> vec4<f32> {
+  var fogAlpha: f32 = ashfoxAerialVeil(clearAirM, dist, camY, worldY, refY, density, heightFalloff, mistAltitude, mistDensity);
+  if (fogAlpha <= 0.0) { return vec4<f32>(0.0, 0.0, 0.0, 0.0); }
+  var subMix: f32 = ashfoxAerialSubMix(skyAccess, cameraSubterranean);
+  var inscatter: vec3<f32> = ashfoxAerialSubShadow(skyScatter, subMix);
+  return vec4<f32>(inscatter, fogAlpha);
+}
+
+// Shared zero-loop physical-sky aerial perspective, height fog, and valley mist (Three.js).
+fn ashfoxEvalNativeAerial(clearAirM: f32, camPos: vec3<f32>, worldPos: vec3<f32>, refY: f32, density: f32, heightFalloff: f32, valleyMist: vec2<f32>, horizonBase: vec3<f32>, horizonRayleigh: vec3<f32>, horizonMie: vec3<f32>, upperRayleigh: vec3<f32>, sunDir: vec3<f32>, skyAccess: f32, cameraSubterranean: f32) -> vec4<f32> {
+  var ray: vec3<f32> = worldPos - camPos;
+  var dist: f32 = length(ray);
+  var dir: vec3<f32> = ray / max(dist, 0.0001);
+  var sunLen: f32 = length(sunDir);
+  var sDir: vec3<f32> = sunLen > 0.0001 ? sunDir / sunLen : vec3<f32>(0.0, 1.0, 0.0);
+  var cosTheta: f32 = clamp(dot(dir, sDir), -1.0, 1.0);
+  var dm: f32 = max(clamp(dir.y, 0.001, 1.0) - 0.001, 0.0);
+  var phaseR: f32 = 0.0596831 * (1.0 + cosTheta * cosTheta);
+  // Cornette-Shanks Mie phase with anisotropy g derived from the physical Mie-to-total scattering ratio.
+  var mieRatio: f32 = length(horizonMie) / max(length(horizonRayleigh) + length(horizonMie), 0.0001);
+  var g: f32 = clamp(0.76 + 0.06 * smoothstep(0.18, 0.45, mieRatio), 0.72, 0.86);
+  var g2: f32 = g * g;
+  var phaseM: f32 = 0.1193662 * (1.0 - g2) * (1.0 + cosTheta * cosTheta) / ((2.0 + g2) * pow(max(1.0 + g2 - 2.0 * g * cosTheta, 0.001), 1.5));
+  var rVec: vec3<f32> = mix(horizonRayleigh, upperRayleigh, clamp(dm / 0.139, 0.0, 1.0));
+  var mVec: vec3<f32> = horizonMie / (1.0 + dm * 38.0);
+  var scatter: vec3<f32> = max(horizonBase + rVec * phaseR + mVec * phaseM, vec3<f32>(0.0, 0.0, 0.0));
+  return ashfoxEvalAerialFog(clearAirM, dist, camPos.y, worldPos.y, refY, density, heightFalloff, valleyMist.x, valleyMist.y, scatter, skyAccess, cameraSubterranean);
+}
+// @ashfox:generated-end aerial
 
 fn ashfox_ray_dir_from_uv(uv: vec2<f32>) -> vec3<f32> {
     let ndc = vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 0.5, 1.0);
@@ -303,10 +321,10 @@ fn water_path(in: FullscreenVertexOutput, @if(MULTISAMPLED) @builtin(sample_inde
 
 fn fog_coverage(pos: vec3<f32>) -> f32 {
     if settings.fog_color.w <= 0.5 || settings.water_extinction.w != 0.0 { return 0.0; }
-    return ashfox_eval_aerial_fog_alpha(
-        distance(pos, view.world_position), view.world_position.y, pos.y,
+    return ashfoxAerialVeil(
+        settings.view_params.y, distance(pos, view.world_position), view.world_position.y, pos.y,
         settings.view_params.x, settings.fog_params.x, settings.fog_params.y,
-        settings.fog_params.z, settings.fog_params.w, settings.view_params.y,
+        settings.fog_params.z, settings.fog_params.w,
     );
 }
 

@@ -1,12 +1,11 @@
-// Canonical world-space 3D cloud density, wind advection, shell geometry, and optical depth
-// transport shared across sky dome, terrain CSM shadows, water direct lighting, and light shafts.
+// Canonical world-space 3D cloud density, wind advection, shell geometry, and sunlight under the
+// deck, shared across sky dome, terrain and water direct lighting, and light shafts.
 // Pure kernels are generated from packages/library/sdk/shader-core/cloudDensity.core.glsl.
 
 // @ashfox:generated-start cloudDensity
 // @ashfox:generated-end cloudDensity
 
-// Samples the bounded, texel-snapped world-space cloud transmittance field along sunDir.
-// Falls back to the exact same 3D volume march when no cached field texture is bound.
+// Samples the world-space cloud sunlight field along sunDir. Without a field the air is clear.
 float ashfoxSampleCloudTransmittanceField(
   sampler2D fieldTex,
   vec4 fieldWindow,
@@ -45,24 +44,6 @@ float ashfoxSampleCloudTransmittanceField(
       float edgeFade = smoothstep(0.0, 0.06, edgeDist);
       return mix(1.0, fieldT, edgeFade);
     }
-    return 1.0;
   }
-#ifdef ASHFOX_CSM_PCSS
-  // The sun pass bakes the field before opaque draws whenever clouds attenuate sunlight.
   return 1.0;
-#else
-  return ashfoxCloudTransmittance(
-    worldPos,
-    sunDir,
-    altitude,
-    coverage,
-    density,
-    contrast,
-    storm,
-    time,
-    windDir,
-    windSpeed,
-    4
-  );
-#endif
 }

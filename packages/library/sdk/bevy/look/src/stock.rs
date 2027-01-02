@@ -22,7 +22,7 @@ pub(super) const INSPECTION_PLANET: super::PlanetProfile = super::PlanetProfile 
     sun_radius_rad: 0.005_f32,
     refraction_rad: 0.0_f32,
 };
-pub(super) const CLEAR_AIR_M: f32 = 40_f32;
+pub(super) const CLEAR_AIR_M: f32 = 60_f32;
 impl Default for BloomPlan {
     fn default() -> Self {
         Self {

@@ -166,7 +166,8 @@ const buildCloudInput = (
   sunVis: SunVisibilityPass,
 ) => ({
   altitudeM: skyU.uCloudAltitude.value,
-  coverage: skyU.uCloudCover.value,
+  // At night the same light is the moon, which the deck leaves alone.
+  coverage: skyU.uSunDir.value.y > 0.004 ? skyU.uCloudCover.value : 0,
   density: skyU.uCloudDensity.value,
   contrast: skyU.uCloudContrast.value,
   storm: skyU.uRainHaze.value,
@@ -409,6 +410,7 @@ export function createAshfoxWorldAtmosphere(
     const windScale = 1 + wetness.getState().rainIntensity * 2;
     const fogExt = aerial.uAerialFogDensity.value + aerial.uAerialMistDensity.value;
     sunVis.uniforms.uAshfoxShaftParams.value.x = Math.max(0, fogExt);
+    sunVis.uniforms.uAshfoxShaftClearAirM.value = aerial.uAerialClearAirM.value;
     sunVis.updateFromAtmosphere(
       csm,
       lightDir,
