@@ -46,8 +46,8 @@ pub struct RoomProgram {
 /// Listener measurement with no direct-path attenuation.
 #[derive(Clone, Debug, Default)]
 pub struct RoomState {
-    /// Fraction of six known casts.
-    pub confidence: f64,
+    /// Origin of the last complete measurement, retained through gaps.
+    pub measured_at: Option<DVec3>,
     /// Escape fraction of known casts.
     pub openness: f64,
     /// Opposing spans in metres.
@@ -66,6 +66,13 @@ pub struct RoomState {
     pub response: [f64; 3],
 }
 impl RoomState {
+    fn outdoors() -> Self {
+        Self {
+            openness: 1.,
+            ..Self::default()
+        }
+    }
+
     fn apply(&mut self, profile: Option<&Profile>, w: f64) {
         let Some(p) = profile.filter(|_| w > 0.) else {
             return;
@@ -110,9 +117,15 @@ pub struct LocalField {
     pub sky: f64,
     /// Local emissive channel.
     pub block: f64,
-    /// The light projection does not match the committed geometry, so the
-    /// channels above are no measurement.
-    pub stale: bool,
+}
+
+impl LocalField {
+    /// Open air when no complete reading is available.
+    pub const OUTDOORS: Self = Self {
+        rain: true,
+        sky: 1.,
+        block: 0.,
+    };
 }
 
 /// A single environmental observation, shared by co-located eyes and ears.
@@ -136,11 +149,32 @@ pub struct Observation {
     pub reset: bool,
 }
 impl Observation {
+    fn outdoors(&mut self) {
+        self.field = LocalField::OUTDOORS;
+        self.lit = [1., 0.];
+        self.room = RoomState::outdoors();
+    }
+
     /// Smooth continuous controls only. Contact, rain and water ownership are discrete.
     pub fn blend(&mut self, previous: Option<&Self>, dt: f64) {
-        if let Some(old) = previous.filter(|old| {
-            old.revision == self.revision && old.at.distance(self.at) <= 8. && dt > 0.
-        }) {
+        let Some(old) = previous.filter(|o| o.at.distance(self.at) <= 8.) else {
+            return;
+        };
+        if self.room.measured_at.is_none() {
+            let [a, b] = [&old.revision, &self.revision];
+            self.reset = a != b || old.room.measured_at.is_some();
+            if (&a.world, &a.base_digest, a.generation) == (&b.world, &b.base_digest, b.generation)
+                && old
+                    .room
+                    .measured_at
+                    .is_some_and(|p| p.distance(self.at) <= 8.)
+            {
+                self.field = old.field;
+                self.lit = old.lit;
+                self.room = old.room.clone();
+                self.reset = false;
+            }
+        } else if old.room.measured_at.is_some() && old.revision == self.revision && dt > 0. {
             self.reset = false;
             self.room.smooth(&old.room, dt);
             let w = (-dt / 0.12).exp();
@@ -253,8 +287,7 @@ impl RoomProbe {
     }
 
     /// An observation whose exposure light is read from the surfaces around `at`.
-    /// Where no light matches the geometry, the reading of `last` stays.
-    #[allow(clippy::too_many_arguments)]
+    /// Blend after caching to keep held readings out of the measurement cache.
     pub fn observe_light(
         &mut self,
         world: &SpatialWorld,
@@ -262,29 +295,14 @@ impl RoomProbe {
         at: DVec3,
         program: &RoomProgram,
         header: Option<&super::RegionalHeader>,
-        light: impl Fn(DVec3) -> LocalField,
-        last: Option<&Observation>,
+        light: impl Fn(DVec3) -> Option<LocalField>,
     ) -> Observation {
-        let mut field = light(at);
-        // A cut or another world keeps nothing.
-        let last = last.filter(|old| {
-            let [a, b] = [&old.revision, world.revision()];
-            (&a.world, &a.base_digest, a.generation) == (&b.world, &b.base_digest, b.generation)
-                && old.at.distance(at) <= 8.
-        });
-        if let Some(old) = last.filter(|_| field.stale) {
-            (field.sky, field.block) = (old.field.sky, old.field.block);
-        }
-        let mut sample = self.observe(world, credit, at, program, header, field);
-        // Open air needs no casts.
-        if !(field.rain && field.sky >= 1.) {
+        let mut sample = self.observe(world, credit, at, program, header, light(at));
+        if !(sample.field.rain && sample.field.sky >= 1.) {
             match self.surface_light(world, credit, at, light) {
                 Some(Some(lit)) => sample.lit = lit,
                 Some(None) => {}
-                None => {
-                    sample.field.stale = true;
-                    sample.lit = last.map_or(sample.lit, |old| old.lit);
-                }
+                None => sample.outdoors(),
             }
         }
         sample
@@ -298,7 +316,7 @@ impl RoomProbe {
         world: &SpatialWorld,
         credit: &mut SpatialAllowance,
         at: DVec3,
-        light: impl Fn(DVec3) -> LocalField,
+        light: impl Fn(DVec3) -> Option<LocalField>,
     ) -> Option<Option<[f64; 2]>> {
         let (mut area, mut sum) = (0., [0.; 2]);
         // Six axes and eight corners.
@@ -317,14 +335,12 @@ impl RoomProbe {
                 travel: 8.,
             };
             let answer = world.query(&self.query, &mut self.scratch, credit);
-            let Some(hit) = answer.hits.first() else {
+            if answer.status == "miss" {
                 continue;
-            };
-            // The air just before the contact holds the light that reaches the surface.
-            let found = light(at + direction * (hit.distance - 0.01).max(0.));
-            if found.stale {
-                return None;
             }
+            let hit = answer.hits.first()?;
+            // The air just before the contact holds the light that reaches the surface.
+            let found = light(at + direction * (hit.distance - 0.01).max(0.))?;
             let weight = hit.distance * hit.distance;
             area += weight;
             sum[0] += found.sky * weight;
@@ -341,7 +357,7 @@ impl RoomProbe {
         at: DVec3,
         program: &RoomProgram,
         header: Option<&super::RegionalHeader>,
-        field: LocalField,
+        field: Option<LocalField>,
     ) -> Observation {
         let body = world
             .medium_at(at, 0., None, &mut self.scratch, credit)
@@ -353,11 +369,13 @@ impl RoomProbe {
         } else {
             self.connected_water(world, credit, at, program.water_reach)
         };
-        let mut room = self.measure(world, credit, at, program, header);
+        let mut room = field.map_or_else(RoomState::outdoors, |_| {
+            self.measure(world, credit, at, program, header)
+        });
+        let field = field
+            .filter(|_| room.measured_at.is_some())
+            .unwrap_or(LocalField::OUTDOORS);
         room.openness = room.openness.max(field.sky);
-        if room.confidence < 1. {
-            room.send = 0.;
-        }
         Observation {
             at,
             revision: world.revision().clone(),
@@ -380,7 +398,6 @@ impl RoomProbe {
         header: Option<&super::RegionalHeader>,
     ) -> RoomState {
         self.query.origin = ear.into();
-        let mut known = 0.;
         let mut hits: f64 = 0.;
         let mut energy = [0.; 3];
         let mut room = None;
@@ -396,11 +413,10 @@ impl RoomProbe {
             let answer = world.query(&self.query, &mut self.scratch, credit);
             let Some(h) = answer.hits.first() else {
                 if answer.status == "miss" {
-                    known += 1.;
+                    continue;
                 }
-                continue;
+                return RoomState::outdoors();
             };
-            known += 1.;
             hits += 1.;
             *d = h.distance;
             room = room.or_else(|| world.acoustic_space(ear, &h.entity, header?));
@@ -418,8 +434,8 @@ impl RoomProbe {
         let enclosed = ((hits - 2.) / 4.).clamp(0., 1.) * if rays[2] == 24. { 0.25 } else { 1. };
         let reflect = (energy[0] + 2. * energy[1]) / (3. * hits.max(1.));
         let mut state = RoomState {
-            confidence: known / 6.,
-            openness: if known > 0. { 1. - hits / known } else { 0. },
+            measured_at: Some(ear),
+            openness: 1. - hits / 6.,
             size,
             reflections: rays.map(|d| (2. * d / 343.).max(0.002)),
             rt60: (0.06 + enclosed * span * 0.024 / (1. - reflect).max(0.12)).min(2.),

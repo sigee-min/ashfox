@@ -481,18 +481,16 @@ class RegionalWorld {
       ([x, y, z]) => {
         const runtime = this.voxels?.contacts.runtime;
         if (!runtime) return;
-        const rain = Number(y >= this.rainTop(x, z));
+        const top = this.columnTop(x, z, y);
+        if (top === undefined) return;
         const word = runtime.environmentLight(
           Math.floor(x / bm),
           Math.floor((2 * y) / bm),
           Math.floor(z / bm),
         );
-        if (word < 0 && (runtime.pendingProjection || runtime.projectionError)) return { rain };
-        return {
-          rain,
-          sky: word < 0 ? rain : (word & 255) / 255,
-          block: word < 0 ? 0 : (word >> 8) / 15,
-        };
+        if (word === -1 && y >= top) return { rain: 1, sky: 1, block: 0 };
+        if (word < 0) return;
+        return { rain: Number(y >= top), sky: (word & 255) / 255, block: (word >> 8) / 15 };
       },
     );
     this.queries = createRegionalQueries(
@@ -1335,14 +1333,19 @@ class RegionalWorld {
     };
   }
 
-  private rainTop(x: number, z: number, exterior?: string): number {
+  private rainTop(x: number, z: number, exterior?: string) {
+    return this.columnTop(x, z, Infinity, exterior) ?? -Infinity;
+  }
+
+  private columnTop(x: number, z: number, eye: number, exterior?: string) {
     const { bm } = this.extent;
     const top = this.voxels?.contacts.runtime.abi.rain_top(
       x / bm,
+      eye / bm,
       z / bm,
       exterior ? (this.voxels.fixtureFrames.get(exterior) ?? 0n) : 0n,
     );
-    return top === undefined ? Infinity : top * bm;
+    return top === undefined || top === Infinity ? undefined : top * bm;
   }
 
   private wetExposureAt(wx: number, wy: number, wz: number): number {

@@ -472,34 +472,8 @@ export class RegionalSpatial extends SpatialWorld {
   }
 }
 
-/** Light at a point. The channels are absent while no projection matches the geometry. */
-type PointLight = { rain: number; sky?: number; block?: number };
+type PointLight = { rain: number; sky: number; block: number };
 type EnvironmentLight = (p: SpatialPoint) => PointLight | undefined;
-type Held = { sky: number; block: number; lit: { sky: number; block: number } };
-
-function readLight(
-  spatial: RegionalSpatial,
-  point: SpatialPoint,
-  camera: boolean,
-  light: EnvironmentLight,
-  held: Held | undefined,
-) {
-  const field = light(point);
-  const rain = field?.rain ?? 0;
-  // A reading without matching light is not darkness: the last one stands.
-  const sky = field?.sky ?? held?.sky ?? rain;
-  const block = field?.block ?? held?.block ?? 0;
-  // Exposure reads the surfaces in view; open air needs no casts.
-  const around =
-    camera && !(rain && sky >= 1)
-      ? surfaceLight(spatial, point, (p) => {
-          const found = light(p);
-          return found?.sky === undefined ? undefined : { sky: found.sky, block: found.block! };
-        })
-      : undefined;
-  const lit = (around === null ? held?.lit : around) ?? { sky, block };
-  return { rain, sky, block, lit };
-}
 
 function readEnvironment(
   spatial: RegionalSpatial,
@@ -508,11 +482,16 @@ function readEnvironment(
   camera: boolean,
   reach: number,
   light: EnvironmentLight,
-  held: Held | undefined,
 ) {
   const medium = camera ? spatial.observeEnvironment(point) : spatial.mediumAt(point);
   const room = measureAcousticRoom(spatial, scene.soundscape.acoustics, point);
-  const { rain, sky, block, lit } = readLight(spatial, point, camera, light, held);
+  const field = room.measuredAt && light(point);
+  const around =
+    camera && field && !(field.rain && field.sky >= 1)
+      ? surfaceLight(spatial, point, light)
+      : undefined;
+  const complete = !!field && around !== null;
+  const { rain, sky, block } = complete ? field : { rain: 1, sky: 1, block: 0 };
   const openness = Math.max(sky, room.openness);
   const waterMeters = medium?.weight ? 0 : connectedWater(spatial, point, reach);
   return {
@@ -521,7 +500,10 @@ function readEnvironment(
     waterMeters,
     sky,
     block,
-    lit,
+    lit: around ?? { sky, block },
+    complete,
+    measuredAt: complete ? point : undefined,
+    send: complete ? room.send : 0,
     rain,
     openness,
     inside: !rain,
@@ -559,26 +541,40 @@ export function regionalEnvironment(
     return (point: SpatialPoint, now: number, still = false) => {
       const old = previous;
       const distance = old ? Math.hypot(...point.map((v, i) => v - old.point[i]!)) : Infinity;
-      const reset =
-        still ||
-        seen !== publication ||
-        distance > 8 ||
-        old?.revision !== spatial.revision ||
-        now < last;
-      if (!reset && old?.epoch === spatial.epoch && distance === 0 && now - last < 0.1) return old;
-      // A cut keeps no earlier reading.
-      const held = still || distance > 8 || now < last ? undefined : old;
-      const next = readEnvironment(spatial, scene, point, camera, reach, light, held);
-      next.reset = reset;
-      if (next.confidence < 1) next.send = 0;
-      if (!reset && old) {
+      const cut = still || distance > 8 || now < last;
+      const reset = cut || seen !== publication || old?.revision !== spatial.revision;
+      if (
+        !reset &&
+        old?.complete &&
+        old.epoch === spatial.epoch &&
+        distance === 0 &&
+        now - last < 0.1
+      )
+        return old;
+      const next = readEnvironment(spatial, scene, point, camera, reach, light);
+      seen = publication;
+      const anchor = old?.measuredAt;
+      if (
+        !next.complete &&
+        !cut &&
+        old &&
+        anchor &&
+        old.revision.generation === spatial.revision.generation &&
+        Math.hypot(...point.map((v, i) => v - anchor[i]!)) <= 8
+      ) {
+        const { medium, waterMeters, epoch, revision } = next;
+        last = now;
+        const current = { medium, waterMeters, epoch, revision, point, complete: false, reset };
+        return (previous = { ...old, ...current });
+      }
+      next.reset = reset || next.complete !== !!old?.measuredAt;
+      if (!next.reset && old) {
         const w = Math.exp(-(now - last) / 0.12);
         easeToward(next, old, w, ['openness', 'rt60', 'damping', 'send', 'sky', 'block']);
         easeToward(next.lit, old.lit, w, ['sky', 'block']);
         next.size = next.size.map((v, i) => v + (old.size[i]! - v) * w);
         next.reflections = next.reflections.map((v, i) => v + (old.reflections[i]! - v) * w);
       }
-      seen = publication;
       last = now;
       return (previous = next);
     };

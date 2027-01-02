@@ -85,7 +85,7 @@ function instantiate(bytes) {
     begin: 0,
     occupant: 6,
     resolve: 3,
-    rain_top: 3,
+    rain_top: 4,
     environment_light: 3,
     field_page: 1,
     clear_fields: 0,

@@ -115,10 +115,10 @@ impl Sources<'_> {
                     LightInstance::Placement(_, id) => Some(id.as_ref()),
                     LightInstance::Cell(..) => None,
                 };
-                let sheltered = !self
+                let sheltered = self
                     .ground
                     .field(self.origin + point.as_dvec3(), false, exterior)
-                    .rain;
+                    .is_some_and(|f| !f.rain);
                 Some((
                     point,
                     LightOwnerId(instance.clone(), *source),

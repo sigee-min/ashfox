@@ -661,13 +661,12 @@ fn sample_room(
         view.clone()
     } else {
         #[cfg(feature = "client")]
-        let field = env
-            .ground
-            .as_ref()
-            .map(|g| g.field(ear, true, None))
-            .unwrap_or_default();
+        let field = env.ground.as_ref().and_then(|g| g.field(ear, true, None));
         #[cfg(not(feature = "client"))]
-        let field = Default::default();
+        let field = Some(ashfox_bevy_foundation::regional::acoustics::LocalField {
+            rain: true,
+            ..Default::default()
+        });
         let mut sample = probe.observe(
             world,
             credit,

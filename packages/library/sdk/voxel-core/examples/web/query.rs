@@ -1,10 +1,10 @@
 use super::*;
 
 #[unsafe(no_mangle)]
-pub extern "C" fn rain_top(x: f64, z: f64, exterior: u64) -> f64 {
+pub extern "C" fn rain_top(x: f64, y: f64, z: f64, exterior: u64) -> f64 {
     STATE.with_borrow(|s| {
         s.world()
-            .and_then(|w| w.rain_top([x, z], |id| id != exterior && !s.lost.contains(&id)))
+            .and_then(|w| w.rain_top([x, y, z], |id| id != exterior && !s.lost.contains(&id)))
             .unwrap_or(f64::INFINITY)
     })
 }
@@ -55,10 +55,11 @@ pub extern "C" fn field_target(lo: u32, hi: u32, x: i32, y: i32, z: i32, n: usiz
     })
 }
 
+// -1 is a verified empty cell. -2 means the reader cannot answer.
 #[unsafe(no_mangle)]
 pub extern "C" fn environment_light(x: i32, y: i32, z: i32) -> i32 {
     STATE.with_borrow(|s| {
-        let Ok(world) = s.world() else { return -1 };
+        let Ok(world) = s.world() else { return -2 };
         world
             .directory_light(
                 [x, y, z],
@@ -68,9 +69,9 @@ pub extern "C" fn environment_light(x: i32, y: i32, z: i32) -> i32 {
                     s.fields.get(&Cell(t.placement.id, t.key))?.get(j).copied()
                 },
             )
-            .ok()
-            .flatten()
-            .map_or(-1, |pair| i32::from(u16::from_le_bytes(pair)))
+            .map_or(-2, |light| {
+                light.map_or(-1, |pair| i32::from(u16::from_le_bytes(pair)))
+            })
     })
 }
 

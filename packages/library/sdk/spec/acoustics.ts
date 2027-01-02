@@ -93,6 +93,7 @@ export function surfaceLight(
     block = 0;
   for (const direction of litRays) {
     const hit = roomRay(reader, point, direction, 8);
+    if (hit === undefined) return null;
     if (!hit) continue;
     // The air just before the contact holds the light that reaches the surface.
     const reach = Math.max(0, hit.distance - 0.01);
@@ -135,7 +136,7 @@ export function measureAcousticRoom(reader: RoomReader, program: RoomProgram, po
   });
   const size = [0, 2, 4].map((i) => Math.max(0.5, rays[i]! + rays[i + 1]!));
   const reflections = rays.map((d) => Math.max(0.002, (2 * d) / 343));
-  const openness = known ? 1 - hits / known : 0;
+  const openness = known === 6 ? 1 - hits / 6 : 1;
   const enclosed = roomClamp((hits - 2) / 4) * (rays[2] === 24 ? 0.25 : 1);
   const span = Math.cbrt(size[0]! * size[1]! * size[2]!);
   const reflect = (low + 2 * mid) / (3 * Math.max(1, hits));
@@ -148,7 +149,8 @@ export function measureAcousticRoom(reader: RoomReader, program: RoomProgram, po
     800 + (high / Math.max(1, hits)) * 12000,
     dry ? 0 : enclosed * (0.12 + 0.31 * reflect),
   );
-  return { confidence: known / 6, openness, size, reflections, ...response };
+  if (known !== 6) response.send = 0;
+  return { measuredAt: known === 6 ? point : undefined, openness, size, reflections, ...response };
 }
 
 export type AcousticState = ReturnType<typeof measureAcousticRoom>;
