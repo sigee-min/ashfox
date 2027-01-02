@@ -144,7 +144,7 @@ interface VoxelAbi extends VoxelRecordAbi {
   ): number;
   visit(index: number): number;
   save(index: number, diff: number): number;
-  rain_top(x: number, z: number, exterior: bigint): number;
+  rain_top(x: number, y: number, z: number, exterior: bigint): number;
   field_page(slot: number): number;
   field_target(lo: number, hi: number, x: number, y: number, z: number, n: number): number;
   clear_fields(): void;
@@ -557,7 +557,7 @@ export class VoxelRuntime {
     return { changes: rows, cut: this.results[6]! };
   }
   environmentLight(x: number, y: number, z: number) {
-    return this.published === this.revision ? this.abi.environment_light(x, y, z) : -1;
+    return this.published === this.revision ? this.abi.environment_light(x, y, z) : -2;
   }
   private async stage(result: VoxelOutput, publish: boolean, full: boolean) {
     const sink = this.sink!;

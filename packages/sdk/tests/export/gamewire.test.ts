@@ -819,16 +819,17 @@ const testGameplayAndUxContracts = (): void => {
         { profiles: {}, surfaces: {}, zones: [], impulses: {} },
         query.origin,
       );
-      assert.equal(room.confidence, row.name === 'ray' ? 1 : 0);
-      if (room.confidence) assert.equal(room.reflections[0], 2 / 343);
+      assert.equal(!!room.measuredAt, row.name === 'ray');
+      if (!room.measuredAt) assert.equal(room.openness, 1);
+      if (room.measuredAt) assert.equal(room.reflections[0], 2 / 343);
       // The eye's own air is dark; exposure reads the light at the surface it sees.
       const lit = surfaceLight(native, query.origin, ([x]) => ({
         sky: x > query.origin[0] + 0.5 ? 0.5 : 0,
         block: 0,
       }));
-      if (room.confidence) assert((lit?.sky ?? 0) > 0);
+      if (room.measuredAt) assert((lit?.sky ?? 0) > 0);
       // A stale projection keeps the reading, true darkness passes.
-      let now: { rain: number; sky?: number; block?: number } = { rain: 0, sky: 0.5, block: 0 };
+      let now: { rain: number; sky: number; block: number } | undefined;
       const wall = { query: () => ({ status: 'hit', hits: [{ distance: 1, surface: 0 }] }) };
       const eye = regionalEnvironment(
         () => [0, 0, 0],
@@ -839,12 +840,17 @@ const testGameplayAndUxContracts = (): void => {
         () => now,
       );
       const read = (next: typeof now, at: number) => ((now = next), eye.view([0, 0, 0], at, false));
-      assert.equal(read(now, 0).lit.sky, 0.5);
-      assert.equal(read({ rain: 0 }, 1).lit.sky, 0.5);
+      assert.equal(read(undefined, -1).inside, false);
+      assert.equal(read({ rain: 0, sky: 0.5, block: 0 }, 0).lit.sky, 0.5);
+      assert.equal(read(undefined, 1).lit.sky, 0.5);
       assert(read({ rain: 0, sky: 0, block: 0 }, 2).lit.sky < 0.01);
+      read(undefined, 3);
+      assert.equal(read({ rain: 1, sky: 1, block: 0 }, 3.01).inside, false);
+      now = undefined;
+      assert.equal(eye.view([9, 0, 0], 4, false).openness, 1);
       assert.equal(
         roomObstruction(native, query.origin, [1.5, 0.5, 0.5]),
-        room.confidence ? 1 : undefined,
+        room.measuredAt ? 1 : undefined,
       );
     }
     if (row.name === 'water') {

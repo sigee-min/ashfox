@@ -449,7 +449,7 @@ fn where_now(open: &mut OpenWorld, ground: &AshfoxRegionalGround, night: bool) -
             behaviour["dwell"].as_f64().unwrap_or_default(),
         );
         let mut now = walker(header, ground, actors, placement, pace);
-        now.shelter = if ground.field(now.at, false, None).rain {
+        now.shelter = if ground.field(now.at, false, None).is_none_or(|f| f.rain) {
             0
         } else {
             u8::MAX

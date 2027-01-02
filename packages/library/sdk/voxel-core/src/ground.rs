@@ -766,14 +766,15 @@ fn local_column(t: &Tile, x: i32, z: i32) -> Option<usize> {
 }
 
 impl World<'_> {
-    /// The highest physical blocker in the column, independent of light
-    /// transmission. Work limits include empty pages and all tested shape boxes.
-    pub fn rain_top(&self, at: [f64; 2], attached: impl Fn(u64) -> bool) -> Result<f64, Error> {
-        let [x, z] = [query::floor(at[0])?, query::floor(at[1])?];
+    /// Conservative rain height. A cold bound alone cannot certify shelter at the eye.
+    /// Pass positive infinity for the precipitation ceiling.
+    pub fn rain_top(&self, at: [f64; 3], attached: impl Fn(u64) -> bool) -> Result<f64, Error> {
+        let [x, z] = [query::floor(at[0])?, query::floor(at[2])?];
         let (a, b) = (x >> 4, z >> 4);
         let j = ((z & 15) * 16 + (x & 15)) as usize;
         let mut left = COLUMN_PAGES;
         let mut boxes = COLUMN_PAGES * 16;
+        let mut cold = f64::NEG_INFINITY;
         let mut top = self
             .occluders
             .decks
@@ -792,7 +793,7 @@ impl World<'_> {
                 } = tile.lighting
                 else {
                     // A cold page can hide a roof within its extent, never above it.
-                    top = top.max(base + 16. + self.overhang.max[1]);
+                    cold = cold.max(base + 16. + self.overhang.max[1]);
                     return Ok(());
                 };
                 if mask.0[k] != 0 {
@@ -807,7 +808,7 @@ impl World<'_> {
                 let ids = self.ids(i);
                 core::array::from_fn(|row| ids[k + row * 256])
             };
-            let (mut u, mut v) = (at[0] - f64::from(x), at[1] - f64::from(z));
+            let (mut u, mut v) = (at[0] - f64::from(x), at[2] - f64::from(z));
             for _ in 0..tile.placement.yaw() {
                 (u, v) = (v, 1. - u);
             }
@@ -852,7 +853,10 @@ impl World<'_> {
                 }
             }
         }
-        Ok(top)
+        if top <= at[1] && at[1] < cold {
+            return Err(Error::Unavailable);
+        }
+        Ok(top.max(cold))
     }
 
     /// Authenticated bridge spans, in world columns and half-block ticks.

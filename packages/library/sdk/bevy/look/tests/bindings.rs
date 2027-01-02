@@ -841,31 +841,38 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
         assert_eq!(a.world().get::<Taa>(cam).unwrap().reset, reset);
     }
     // The eye cell losing its last direct sky light leaves the metered exposure alone.
-    use ashfox_bevy_foundation::regional::{RegionalRevision, acoustics::*};
+    use ashfox_bevy_foundation::regional::{RegionalRevision, acoustics::*, spatial::SpatialWorld};
     // A dark eye cell among lit walls reads the walls, unlike the same cell among dark ones.
-    let [dark_eye, ray_eye, dark_walls] =
-        [(0., 0.2), (1. / 255., 0.2), (0., 0.)].map(|(sky, walls)| {
-            a.world_mut().entity_mut(cam).insert(Observation {
-                at: Default::default(),
-                revision: RegionalRevision {
-                    world: "w".into(),
-                    base_digest: String::new(),
-                    generation: 0,
-                    revision: 0,
-                },
-                field: LocalField {
-                    sky,
-                    ..Default::default()
-                },
-                lit: [walls, 0.],
-                body: None,
-                water: 0.,
-                room: Default::default(),
-                reset: true,
-            });
-            a.update();
-            a.world().get::<Exposure>(cam).unwrap().ev100
-        });
+    use bevy::prelude::default;
+    let revision = RegionalRevision {
+        world: "w".into(),
+        base_digest: String::new(),
+        generation: 0,
+        revision: 0,
+    };
+    let (world, mut credit) = SpatialWorld::new(revision, 1., 64, default(), default()).unwrap();
+    let mut probe = RoomProbe::new(&world);
+    let missing = probe.observe(&world, &mut credit, default(), &default(), None, None);
+    let [dark_eye, ray_eye, dark_walls, outside] = [
+        Some((0., 0.2)),
+        Some((1. / 255., 0.2)),
+        Some((0., 0.)),
+        None,
+    ]
+    .map(|reading| {
+        let mut eye = missing.clone();
+        if let Some((sky, walls)) = reading {
+            eye.field = LocalField { sky, ..default() };
+            eye.lit = [walls, 0.];
+            eye.room.openness = 0.;
+        }
+        a.world_mut().entity_mut(cam).insert(eye);
+        a.update();
+        a.world().get::<Exposure>(cam).unwrap().ev100
+    });
+    let plan = a.world().resource::<AshfoxLookRegistry>().get(&hk).unwrap();
+    assert_eq!(outside, plan.exposure.ev100);
+    assert!(a.world().get::<ShelteredEye>(cam).is_none());
     assert!((dark_eye - ray_eye).abs() < 0.5, "{dark_eye} {ray_eye}");
     assert!(dark_eye > dark_walls + 0.5, "{dark_eye} {dark_walls}");
     let w = a.world_mut();

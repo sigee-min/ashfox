@@ -85,7 +85,7 @@ pub(crate) struct Observer {
 
 type View = (
     bevy::prelude::Entity,
-    &'static ashfox_bevy_look::render::AshfoxLookCamera,
+    bevy::prelude::Ref<'static, ashfox_bevy_look::render::AshfoxLookCamera>,
     &'static bevy::prelude::GlobalTransform,
     Option<&'static Observation>,
     Option<&'static ShelteredEye>,
@@ -137,9 +137,8 @@ pub(crate) fn observe(
         let mut sample = if let Some((epoch, last)) = &observer.measured
             && *epoch == world.epoch()
             && last.at == at
-            && last.field == field
+            && Some(last.field) == field
             && &last.revision == world.revision()
-            && last.room.confidence == 1.
         {
             last.clone()
         } else {
@@ -150,13 +149,24 @@ pub(crate) fn observe(
                 at,
                 &observer.program,
                 state.index().map(|i| &i.header),
-                |p| ground.field(p, true, None),
-                prior,
+                |p| {
+                    if p == at {
+                        field
+                    } else {
+                        ground.field(p, true, None)
+                    }
+                },
             );
-            observer.measured = Some((world.epoch(), sample.clone()));
+            observer.measured = sample
+                .room
+                .measured_at
+                .map(|_| (world.epoch(), sample.clone()));
             sample
         };
-        sample.blend(prior, time.delta_secs_f64());
+        sample.blend(
+            prior.filter(|_| !camera.is_changed()),
+            time.delta_secs_f64(),
+        );
         let floor = (!sample.field.rain).then_some(open.look.world_state.min_ev100);
         if limit.map(|l| l.0) != floor {
             if let Some(value) = floor {

@@ -863,6 +863,10 @@ fn main() -> Result<(), Error> {
         other.placement = pose;
         other.placement.id = 2;
         other.placement.translation = offset;
+        let cold = World::open(expected, &gates, &[other], cap)?;
+        let at = [16.25, 0., 1.25];
+        assert_eq!(cold.rain_top(at, |_| true), Err(Error::Unavailable));
+        assert!(cold.rain_top([16.25, 32., 1.25], |_| true)? < 32.);
         if let Lighting::Structure { mask: slot, .. } = &mut other.lighting {
             *slot = Some(&mask);
         }
@@ -876,10 +880,7 @@ fn main() -> Result<(), Error> {
         let w = World::open(expected, &gates, &pair, cap)?;
         Projection::subscribe(&w, cap)?.shade(0, &mut faces)?;
         assert_eq!(faces[CELLS + 285][0] > 0, lit);
-        assert_eq!(
-            w.rain_top([16.25, 1.25], |_| true)?,
-            2. + f64::from(offset[1]) * 0.5
-        );
+        assert_eq!(w.rain_top(at, |_| true)?, 2. + f64::from(offset[1]) * 0.5);
     }
     for (width, center) in [(13, 80), (15, 60), (17, 42)] {
         let mut plates = vec![[0; CELLS]; if width > 16 { 4 } else { 1 }];

@@ -727,6 +727,8 @@ fn regional_vectors_take_memory_in_one_order() {
         assert!(state.shown_tiles().contains(&TileKey::new(1, x / 2, 0)));
         assert_eq!(state.shown_tiles().len(), if failed == 1 { 5 } else { 2 });
         let ground = rs::<AshfoxRegionalGround>(&a);
+        #[cfg(feature = "render")]
+        assert!(ground.field(bevy::math::DVec3::ZERO, true, None).is_none());
         for tile in state.shown_tiles().into_iter().filter(|k| k.level == 0) {
             let [x, z] =
                 [tile.x, tile.z].map(|i| f64::from(i) * f64::from(index.header.tile_blocks));

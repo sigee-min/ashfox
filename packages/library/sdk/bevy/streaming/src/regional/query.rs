@@ -199,15 +199,9 @@ impl AshfoxRegionalGround {
         at: DVec3,
         light: bool,
         exterior: Option<&str>,
-    ) -> ashfox_bevy_foundation::regional::acoustics::LocalField {
+    ) -> Option<ashfox_bevy_foundation::regional::acoustics::LocalField> {
         use ashfox_bevy_foundation::regional::acoustics::LocalField;
-        let Some(cells) = &self.cells else {
-            return LocalField {
-                stale: light,
-                ..LocalField::default()
-            };
-        };
-        let live = cells.live.load();
+        let live = self.cells.as_ref()?.live.load();
         let pin = live.snapshot();
         let [x, y, z] = (at / self.block_meters * DVec3::new(1., 2., 1.))
             .floor()
@@ -225,31 +219,23 @@ impl AshfoxRegionalGround {
                 })
         };
         let eye = at / self.block_meters;
-        let rain = pin
-            .rain_top([eye.x, eye.z], attached)
-            .is_ok_and(|top| eye.y >= top);
-        // Err: no projection of this commit to read. Ok(None): no light data here.
-        let channels = if light {
+        let rain = eye.y >= pin.rain_top(eye.to_array(), attached).ok()?;
+        let [sky, block] = if light {
             live.with(|r| {
-                let slot = r.state.projection.try_lock().map_err(drop)?;
-                let p = slot.as_ref().ok_or(())?;
-                if p.revision() != pin.revision() {
-                    return Err(());
-                }
-                p.environment_light([x, y, z], attached).map_err(drop)
-            })
+                let slot = r.state.projection.try_lock().ok()?;
+                let p = slot.as_ref().filter(|p| p.revision() == pin.revision())?;
+                p.environment_light([x, y, z], attached)
+                    .ok()?
+                    .or_else(|| rain.then_some([255, 0]))
+            })?
         } else {
-            Ok(None)
+            [if rain { 255 } else { 0 }, 0]
         };
-        let stale = channels.is_err();
-        let channels = channels.ok().flatten();
-        let [sky, block] = channels.unwrap_or([if rain { 255 } else { 0 }, 0]);
-        LocalField {
+        Some(LocalField {
             rain,
             sky: f64::from(sky) / 255.,
             block: f64::from(block) / 15.,
-            stale,
-        }
+        })
     }
 
     fn floor(&self, bx: i64, bz: i64) -> Option<(Option<i32>, bool)> {
