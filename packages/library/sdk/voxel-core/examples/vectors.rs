@@ -910,6 +910,85 @@ fn main() -> Result<(), Error> {
         Projection::subscribe(&roof.snapshot, cap)?.shade(0, &mut faces)?;
         assert_eq!(faces[3 * CELLS + middle][0], center);
     }
+    // A cover at y=18 shelters the air below it, which keeps two wall
+    // cells dry, across the brick edge at y=16. Placing and removing it matches a fresh load.
+    let at = |y: usize| 64 + 256 * (y % 16);
+    let mut wall = [[0; CELLS]; 2];
+    let mut open = [[255; CELLS]; 2];
+    for y in 0..17 {
+        (wall[y / 16][at(y)], open[y / 16][at(y)]) = (1, 0);
+    }
+    let stack = [0, 1].map(|i| Tile {
+        key: [0, i as i32, 0],
+        base: Some(&wall[i]),
+        lighting: Lighting::Structure {
+            size: [16, 32, 16],
+            sky: &open[i],
+            mask: None,
+        },
+        ..building(1, 0)
+    });
+    let w = World::open(
+        expected,
+        &stone,
+        &[
+            stack[0],
+            Tile {
+                base: None,
+                ..stack[1]
+            },
+        ],
+        cap,
+    )?;
+    // Nothing is shaded before the upper brick is resident.
+    let early = Projection::subscribe(&w, cap).err();
+    assert_eq!(early, Some(Error::Unavailable));
+    let mut w = Arc::new(w.reopen(expected, &stone, &stack, cap)?);
+    let mut view = Projection::subscribe(&w, cap)?;
+    for (before, after) in [(0, 0), (0, 1), (1, 0)] {
+        if before != after {
+            let next = edit_cell(&w, Cell(1, [0, 18, 4]), before, after)?;
+            w = next.snapshot;
+            let draw = view.consume(&w, &next.diff)?;
+            assert!(draw.dirty().iter().any(|d| d.tile == 0));
+            draw.publish();
+        }
+        let fresh = Projection::subscribe(&w, cap)?;
+        let mut loaded = faces.clone();
+        for (y, dry) in [(14, 0), (15, after), (16, after)] {
+            view.shade(y / 16, &mut faces)?;
+            fresh.shade(y / 16, &mut loaded)?;
+            assert!(faces == loaded, "{y} {after}");
+            assert_eq!(faces[at(y)][0] & 1 == 0, dry == 1, "{y} {after}");
+        }
+    }
+    // Ground fills the lower half of the cell before the foot, so rain reaches its open half.
+    // The roof ends covered air above a wall of `high` cells. A third cell down is wet.
+    let mut soil = [0; CELLS];
+    soil[..256].fill(1);
+    for (high, roof, wet) in [(1, false, 1), (1, true, 0), (2, true, 0), (3, true, 1)] {
+        let mut foot = [0; CELLS];
+        let mut air = [255; CELLS];
+        for y in (0..high).chain(roof.then_some(high + 1)) {
+            (foot[at(y)], air[at(y)]) = (1, 0);
+        }
+        if roof {
+            air[at(high)] = 200;
+        }
+        let mut house = building(2, 4);
+        house.base = Some(&foot);
+        house.placement.translation[1] = 1;
+        house.lighting = Lighting::Structure {
+            size: [8, 16, 8],
+            sky: &air,
+            mask: None,
+        };
+        let mut ground = floating[0];
+        ground.base = Some(&soil);
+        let w = World::open(expected, &stone, &[ground, house], cap)?;
+        Projection::subscribe(&w, cap)?.shade(1, &mut faces)?;
+        assert_eq!(faces[at(0)][0] & 1, wet);
+    }
     let row = Coverage {
         key: [0; 3],
         solid: false,
