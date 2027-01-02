@@ -320,6 +320,12 @@ const cases: readonly (() => void)[] = [
       const ground = new Map(tiles.flatMap((t) => t.ground).map((c) => [`${c.x},${c.z}`, c]));
       for (const [at, { origin, id }] of lamps.entries()) {
         const under = ground.get(`${origin.x},${origin.z}`);
+        const stair = (c: (typeof tiles)[number]['ground'][number] | undefined) =>
+          c?.shape === 'stair';
+        assert.ok(
+          around(origin).every((key) => !stair(ground.get(key))),
+          `${id} by a stair`,
+        );
         assert.ok(!/street|junction|walk/.test(under?.surface ?? ''), `${id} on the way`);
         const tile = tiles.find(
           ({ terrain: { minX, minZ, tileBlocks } }) =>
@@ -342,6 +348,22 @@ const cases: readonly (() => void)[] = [
       );
       assert.equal(plinths.length > 0, preset === 'slope', `${preset}: ${plinths.length} plinths`);
     }
+  },
+  // A lit street over water has a lamp at each end of its deck and none on it.
+  () => {
+    const over = STRAIT.replace('to = b;', 'to = b; pier = k.coped;').replace('k.lane', 'k.lit');
+    const result = regional.planRegionalWorld(
+      inputOf(1, over, { preset: 'strait', size: 64, bare: true }),
+    );
+    assert.ok(result.ok, result.ok ? '' : result.error.message);
+    const tiles = tilesOf(result.plan);
+    const deck = tiles.flatMap((t) => t.ground).filter((c) => c.surface === 'bridge');
+    const lamps = tiles.flatMap((t) => t.objects).filter(({ id }) => id.startsWith('light:'));
+    const span = deck.map(({ x }) => x);
+    const beyond = (end: number, way: number) =>
+      lamps.some(({ origin: { x } }) => (x - end) * way > 0 && (x - end) * way <= 6);
+    assert.ok(deck.length > 0 && beyond(Math.min(...span), -1) && beyond(Math.max(...span), 1));
+    assert.ok(lamps.every(({ origin }) => !deck.some((c) => c.x === origin.x && c.z === origin.z)));
   },
   // Refused worlds: unbridged water, crowded square, blocked/shore/attic doors, cramped/invalid/full zones.
   () => {
