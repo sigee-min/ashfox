@@ -32,7 +32,7 @@ export interface Anchor {
   readonly mid: { readonly x: number; readonly z: number };
 }
 
-export interface Road {
+interface Road {
   readonly anchors: readonly Anchor[];
   /** Runs between anchors under one policy, each from its lesser end. */
   readonly runs: readonly (readonly RoadNode[])[];

@@ -27,14 +27,14 @@ export interface LightPolicy {
   readonly plinth: string;
 }
 
-export interface LightZone {
+interface LightZone {
   readonly lines: readonly Omit<RoadLine, 'zone'>[];
   readonly reserved: Reservations;
   /** The ground the zone sets: its ways, bands and walks. */
   readonly ground: readonly GroundCell[];
 }
 
-export interface LightInput {
+interface LightInput {
   readonly zones: readonly LightZone[];
   readonly policies: ReadonlyMap<string, LightPolicy>;
   /** Road lights that stand already, with the least distance each keeps. */
