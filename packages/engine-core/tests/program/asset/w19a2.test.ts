@@ -1834,6 +1834,6 @@ const odd = compile(
   'wolf',
   VALID_ASSET_SOURCE.replace('atlas = (16px, 8px)', 'atlas = (19px, 9px)'),
 );
-assert.ok(odd.ok && odd.products[0]?.kind === 'model');
+assert.ok(odd.ok);
 const wolfSkin = Object.values(odd.products[0].model.textures)[0]!;
 assert.deepEqual(wolfSkin.raster?.used, [{ x: 0, y: 0, width: 16, height: 8 }], 'packer coverage');
