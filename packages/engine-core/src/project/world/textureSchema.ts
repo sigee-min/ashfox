@@ -1,4 +1,5 @@
 import { QUALITY_NAMES } from '../../../../library/sdk/spec/quality';
+import { CARD_LAYOUT_NAMES } from '../../../../library/sdk/spec/cards';
 import type { RegisteredSchema } from '@ashfox/internal-contracts';
 import {
   ART_DIRECTION_BAND_ORDER,
@@ -281,6 +282,7 @@ export const textureSchemas = {
     {
       from: req(T_VEC2, 'Start point from the upper left.'),
       to: req(T_VEC2, 'End point from the upper left.'),
+      via: opt(T_VEC2, 'Control point that bends the stroke towards it.'),
       width: req(scalar(1, 128), 'Starting diameter.'),
       tip: def(scalar(0, 128), 0, 'Final diameter.'),
       ink: req(scalar(0, 15, 'none', true), 'Zero-based ramp index.'),
@@ -289,10 +291,15 @@ export const textureSchemas = {
   ),
   crossed_base: modSchema(
     'crossed_base',
-    'Two intersecting cutout planes rooted in one voxel',
+    'Cutout cards rooted in one voxel',
     'surface = natural.GrassTopSurface; size = 128px; ramp = [#718c38]; strokes = [{ from = (64,127); to = (48,32); width = 8; ink = 0; }];',
     {
       surface: req({ kind: 'ref', target: 'export' }, 'Surface supplying the material family.'),
+      cards: def(
+        enm(CARD_LAYOUT_NAMES),
+        'tuft',
+        'A tuft leans four cards apart across the block. A pair crosses two narrower upright ones.',
+      ),
       size: req(scalar(128, 128, 'texel', true), 'Texture side.'),
       ramp: req(lst(T_COLOR, 16, 1), 'Pigments from shadow to highlight.'),
       strokes: req(lst(rec('paint_stroke'), 512, 1), 'Silhouette painted in order.'),

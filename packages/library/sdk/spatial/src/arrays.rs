@@ -70,12 +70,22 @@ impl SurfaceFamily {
     }
 }
 
+/// A layout of `spec/cards.ts`, numbered as in the shaders.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CardLayout {
+    Pair,
+    Tuft,
+}
+
 /// What a layer of an array is beyond its pixels.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RegionalLayer {
     /// Left, top and exclusive right in a crossed terrain pattern.
     pub plant_bounds: Option<[u8; 3]>,
+    /// How the cards of that pattern stand in their cell. Only and always beside the bounds.
+    pub cards: Option<CardLayout>,
     /// Rain wets it.
     pub wet: bool,
     /// Snow lies on it.
@@ -258,7 +268,8 @@ impl RegionalTextureArray {
             ];
             layer.plant_bounds.is_none_or(|[left, top, right]| {
                 !glows && left < right && right <= 128 && top < 128
-            }) && layer.family.valid()
+            }) && layer.cards.is_some() == layer.plant_bounds.is_some()
+                && layer.family.valid()
                 && layer.pattern_scale.is_none_or(|s| {
                     s * self.tile_px as f32 >= 1. && s <= 1. && s.log2().fract() == 0.
                 })

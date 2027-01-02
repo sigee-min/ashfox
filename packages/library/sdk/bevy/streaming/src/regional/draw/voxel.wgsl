@@ -31,14 +31,83 @@ fn turn(p: vec3<f32>, yaw: u32) -> vec3<f32> {
     return select(q, vec3<f32>(-q.x,q.y,-q.z), yaw >= 2u);
 }
 
-// One integer mix of the world cell, shared with the other renderer.
-@if(ASHFOX_GROUND && MAY_DISCARD)
-fn plant_hash(c: vec3<u32>) -> u32 {
-    var h = (c.x * 0x8da6b343u) ^ (c.y * 0xd8163841u) ^ (c.z * 0xcb1ab31fu);
-    h = (h ^ (h >> 16u)) * 0x7feb352du;
-    h = (h ^ (h >> 15u)) * 0x846ca68bu;
-    return h ^ (h >> 16u);
+// @ashfox:generated-start cards
+// Generated from packages/library/sdk/shader-core/cards.core.glsl (wgsl); do not edit.
+// One integer mix of the world cell. Every choice below comes from it.
+fn ashfoxCellHash(x: i32, y: i32, z: i32) -> u32 {
+  var h: u32 = (u32(x) * 0x8da6b343u) ^ (u32(y) * 0xd8163841u) ^ (u32(z) * 0xcb1ab31fu);
+  h = (h ^ (h >> 16u)) * 0x7feb352du;
+  h = (h ^ (h >> 15u)) * 0x846ca68bu;
+  return h ^ (h >> 16u);
 }
+
+// Least width, added width, spread, and jitter of a layout.
+fn ashfoxCardSpread(kind: i32) -> vec4<f32> {
+  if (kind == 0) { return vec4<f32>(0.72, 0.04, 1.0, 0.0); }
+  if (kind == 1) { return vec4<f32>(0.97, 0.01, 0.0, 0.01); }
+  return vec4<f32>(0.0, 0.0, 0.0, 0.0);
+}
+
+// Turn, offset, lean, and height of a card. An absent card has no height.
+fn ashfoxCardPose(kind: i32, card: i32) -> vec4<f32> {
+  if (kind == 0 && card == 0) { return vec4<f32>(0.125, 0.0, 0.0, 1.0); }
+  if (kind == 0 && card == 1) { return vec4<f32>(-0.125, 0.0, 0.0, 1.0); }
+  if (kind == 1 && card == 0) { return vec4<f32>(0.0, 0.07, 0.11, 1.0); }
+  if (kind == 1 && card == 1) { return vec4<f32>(0.25, -0.09, -0.1, 0.84); }
+  if (kind == 1 && card == 2) { return vec4<f32>(0.625, 0.11, 0.12, 0.72); }
+  if (kind == 1 && card == 3) { return vec4<f32>(0.875, -0.05, -0.11, 0.92); }
+  return vec4<f32>(0.0, 0.0, 0.0, 0.0);
+}
+
+// Any angle of the whole turn is equally likely.
+fn ashfoxCellTurn(h: u32) -> f32 {
+  return f32(h & 1023u) * (6.2831853 / 1024.0);
+}
+
+// The ground direction that the artwork of a card runs along.
+fn ashfoxCardAlong(kind: i32, card: i32, h: u32) -> vec2<f32> {
+  var loose: f32 = f32((h >> u32(19 + 3 * card)) & 7u) / 3.5 - 1.0;
+  var angle: f32 = ashfoxCellTurn(h) + (ashfoxCardPose(kind, card).x + loose * ashfoxCardSpread(kind).w) * 6.2831853;
+  return vec2<f32>(cos(angle), sin(angle));
+}
+
+// A corner of a card in the cell whose low corner is at. An absent card shrinks to one point.
+// The point runs from the left of the artwork and up from the root. Crop is the empty share above
+// it and standing how far its page lets plants stand. Swing is the most the wind moves a tip on
+// each axis and sway where it is now.
+fn ashfoxCardPoint(at: vec3<f32>, kind: i32, card: i32, h: u32, g: u32, point: vec2<f32>, crop: f32, standing: f32, swing: vec2<f32>, sway: vec2<f32>) -> vec3<f32> {
+  var spread: vec4<f32> = ashfoxCardSpread(kind);
+  var pose: vec4<f32> = ashfoxCardPose(kind, card);
+  if (pose.w == 0.0) { return at; }
+  // The cell only spreads where each plant ends, before its page gives way.
+  var kept: f32 = smoothstep(0.0, 0.5 + 0.5 * f32(g >> 24u) / 255.0, standing);
+  var pull: vec2<f32> = vec2<f32>(f32((g >> 8u) & 255u), f32((g >> 16u) & 255u)) / 255.0 * 2.0 - 1.0;
+  var turned: f32 = ashfoxCellTurn(h);
+  var width: f32 = spread.x + spread.y * (f32(g & 255u) / 255.0);
+  // A plant that keeps to the centre fills its block instead. It widens as its cards turn away
+  // from the sides of the block, so its span there stays the same, and leaves a margin.
+  var fill: f32 = 1.0 - spread.z;
+  var aside: f32 = abs(fract(turned / 0.7853982 + 0.5) - 0.5) * 0.7853982;
+  width *= 1.0 + fill * (1.0 / cos(aside) - 1.0);
+  var edge: vec2<f32> = vec2<f32>(0.025, 0.025) * fill;
+  // The shift takes what the turned cards leave of the cell. The square root moves most shifts
+  // toward the ends of that room.
+  var reach: f32 = max(abs(cos(turned + 0.7853982)), abs(sin(turned + 0.7853982))) * width * 0.5;
+  var room: vec2<f32> = vec2<f32>(0.5 - reach, 0.5 - reach);
+  var shift: vec2<f32> = sign(pull) * sqrt(abs(pull)) * room * spread.z;
+  var along: vec2<f32> = ashfoxCardAlong(kind, card, h);
+  var face: vec2<f32> = vec2<f32>(-along.y, along.x);
+  // Where one side has less room than the swing, the whole swing moves inward: the tip stays in
+  // its cell and sways as far as every other.
+  var inward: vec2<f32> = max(swing - room - shift, vec2<f32>(0.0, 0.0)) - max(swing - room + shift, vec2<f32>(0.0, 0.0));
+  var mirror: f32 = select(1.0, -1.0, (h & 0x40000u) != 0u);
+  var rise: f32 = point.y * min((0.85 + 0.3 * f32((h >> 10u) & 255u) / 255.0) * pose.w, 1.0 / max(1.0 - crop, 0.001));
+  var bent: vec2<f32> = along * (point.x - 0.5) * width * mirror + face * (pose.y + pose.z * point.y) + (sway + inward) * point.y;
+  var low: vec2<f32> = vec2<f32>(at.x, at.z);
+  var foot: vec2<f32> = clamp(low + 0.5 + shift + bent * kept, low + edge, low + 1.0 - edge);
+  return vec3<f32>(foot.x, at.y + rise * kept, foot.y);
+}
+// @ashfox:generated-end cards
 
 fn voxel_tint(sample: u32) -> vec3<f32> {
     return vec3<f32>((vec3<u32>(sample) >> vec3<u32>(16u,18u,20u)) & vec3<u32>(3u));
@@ -125,50 +194,32 @@ fn vertex(@builtin(instance_index) instance: u32, @builtin(vertex_index) index: 
     const crossed = false;
     @if(ASHFOX_GROUND && MAY_DISCARD) {
         if crossed {
+            // A positive side stands on the far plane of its cell.
+            var at = low >> vec3<u32>(6u);
+            at[axis] -= select(0u,1u,positive);
             let cell = vec3<i32>(vec3<u32>(pages[table-3u], pages[table-2u], pages[table-1u])) * 16
-                + vec3<i32>(low >> vec3<u32>(6u));
-            let h = plant_hash(vec3<u32>(cell));
-            let g = plant_hash(vec3<u32>(cell) + 1u);
-            let bytes = vec4<f32>((vec4<u32>(g) >> vec4<u32>(0u,8u,16u,24u)) & vec4<u32>(255u)) / 255.;
-            // Any angle of the whole turn is equally likely.
-            let turned = f32(h & 1023u) * (6.2831853 / 1024.);
-            let width = 0.72 + 0.04 * bytes.x;
-            // The shift takes what the turned planes leave of the cell.
-            let reach = max(abs(cos(turned + 0.7853982)), abs(sin(turned + 0.7853982))) * width * 0.5;
-            let sway_max = vec2<f32>(0.09,0.035);
-            let room = vec2<f32>(0.5 - reach);
-            // The square root moves most shifts toward the ends of the room.
-            let pull = bytes.yz * 2. - 1.;
-            let shift = sign(pull) * sqrt(abs(pull)) * room;
-            let root = vec2<f32>(low.xz >> vec2<u32>(6u)) + 0.5 + shift;
-            let angle = turned + select(-0.7853982,0.7853982,axis == 0u);
-            let dir = vec2<f32>(cos(angle),sin(angle));
+                + vec3<i32>(at);
+            let h = ashfoxCellHash(cell.x,cell.y,cell.z);
+            let g = ashfoxCellHash(cell.x+1,cell.y+1,cell.z+1);
             let bounds = plant_bounds[material & 255u];
+            let kind = i32(bounds.w);
+            let card = i32(select(0u,2u,positive) + axis / 2u);
             let v = select(0.,1.-bounds.y,corner >= 2u);
             let along_u = select(bounds.x,bounds.z,corner == 1u || corner == 2u);
             plant_uv = vec2<f32>(along_u,1.-v);
-            let model = mesh_functions::get_world_from_local(instance);
-            // The column seed only spreads where each tuft ends, before its page gives way.
-            let kept = smoothstep(0., 0.5 + 0.5 * bytes.w, bitcast<f32>(pages[table - 4u]));
-            let rise = v * min(0.85 + 0.3 * f32((h >> 10u) & 255u) / 255., 1. / max(1. - bounds.y, 0.001));
+            let point = vec2<f32>(along_u,v);
+            let standing = bitcast<f32>(pages[table - 4u]);
+            let dir = ashfoxCardAlong(kind,card,h);
             tangent = vec3<f32>(dir.x,0.,dir.y);
             normal = vec3<f32>(0.,1.,0.);
             let phase = dot(vec2<f32>(cell.xz) + 0.5,vec2<f32>(0.53,0.37));
             let time = vec2<f32>(globals.time,globals.time-globals.delta_time);
             let wave = 0.65*sin(vec2<f32>(phase)-2.*time)+0.35*sin(vec2<f32>(3.*phase)+3.*time);
-            // Where one side has less room than the swing, the whole swing moves inward: the
-            // tip stays in its cell and sways as far as every other.
-            let swing = sway_max*clamp(wind,0.,1.);
-            let lean = max(swing-room-shift,vec2<f32>(0.))-max(swing-room+shift,vec2<f32>(0.));
-            let sway = swing*v*kept;
-            let mirror = select(1.,-1.,(h & 0x40000u) != 0u);
-            let base = root + (dir*(along_u-0.5)*width*mirror + lean*v)*kept;
-            let now = base+sway*wave.x;
-            let last = base+sway*wave.y;
-            stand = f32(low.y >> 6u);
-            let y = stand + rise*kept;
-            local = vec4<f32>(now.x,y,now.y,1.);
-            prior = vec4<f32>(last.x,y,last.y,1.);
+            let swing = vec2<f32>(0.09,0.035)*clamp(wind,0.,1.);
+            let foot = vec3<f32>(at);
+            stand = foot.y;
+            local = vec4<f32>(ashfoxCardPoint(foot,kind,card,h,g,point,bounds.y,standing,swing,swing*wave.x),1.);
+            prior = vec4<f32>(ashfoxCardPoint(foot,kind,card,h,g,point,bounds.y,standing,swing,swing*wave.y),1.);
         }
     }
     let model = mesh_functions::get_world_from_local(instance);

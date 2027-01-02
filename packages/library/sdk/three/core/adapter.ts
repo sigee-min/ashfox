@@ -211,6 +211,7 @@ export interface ThreeShadowBakeChunks {
 
 /** GLSL program sources, parsed chunks and tuning headers in the revision's shader dialect. */
 export interface ThreeShaderBridge {
+  readonly cards: string;
   readonly crowdSkin: string;
   readonly worldSkyVert: string;
   readonly worldSkyFrag: string;

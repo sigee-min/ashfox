@@ -550,15 +550,15 @@ path는 길입니다.
 
 std 팩은 `std/world/` 아래에 있습니다.
 
-| 팩                   | 내보내기                                                                                                                   |
-| -------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `terrain/landscapes` | `green_coast`, `open_plain`, `meadow`, `earth`, `rock`, `beach`, `pebble_bed`                                              |
-| `surface/paths`      | `country_lane`, `paved_street`, `stone_quay`                                                                               |
-| `surface/terrain`    | `GrassTopSurface`, `DirtSurface`, `BeachSandSurface` 같은 지표 텍스처                                                      |
-| `prop/countryside`   | `lantern`, `bench`, `crate`, `barrel`, `sacks`, `boulder`, `oak`, `birch`, `fruit_tree`, `pine`, `spruce`                  |
-| `block/vegetation`   | `short_grass`, `tall_grass`, `wildflowers`, `flower_border`, `silver_grass`, `ferns`, `reeds`, `dry_grass`, `alpine_grass` |
-| `actor/folk`         | `villager`, `sheep`, `seabirds`                                                                                            |
-| `audio/beds`         | `sea_coast`                                                                                                                |
+| 팩                   | 내보내기                                                                                                                                   |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `terrain/landscapes` | `green_coast`, `open_plain`, `meadow`, `earth`, `rock`, `beach`, `pebble_bed`                                                              |
+| `surface/paths`      | `country_lane`, `paved_street`, `stone_quay`                                                                                               |
+| `surface/terrain`    | `GrassTopSurface`, `DirtSurface`, `BeachSandSurface` 같은 지표 텍스처                                                                      |
+| `prop/countryside`   | `lantern`, `bench`, `crate`, `barrel`, `sacks`, `boulder`, `oak`, `birch`, `fruit_tree`, `pine`, `spruce`                                  |
+| `block/vegetation`   | `short_grass`, `medium_grass`, `tall_grass`, `wildflowers`, `flower_border`, `silver_grass`, `ferns`, `reeds`, `dry_grass`, `alpine_grass` |
+| `actor/folk`         | `villager`, `sheep`, `seabirds`                                                                                                            |
+| `audio/beds`         | `sea_coast`                                                                                                                                |
 
 ## 월드 소품과 키트
 
@@ -722,8 +722,12 @@ prop은 모델 파일이어야 하고, 수관 없이 한 칸에 들어가야 합
 빛과 사람이 통과하며, 선택해 지워도 받치는 지면인 `GrassTopSurface`는 그대로입니다.
 
 프로젝트에서 `std/world/block/plant`를 `plant`로 가져오고 `export design sage : crossed_block { base = plant.vegetation; ramp = [#335141, #567a56, #95ae68, #c6d18b]; }`처럼 색을 바꿀 수 있습니다.
+같은 모듈의 `turf`는 더 낮은 윤곽, `tall`은 더 높은 윤곽입니다. 이 세 base는 풀포기 모양으로, 카드 네 장이
+서로 벌어지며 블록을 채웁니다. `upright`를 base로 쓰면 교차한 카드 두 장이 그대로 섭니다.
+자세는 월드 칸이 정하므로 편집하거나 다시 불러와도, 타일 경계에서도 바뀌지 않습니다.
 기본 텍스처는 128 × 128픽셀입니다. 윤곽은 `strokes`로 바꿉니다. 각 획은 왼쪽 위에서
 잰 시작점과 끝점, 시작 너비 `width`, 끝 지름 `tip`, 0부터 세는 색 번호 `ink`를 씁니다.
+`via` 점을 더하면 획이 그쪽으로 휩니다.
 
 ## 두 가지 월드
 

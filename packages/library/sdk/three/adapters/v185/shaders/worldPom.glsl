@@ -378,11 +378,6 @@ int ashfoxLayerIdx = int(vAshfoxLayer);
 #define ASHFOX_RESULT(type)
 if (ashfoxPlant) {
   vec4 layer = uAshfoxSurfaceLayers[ashfoxLayerIdx];
-  // @ashfox:frag-depth-start
-  #if ASHFOX_POM_STEPS > 0 && !defined(ASHFOX_POM_BEYOND_FADE) && ASHFOX_POM_DEPTH_WRITE && !defined(USE_LOGDEPTHBUF)
-    gl_FragDepth = gl_FragCoord.z;
-  #endif
-  // @ashfox:frag-depth-end
   ashfoxOrmh = vec4(1.0, 214.0 / 255.0, 0.0, 1.0);
   normal = normalize(vNormal);
   nonPerturbedNormal = normal;
@@ -610,7 +605,9 @@ if (ashfoxRelief.x > 0.0 && ashfoxLayerDepth > 0.0 && (ashfoxPomScale > 0.0 || a
   }
 }
 // @ashfox:frag-depth-start
-#if defined(ASHFOX_POM_DEPTH_WRITE) && ASHFOX_POM_DEPTH_WRITE && !defined(USE_LOGDEPTHBUF)
+// A page with plants keeps the depth of its faces: a program that writes depth lights every blade
+// hidden behind another one.
+#if defined(ASHFOX_POM_DEPTH_WRITE) && ASHFOX_POM_DEPTH_WRITE && !defined(USE_LOGDEPTHBUF) && !defined(ASHFOX_PLANTS)
 float ashfoxOutDepth = gl_FragCoord.z;
 if (ashfoxPomRayOffsetM > 0.0) {
   #ifdef USE_REVERSED_DEPTH_BUFFER

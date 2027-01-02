@@ -163,12 +163,14 @@ pub(crate) fn terrain_material(
         extension: RegionalTerrain {
             shore: None,
             bounds: std::array::from_fn(|i| {
-                array.layers.get(i).and_then(|l| l.plant_bounds).map_or(
-                    Vec4::ZERO,
-                    |[left, top, right]| {
-                        Vec4::new(left as f32, top as f32, right as f32, 128.) / 128.
-                    },
-                )
+                array
+                    .layers
+                    .get(i)
+                    .and_then(|l| l.plant_bounds.zip(l.cards))
+                    .map_or(Vec4::ZERO, |([left, top, right], cards)| {
+                        let [left, top, right] = [left, top, right].map(|n| n as f32 / 128.);
+                        Vec4::new(left, top, right, cards as u32 as f32)
+                    })
             }),
             wind: 0.,
             physical: Default::default(),

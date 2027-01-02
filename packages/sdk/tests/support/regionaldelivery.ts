@@ -558,8 +558,9 @@ const buildWorld = (source: string, kit: string, objectOf: regional.RegionalInpu
   const { resolve, scope } = getBase();
   const pack = load('a/kit.ashfox', kit).pack!;
   const { draft } = wi.parseWorldIntent(source, 'a/world.ashfox');
-  const { intent } = wi.resolveWorldIntent(draft!, [pack.module], resolve);
-  const input = { intent: intent!, packs: [pack, load(ground).pack!], objectOf };
+  const plants = load(ground.replace('surface/terrain', 'block/vegetation')).pack!;
+  const { intent } = wi.resolveWorldIntent(draft!, [pack.module, plants.module], resolve);
+  const input = { intent: intent!, packs: [pack, plants, load(ground).pack!], objectOf };
   const planned = regional.planRegionalWorld(input);
   assert.ok(planned.ok, planned.ok ? '' : planned.error.message);
   const { plan } = planned;

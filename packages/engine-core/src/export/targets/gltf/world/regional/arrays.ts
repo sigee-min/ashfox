@@ -147,6 +147,72 @@ function plantBounds(base: Uint8Array, size: number): [number, number, number] {
   ];
 }
 
+type Stroke = PlantLayer['texture']['strokes'][number];
+
+/** Every texel of a straight stroke: those whose centre lies under its round brush. */
+function visitStraight(
+  { from: [x, y], to: [u, v], width, tip }: Stroke,
+  size: number,
+  paint: (i: number, j: number) => void,
+) {
+  const dx = u - x,
+    dz = v - y,
+    r = Math.max(width, tip) / 2;
+  const length = dx * dx + dz * dz;
+  const left = Math.max(0, Math.floor(Math.min(x, u) - r)),
+    right = Math.min(size, Math.ceil(Math.max(x, u) + r));
+  const top = Math.max(0, Math.floor(Math.min(y, v) - r)),
+    bottom = Math.min(size, Math.ceil(Math.max(y, v) + r));
+  for (let j = top; j < bottom; j++)
+    for (let i = left; i < right; i++) {
+      const a = i + 0.5 - x,
+        b = j + 0.5 - y;
+      const t = length ? Math.max(0, Math.min(1, (a * dx + b * dz) / length)) : 0;
+      const radius = (width + (tip - width) * t) / 2;
+      if ((a - t * dx) ** 2 + (b - t * dz) ** 2 > radius * radius) continue;
+      paint(i, j);
+    }
+}
+
+/**
+ * Every texel of a bent stroke. Each row across it has one whole width, so its edge has no beads,
+ * and stays two texels wide up to its last quarter. Rows of two lie on whole texels of the next
+ * mip and pass between them over four rows, so the stroke is still one line there.
+ */
+function visitBent(
+  { from, to, width, tip }: Stroke,
+  via: Stroke['from'],
+  size: number,
+  paint: (i: number, j: number) => void,
+) {
+  const at = (t: number, k: 0 | 1) =>
+    (1 - t) ** 2 * from[k] + 2 * t * (1 - t) * via[k] + t * t * to[k];
+  const pace = (t: number, k: 0 | 1) =>
+    Math.abs((1 - t) * (via[k] - from[k]) + t * (to[k] - via[k]));
+  const rows: { k: 0 | 1; row: number; broad: number; low: number }[] = [];
+  for (let step = 0; step <= 4 * size; step++) {
+    const t = step / (4 * size);
+    const k = pace(t, 1) >= pace(t, 0) ? 0 : 1;
+    const broad = Math.max(t < 0.75 ? 2 : 1, Math.round(width + (tip - width) * t));
+    const row = Math.floor(at(t, k ? 0 : 1));
+    const last = rows.at(-1);
+    // Steps one texel wide keep every sample, so they share an edge and not only a corner.
+    if (broad > 1 && last?.row === row && last.k === k) continue;
+    rows.push({ k, row, broad, low: at(t, k) - broad / 2 });
+  }
+  const even = (low: number) => 2 * Math.round(low / 2);
+  let first = 0;
+  for (const [n, { k, row, broad, low }] of rows.entries()) {
+    const near = (m: number) => even(rows[m]?.k === k ? rows[m]!.low : low);
+    const want = broad === 2 ? (near(n - 2) + near(n + 2)) / 2 : Math.round(low);
+    first = rows[n - 1]?.k === k ? Math.max(first - 1, Math.min(first + 1, want)) : want;
+    for (let q = first; q < first + broad; q++) {
+      const [i, j] = k ? [row, q] : [q, row];
+      if (Math.min(i, j) >= 0 && Math.max(i, j) < size) paint(i, j);
+    }
+  }
+}
+
 function paintPlant({ size, strokes, ramp, petals }: PlantLayer['texture']) {
   const base = new Uint8Array(size * size * 4);
   const mr = new Uint8Array(base.length);
@@ -156,34 +222,16 @@ function paintPlant({ size, strokes, ramp, petals }: PlantLayer['texture']) {
     mr.set([255, 214, 0, 0], i);
     normal.set([128, 128, 255, 0], i);
   }
-  for (const {
-    from: [x, y],
-    to: [u, v],
-    width,
-    tip,
-    ink,
-  } of strokes) {
-    const dx = u - x,
-      dz = v - y,
-      r = Math.max(width, tip) / 2;
-    const length = dx * dx + dz * dz;
-    const left = Math.max(0, Math.floor(Math.min(x, u) - r)),
-      right = Math.min(size, Math.ceil(Math.max(x, u) + r));
-    const top = Math.max(0, Math.floor(Math.min(y, v) - r)),
-      bottom = Math.min(size, Math.ceil(Math.max(y, v) + r));
-    for (let j = top; j < bottom; j++)
-      for (let i = left; i < right; i++) {
-        const a = i + 0.5 - x,
-          b = j + 0.5 - y;
-        const t = length ? Math.max(0, Math.min(1, (a * dx + b * dz) / length)) : 0;
-        const radius = (width + (tip - width) * t) / 2;
-        if ((a - t * dx) ** 2 + (b - t * dz) ** 2 > radius * radius) continue;
-        const at = 4 * (j * size + i);
-        base.set(colors[ink]!, at);
-        base[at + 3] = 255;
-        // A plant has no metal. That channel marks the petals instead.
-        mr[at + 2] = ink >= petals ? 255 : 0;
-      }
+  for (const stroke of strokes) {
+    const paint = (i: number, j: number) => {
+      const at = 4 * (j * size + i);
+      base.set(colors[stroke.ink]!, at);
+      base[at + 3] = 255;
+      // A plant has no metal. That channel marks the petals instead.
+      mr[at + 2] = stroke.ink >= petals ? 255 : 0;
+    };
+    if (stroke.via) visitBent(stroke, stroke.via, size, paint);
+    else visitStraight(stroke, size, paint);
   }
   visitNearest(
     size,
@@ -258,6 +306,7 @@ export const terrainArray = (
       ...SURFACE_RESPONSE,
       ...patternScale(texture.size, tilePx),
       plantBounds: plantBounds(painted[i]!.base, texture.size),
+      cards: texture.cards,
       family,
       porosity,
       variation: 'none',

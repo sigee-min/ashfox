@@ -6,6 +6,7 @@ import {
   type RegionalPlacement,
   type RegionalHeader,
 } from '../../../spec/regionalIndex';
+import { CARD_LAYOUT_NAMES } from '../../../spec/cards';
 import { checkVoxel } from '../../../spec/regionalVoxels';
 import { regionalFragmentView } from '../regionalSource';
 import {
@@ -222,7 +223,13 @@ function appendVoxelFaces(
     const bounds = layer?.plantBounds;
     faces.push({
       support: !d.size && !bounds && !!layer?.family.foliage,
-      crop: bounds && bounds[0] | (bounds[1] << 8) | (bounds[2] << 16),
+      // The left edge stays below 128, so its top bit holds the layout.
+      crop:
+        bounds &&
+        bounds[0] |
+          (CARD_LAYOUT_NAMES.indexOf(layer.cards!) << 7) |
+          (bounds[1] << 8) |
+          (bounds[2] << 16),
       reach: material.layer == null ? 0 : regionalLayerReach(layers[material.layer]!),
       ground: !d.size,
       layer: material.layer,

@@ -30,6 +30,7 @@ import { QUALITY_NAMES, type BloomSettings, type QualityGroups } from './quality
  * Module runs only the shared wire and part rules, so every host loads it as-is.
  */
 import type { AmbientPresetId, WorldAmbientPresetMap } from './ambient.ts';
+import { CARD_LAYOUT_NAMES, type CardLayoutName } from './cards.ts';
 import type { ResolvedCamera } from './camera.ts';
 import type { WorldTimeStage } from './timeStages.ts';
 import { readTimeline } from './lookWire.ts';
@@ -301,6 +302,8 @@ export function validSurfaceBindings(extras: RegionalMaterialExtras, alphaMode?:
 export interface RegionalLayer extends SurfaceResponse {
   /** Crossed terrain only. Left, top and exclusive right in the 128-texel pattern. */
   readonly plantBounds?: readonly [number, number, number];
+  /** How the cards of that pattern stand in their cell. Only and always beside the bounds. */
+  readonly cards?: CardLayoutName;
   /** Rain wets it; false on leaves. */
   readonly wet: boolean;
   readonly snow: boolean;
@@ -1130,6 +1133,7 @@ const FILE_WIRE: WireTable = {
 
 const LAYER_WIRE: WireTable = {
   plantBounds: wireOptional('vec3'),
+  cards: wireOptional('enum', CARD_LAYOUT_NAMES),
   wet: wireRequired('flag'),
   snow: wireRequired('flag'),
   triplanar: wireRequired('flag'),
@@ -1237,6 +1241,7 @@ const checkArray = (value: unknown, extra: WireTable, label: string): void => {
       LAYER_WIRE,
       name,
     );
+    if (!value.cards !== !value.plantBounds) fail(name + ' needs bounds and cards together');
     if (value.plantBounds) {
       const [left, top, right] = value.plantBounds;
       if (
