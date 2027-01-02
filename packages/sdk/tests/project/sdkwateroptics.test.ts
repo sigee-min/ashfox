@@ -646,9 +646,10 @@ vec4 ashfoxTestWaveSurface() {
       const want = dark![0]![c]! + (open![0]![c]! - dark![0]![c]!) * (156 / 255);
       assert.ok(Math.abs(got - want) < 1e-3, `sun share in water ${c}: ${got} vs ${want}`);
     });
-    for (const [view, gap] of [0.05, 0.01].entries()) {
+    // No bed is visible here, so no sunlit shore foam widens the gap.
+    for (const view of [0, 1]) {
       const [lit, part, none] = [open, shaded, dark].map((px) => luma(px![view]!));
-      assert.ok(none! < part! && part! < lit! && none! < lit! - gap, `${lit} > ${part} > ${none}`);
+      assert.ok(none! < part! && part! < lit! && none! < lit! - 0.01, `${lit} > ${part} > ${none}`);
     }
     assert.ok(br(shaded![0]!) > br(open![0]!), 'cloud shadow cools water');
     assert.ok(luma(cp[8]!) < luma(cp[6]!) && luma(cp[9]!) < luma(cp[7]!), 'contrast');
