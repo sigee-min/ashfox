@@ -13,16 +13,22 @@ pub use arrays::{
 pub use directory::*;
 pub use game::*;
 pub use index::{
-    Box16, LightAppearance, OpeningKind, REGIONAL_INDEX_FILE, REGIONAL_INDEX_FORMAT,
-    REGIONAL_INTERIOR_HYSTERESIS_METERS, REGIONAL_INTERIOR_LOAD_METERS, REGIONAL_PACK_BYTES,
-    RegionalArchetype, RegionalArchetypeFile, RegionalBatch, RegionalBounds, RegionalBox,
-    RegionalBrick, RegionalBrickPack, RegionalClosing, RegionalClusterRun, RegionalDecoration,
-    RegionalDrawRange, RegionalError, RegionalExtent, RegionalFileRef, RegionalFlight,
-    RegionalFragment, RegionalFragments, RegionalHeader, RegionalIndex, RegionalInterior,
-    RegionalLight, RegionalLightMember, RegionalPlacement, RegionalPoint, RegionalPropLayer,
-    RegionalPropPage, RegionalRange, RegionalRevision, RegionalSupport, RegionalTarget,
-    RegionalTileRecord, RegionalVoxelDirectory, RoomEmitter, RoomOpeningRecord, RoomSurface,
-    RoomWall, StructureRoomRecord, TileKey, fail, read_regional_index,
+    archetype::{
+        RegionalArchetype, RegionalArchetypeFile, RegionalBatch, RegionalClusterRun,
+        RegionalFragment, RegionalFragments, RegionalPropLayer, RegionalPropPage, RegionalTarget,
+    },
+    decode::{
+        RegionalBounds, RegionalExtent, RegionalFlight, RegionalHeader, RegionalIndex,
+        RegionalPlacement, RegionalPoint, RegionalSupport,
+    },
+    interior::*,
+    read_regional_index,
+    records::{
+        REGIONAL_INDEX_FILE, REGIONAL_INDEX_FORMAT, REGIONAL_PACK_BYTES, RegionalBrick,
+        RegionalBrickPack, RegionalClosing, RegionalDecoration, RegionalDrawRange, RegionalError,
+        RegionalFileRef, RegionalRange, RegionalRevision, RegionalTileRecord,
+        RegionalVoxelDirectory, TileKey, fail,
+    },
 };
 pub use movement::{RegionalCell, RegionalGroundFn, RegionalWay, find_regional_way, flood};
 pub use sha256::sha256_hex;
@@ -179,14 +185,6 @@ impl RegionalTileRecord {
             return Err("invalid spatial placements".into());
         }
         Ok(rows)
-    }
-}
-impl RegionalArchetype {
-    pub fn spatial_file(&self) -> Result<&RegionalArchetypeFile, RegionalError> {
-        self.files
-            .iter()
-            .find(|f| f.role == "spatial.json")
-            .ok_or_else(|| "missing spatial archetype".into())
     }
 }
 pub fn read_structure(bytes: &[u8], editable: bool) -> Result<spatial::SpatialBody, RegionalError> {

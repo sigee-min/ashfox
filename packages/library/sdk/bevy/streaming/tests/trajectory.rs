@@ -149,6 +149,25 @@ fn regional_vectors_take_memory_in_one_order() {
     }
     lines.push(serde_json::json!({ "tiles": tiles.len() }).to_string());
     let index = std::sync::Arc::new(read_regional_index(&lines.join("\n")).unwrap());
+    let mut broken = lines.clone();
+    broken.remove(1);
+    let mut duplicate = lines.clone();
+    let mut tile = tiles[1].clone();
+    tile["x"] = 0.into();
+    duplicate[2] = tile.to_string();
+    let mut invalid = broken.clone();
+    let mut bad_header = header.clone();
+    bad_header["tileBlocks"] = 0.into();
+    bad_header["format"] = "wrong".into();
+    invalid[0] = bad_header.to_string();
+    for (input, first) in [
+        (invalid, "tileBlocks must span whole voxel bricks"),
+        (duplicate, "holds tile 0/0/0 twice"),
+        (broken, "misses 0/0/0 under 1/0/0"),
+    ] {
+        let error = read_regional_index(&input.join("\n")).unwrap_err();
+        assert_eq!(error.to_string(), format!("regional index: {first}"));
+    }
     let max = ashfox_spatial::REGIONAL_PACK_BYTES;
     for (bytes, offset, valid) in [
         (max, max - 1, true),

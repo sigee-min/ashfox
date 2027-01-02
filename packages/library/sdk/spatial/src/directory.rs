@@ -50,7 +50,7 @@ impl IndexPage {
 
 /// Fails unless `bytes` are those a `sha256:` reference of an index names.
 pub fn verify_regional_bytes(bytes: &[u8], sha256: &str, label: &str) -> Result<(), RegionalError> {
-    if !crate::index::file_digest(sha256) {
+    if !crate::index::records::file_digest(sha256) {
         return Err(invalid(format!("invalid digest for {label}")));
     }
     if sha256.strip_prefix("sha256:") == Some(sha256_hex(bytes).as_str()) {
