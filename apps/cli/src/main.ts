@@ -1,3 +1,4 @@
+import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { isMainThread, parentPort } from 'node:worker_threads';
@@ -13,7 +14,24 @@ const resolveWorkerEnv = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv | undefined
   if (env.NODE_COMPILE_CACHE || env.NODE_DISABLE_COMPILE_CACHE || env.NODE_V8_COVERAGE) {
     return undefined;
   }
-  return { ...env, NODE_COMPILE_CACHE: path.join(os.tmpdir(), 'ashfox-compile-cache') };
+  const uid = typeof process.getuid === 'function' ? process.getuid() : undefined;
+  const dir = path.join(
+    os.tmpdir(),
+    uid === undefined ? 'ashfox-compile-cache' : `ashfox-compile-cache-${uid}`,
+  );
+  try {
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const stat = fs.lstatSync(dir);
+    if (
+      !stat.isDirectory() ||
+      (uid !== undefined && (stat.uid !== uid || (stat.mode & 0o022) !== 0))
+    ) {
+      return undefined;
+    }
+    return { ...env, NODE_COMPILE_CACHE: dir };
+  } catch {
+    return undefined;
+  }
 };
 
 const run = (): void => {

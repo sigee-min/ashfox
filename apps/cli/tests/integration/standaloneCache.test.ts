@@ -29,32 +29,33 @@ void withTempDir('ashfox-standalone-cache-', async (temp) => {
   assert.ok(defTerrain.length);
   assert.notDeepEqual(max2Terrain, defTerrain);
 
-  const sprite = path.join(temp, 't.ashfox');
-  fs.writeFileSync(
-    sprite,
-    'ashfox 1\nsprite t { resource i : material { ramp = [#211729, #493038, #81554b, #b57d5c, #edc784]; } profile = tile; canvas = (16px, 16px); fill b { material = i; tone = 1; outline = off; } }\n',
-  );
-  const has = (d: string) =>
-    fs.existsSync(d) &&
-    fs.readdirSync(d, { recursive: true, withFileTypes: true }).some((e) => e.isFile());
-  const runCheck = (name: string, extra: NodeJS.ProcessEnv = {}) => {
-    const t = path.join(temp, name);
+  const src =
+    'ashfox 1\nsprite t { resource i : material { ramp = [#111111, #444444, #888888, #cccccc]; } profile = tile; canvas = (8px, 8px); fill b { material = i; tone = 1; outline = off; } }\n';
+  const uid = process.getuid?.();
+  const dir = uid === undefined ? 'ashfox-compile-cache' : `ashfox-compile-cache-${uid}`;
+  const base: NodeJS.ProcessEnv = { ...process.env };
+  for (const k of ['NODE_COMPILE_CACHE', 'NODE_DISABLE_COMPILE_CACHE', 'NODE_V8_COVERAGE'])
+    delete base[k];
+  const has = (d: string) => fs.existsSync(d) && fs.readdirSync(d).length > 0;
+  const run = (n: string, x: NodeJS.ProcessEnv = {}) => {
+    const t = path.join(temp, n);
     fs.mkdirSync(t, { recursive: true });
-    const env: NodeJS.ProcessEnv = { ...process.env, TMPDIR: t, TEMP: t, TMP: t, ...extra };
-    for (const k of ['NODE_COMPILE_CACHE', 'NODE_DISABLE_COMPILE_CACHE', 'NODE_V8_COVERAGE'])
-      if (!(k in extra)) delete env[k];
-    const r = runCliBin(['check', sprite], { env });
-    assert.equal(r.status, 0, r.stderr);
-    assert.equal(r.stderr, '');
-    return path.join(t, 'ashfox-compile-cache');
+    const env = { ...base, TMPDIR: t, TEMP: t, TMP: t, ...x };
+    const r = runCliBin(['check', '--stdin'], { env, input: src });
+    assert.equal(r.status === 0 && r.stderr === '', true, r.stderr);
+    return path.join(t, dir);
   };
-  assert.equal(has(runCheck('cc-def')), true);
   const exp = path.join(temp, 'cc-exp');
-  assert.equal(has(runCheck('cc-ovr', { NODE_COMPILE_CACHE: exp })), false);
-  assert.equal(has(exp), true);
-  assert.equal(has(runCheck('cc-off', { NODE_DISABLE_COMPILE_CACHE: '1' })), false);
-  assert.equal(has(runCheck('cc-cov', { NODE_V8_COVERAGE: path.join(temp, 'cov') })), false);
-  fs.mkdirSync(path.join(temp, 'cc-blk'), { recursive: true });
-  fs.writeFileSync(path.join(temp, 'cc-blk', 'ashfox-compile-cache'), 'x');
-  runCheck('cc-blk');
+  assert.equal(has(run('cc-def')), true);
+  assert.equal(has(run('cc-ovr', { NODE_COMPILE_CACHE: exp })) || !has(exp), false);
+  assert.equal(has(run('cc-off', { NODE_DISABLE_COMPILE_CACHE: '1' })), false);
+  assert.equal(has(run('cc-cov', { NODE_V8_COVERAGE: path.join(temp, 'cov') })), false);
+  fs.mkdirSync(path.join(temp, 'cc-blk'));
+  fs.writeFileSync(path.join(temp, 'cc-blk', dir), 'x');
+  run('cc-blk');
+  if (uid !== undefined) {
+    fs.mkdirSync(path.join(temp, 'cc-open', dir), { recursive: true });
+    fs.chmodSync(path.join(temp, 'cc-open', dir), 0o777);
+    assert.equal(has(run('cc-open')), false);
+  }
 });
