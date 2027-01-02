@@ -3,7 +3,6 @@
  * Whole codec buffers kept: GLB meshes (header holds total length), KTX2 layers (supercompression
  * tables require full payload), and JSON records (scene/spatial/index lines).
  */
-import type { voxelSection } from './voxelSection';
 import { WORLD_DELIVERY_MAX_FILE_BYTES } from '../../../../../../../../packages/library/sdk/spec/worldDelivery';
 import { type spatialModel, spatialVolumes } from '../../../../../compiler/structure/meta/spatial';
 import { compareText } from '@ashfox/internal-contracts';
@@ -86,6 +85,36 @@ export type RegionalModel = {
 
 type ArchetypeModels = Map<string, Promise<RegionalModel>>;
 
+export interface StructureArchetypeRequest {
+  readonly id: string;
+  readonly layers: readonly number[];
+  readonly editable: boolean;
+  readonly clustered: boolean;
+  readonly definitions: ReadonlyMap<string, { id: string; state: number }>;
+}
+
+export interface EncodedStructureArchetype {
+  readonly bounds: RegionalArchetype['bounds'];
+  readonly volumes?: Parameters<typeof spatialVolumes>[1];
+  readonly shell: boolean;
+  readonly batch?: RegionalBatch;
+  readonly targets: readonly RegionalTarget[];
+  readonly fragments: readonly {
+    readonly role: keyof RegionalFragments;
+    readonly id: string;
+    readonly min: readonly [number, number, number];
+    readonly max: readonly [number, number, number];
+    readonly bytes: Uint8Array;
+    readonly layers: readonly number[];
+    readonly trim?: number;
+  }[];
+  readonly voxels?: ReturnType<typeof voxelStructure>;
+  readonly mounted: readonly (readonly [
+    string,
+    BlockVariants extends Map<string, infer V> ? V : never,
+  ])[];
+}
+
 export interface RegionalWrite {
   readonly input: RegionalInput;
   readonly plan: RegionalPlan;
@@ -98,6 +127,14 @@ export interface RegionalWrite {
   readonly archetypeOf: (packId: string, models: ArchetypeModels) => Promise<RegionalModel>;
   /** The model in a file that a structure places. */
   readonly propOf: (file: string, models: ArchetypeModels) => Promise<RegionalModel>;
+  /** True when `packId` comes from a structure file. */
+  readonly isStructure?: (packId: string) => boolean;
+  /** Offloads one structure archetype when its compiled spool file is available. */
+  readonly encodeStructure?: (
+    request: StructureArchetypeRequest,
+  ) => Promise<EncodedStructureArchetype | undefined>;
+  /** Bounded concurrent archetype preparations; defaults to 1. */
+  readonly concurrency?: number;
   /** One verified game pack for this generation. */
   readonly placeable?: readonly string[];
   readonly blockFiles?: (
@@ -168,6 +205,23 @@ const modelOf = async (
   throw new Error(`Archetype "${id}" has no exterior.glb model`);
 };
 
+async function mapBounded<T, R>(
+  items: readonly T[],
+  limit: number,
+  fn: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const i = next++;
+      results[i] = await fn(items[i]!);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(Math.max(1, limit), items.length) }, worker));
+  return results;
+}
+
 /** Separate maps remain for ordinary scenes, including indoor uses of a shared prop. */
 async function* writeMaps(
   write: RegionalWrite,
@@ -176,8 +230,10 @@ async function* writeMaps(
 ): AsyncGenerator<RegionalOutput, RegionalMaps[]> {
   const maps: RegionalMaps[] = [];
   const refs: RegionalFileRef[] = [];
-  for (const [number, image] of external.images.entries()) {
-    const ktx = await write.encode(image);
+  const encoded = await mapBounded(external.images, write.concurrency ?? 1, (image) =>
+    write.encode(image),
+  );
+  for (const [number, ktx] of encoded.entries()) {
     refs.push(yield* output(path(`map${number}.ktx2`), ktx, write.partBytes));
   }
   for (const { base, mr, normal } of external.maps)
@@ -189,50 +245,86 @@ async function* writeMaps(
   return maps;
 }
 
-async function* writeStructure(
-  write: RegionalWrite,
-  structure: StructureArchetype,
-  path: (name: string) => string,
+/** Encodes every fragment and voxel brick pack of one structure archetype. */
+export async function encodeStructureArchetype(
+  id: string,
+  model: Extract<RegionalModel, { readonly structure: StructureArchetype }>,
   layers: readonly number[],
-  trim: ReturnType<typeof voxelSection> | undefined,
+  editable: boolean,
   clustered: boolean,
-) {
+  definitions: ReadonlyMap<string, { id: string; state: number }>,
+  signal?: AbortSignal,
+): Promise<EncodedStructureArchetype> {
+  const { structure } = model;
+  const faces = editable ? planVoxelFaces(id, structure) : undefined;
+  const trim = faces?.section;
   let batch: RegionalBatch | undefined;
   const targets: RegionalTarget[] = [];
-  const fragments: Record<keyof RegionalFragments, RegionalFragment[]> = {
-    exterior: [],
-    interior: [],
-    distant: [],
-  };
-  for (const { role, id, min, max, encode } of structure.fragments) {
-    write.signal?.throwIfAborted();
+  const fragments: EncodedStructureArchetype['fragments'][number][] = [];
+  for (const { role, id: fragId, min, max, encode } of structure.fragments) {
+    signal?.throwIfAborted();
     const part = await encode(layers, !!trim);
-    write.signal?.throwIfAborted();
+    signal?.throwIfAborted();
     if (role === 'distant' && clustered && structure.staticShell) {
       const runs = regionalClusterRuns(part.bytes);
       if (runs) batch = { runs, surfaces: [] };
     }
     if (part.bytes.length > WORLD_DELIVERY_MAX_FILE_BYTES)
       throw new RangeError(
-        `${structure.grid.id} ${id} emitted bytes ${part.bytes.length} > ${WORLD_DELIVERY_MAX_FILE_BYTES}`,
+        `${structure.grid.id} ${fragId} emitted bytes ${part.bytes.length} > ${WORLD_DELIVERY_MAX_FILE_BYTES}`,
       );
     targets.push(...part.targets);
-    const file = yield* output(path(id + '.glb'), part.bytes, write.partBytes);
-    fragments[role].push({
-      id,
+    fragments.push({
+      role,
+      id: fragId,
       min,
       max,
-      file,
+      bytes: part.bytes,
       layers: structureLayers(part.bytes),
       ...(part.trim ? { trim: trim!.slice(part.trim) } : {}),
     });
   }
+  const mounted: BlockVariants = new Map();
+  const voxels = faces ? voxelStructure(structure, faces, layers, definitions, mounted) : undefined;
   return {
-    files: [],
     bounds: structure.bounds,
+    volumes: model.volumes,
+    shell: structure.fragments.some((f) => f.role === 'interior'),
     batch,
-    fragments,
     targets,
+    fragments,
+    voxels,
+    mounted: [...mounted],
+  };
+}
+
+async function* yieldEncodedStructure(
+  write: RegionalWrite,
+  encoded: EncodedStructureArchetype,
+  path: (name: string) => string,
+) {
+  const fragments: Record<keyof RegionalFragments, RegionalFragment[]> = {
+    exterior: [],
+    interior: [],
+    distant: [],
+  };
+  for (const part of encoded.fragments) {
+    const file = yield* output(path(part.id + '.glb'), part.bytes, write.partBytes);
+    fragments[part.role].push({
+      id: part.id,
+      min: part.min,
+      max: part.max,
+      file,
+      layers: part.layers,
+      ...(part.trim !== undefined ? { trim: part.trim } : {}),
+    });
+  }
+  return {
+    files: [] as RegionalArchetype['files'][number][],
+    bounds: encoded.bounds,
+    batch: encoded.batch,
+    fragments,
+    targets: encoded.targets,
   };
 }
 
@@ -240,20 +332,16 @@ async function* writeStructure(
 async function* writeModel(
   write: RegionalWrite,
   at: number,
-  model: RegionalModel,
-  layers: readonly number[],
+  model: Exclude<RegionalModel, { readonly structure: StructureArchetype }>,
   pages: PropPages | undefined,
   furnished: boolean,
-  trim: ReturnType<typeof voxelSection> | undefined,
 ): AsyncGenerator<
   RegionalOutput,
-  Pick<RegionalArchetype, 'files' | 'bounds' | 'maps' | 'batch' | 'fragments' | 'targets'> & {
+  Pick<RegionalArchetype, 'files' | 'bounds' | 'maps' | 'batch' | 'targets'> & {
     body?: ReturnType<typeof spatialModel>['body'];
   }
 > {
   const path = (name: string) => `archetypes/${at}_${name}`;
-  if ('structure' in model)
-    return yield* writeStructure(write, model.structure, path, layers, trim, !!pages);
   const spatial = model.physics;
   const files = [];
   let maps: RegionalMaps[] | undefined;
@@ -303,8 +391,12 @@ const propKinds = async (
   const definitions = new Map<string, { id: string; state: number }>();
   const placeOf = named(places);
   const owners = new Map<string, string>();
-  for (const source of [...files].sort(compareText)) {
-    const whole = await modelOf(write.propOf, models, source);
+  const sorted = [...files].sort(compareText);
+  const resolved = await mapBounded(sorted, write.concurrency ?? 1, (source) =>
+    modelOf(write.propOf, models, source),
+  );
+  for (const [idx, source] of sorted.entries()) {
+    const whole = resolved[idx]!;
     if (!('files' in whole) || !whole.block)
       throw new Error('Missing block definition for ' + placeOf(source));
     const { id } = whole.block;
@@ -335,48 +427,46 @@ const propKinds = async (
 };
 
 const insideOf = (
-  { fragments }: StructureArchetype,
+  shell: boolean,
   geometry: Pick<RegionalInterior, 'rooms' | 'origin'>,
   [x, z]: readonly [number, number],
 ): RegionalInterior => ({
   rooms: geometry.rooms,
   origin: [geometry.origin[0] - x, geometry.origin[1], geometry.origin[2] - z],
-  shell: fragments.some((f) => f.role === 'interior'),
+  shell,
 });
 
-function installedDesign(model: RegionalModel, scene: RegionalWrite['scene']) {
-  return 'files' in model && model.block?.lamps.length
+function installedDesign(model: RegionalModel | undefined, scene: RegionalWrite['scene']) {
+  return model && 'files' in model && model.block?.lamps.length
     ? { lights: blockLights(model.block.lamps, scene.fixtures) }
     : {};
 }
 const placedDesign = (
   design: Parameters<typeof fromPivot>[0],
-  model: RegionalModel,
+  model: RegionalModel | undefined,
   pivot: Kind['pivot'],
 ) => {
   const placed = fromPivot(design, pivot);
   if (!placed.behaviour) return placed;
-  if (!('actions' in model) || !model.actions) throw new Error('Actor has no motion selection');
+  if (!model || !('actions' in model) || !model.actions)
+    throw new Error('Actor has no motion selection');
   return {
     ...placed,
     behaviour: { ...placed.behaviour, actions: model.actions },
   };
 };
 
-async function* modelFiles(
+async function* spatialFiles(
   write: RegionalWrite,
   at: number,
-  model: RegionalModel,
+  isStructure: boolean,
+  volumes: RegionalModel['volumes'],
   body: ReturnType<typeof spatialModel>['body'] | undefined,
   files: RegionalArchetype['files'],
-  plan: ReturnType<typeof planVoxelFaces> | undefined,
-  layers: readonly number[],
-  definitions: ReadonlyMap<string, { id: string; state: number }>,
+  voxelsData: EncodedStructureArchetype['voxels'],
   authoredLayers: Set<string>,
-  variants: BlockVariants,
 ): AsyncGenerator<RegionalOutput, Pick<RegionalArchetype, 'files' | 'voxels'>> {
-  if ('structure' in model && !body) throw new Error('Missing spatial grid');
-
+  if (isStructure && !body) throw new Error('Missing spatial grid');
   const meters = write.plan.terrain.blockMeters;
   const source = body ?? {
     boxes: [],
@@ -385,12 +475,7 @@ async function* modelFiles(
     sockets: [],
     ports: [],
   };
-  const data = spatialVolumes(
-    source,
-    model.volumes ?? [],
-    'structure' in model ? meters : 1 / 16,
-    meters,
-  );
+  const data = spatialVolumes(source, volumes ?? [], isStructure ? meters : 1 / 16, meters);
   for (const [layer] of data.boxes) {
     if (typeof layer === 'string') continue;
     if (!validAuthoredLayer(layer.authored)) throw new Error('Invalid authored layer');
@@ -402,27 +487,11 @@ async function* modelFiles(
     write.partBytes,
   );
   const assets = [...files, { role: 'spatial.json', ...spatial }];
-  if (plan && 'structure' in model) {
-    const voxels = yield* packVoxels(
-      'archetypes/' + at + '_bricks',
-      voxelStructure(model.structure, plan, layers, definitions, variants),
-    );
+  if (voxelsData) {
+    const voxels = yield* packVoxels('archetypes/' + at + '_bricks', voxelsData);
     return { files: assets, voxels };
   }
   return { files: assets };
-}
-
-async function readKind(
-  write: RegionalWrite,
-  kind: Pick<Kind, 'id' | 'pivot'> & Partial<Pick<Kind, 'model'>>,
-  structures: ReadonlySet<string>,
-) {
-  const { id } = kind;
-  write.signal?.throwIfAborted();
-  const model = kind.model ?? (await modelOf(write.archetypeOf, new Map(), id));
-  const faces =
-    structures.has(id) && 'structure' in model ? planVoxelFaces(id, model.structure) : undefined;
-  return { ...kind, model, faces };
 }
 
 function collectProps(
@@ -474,6 +543,7 @@ async function census(
   async function* groups() {
     for (const item of planned) {
       write.signal?.throwIfAborted();
+      if (write.isStructure && !write.isStructure(item.id)) continue;
       const model = await modelOf(write.archetypeOf, new Map(), item.id);
       if (!('structure' in model)) continue;
       collectProps(item.id, model.structure, places, panels);
@@ -494,6 +564,142 @@ async function census(
   return { array, byKind, own: planned, kinds, props };
 }
 
+type PreparedKind =
+  | {
+      readonly id: string;
+      readonly pivot: Kind['pivot'];
+      readonly encoded: EncodedStructureArchetype;
+    }
+  | {
+      readonly id: string;
+      readonly pivot: Kind['pivot'];
+      readonly model: Exclude<RegionalModel, { readonly structure: StructureArchetype }>;
+    };
+
+async function prepareKind(
+  write: RegionalWrite,
+  kind: Pick<Kind, 'id' | 'pivot'> & Partial<Pick<Kind, 'model'>>,
+  layers: readonly number[],
+  structures: ReadonlySet<string>,
+  moving: ReadonlySet<string>,
+  definitions: ReadonlyMap<string, { id: string; state: number }>,
+): Promise<PreparedKind> {
+  const { id, pivot } = kind;
+  write.signal?.throwIfAborted();
+  const design = write.scene.designs.get(id);
+  const editable = structures.has(id);
+  const clustered =
+    !editable && !moving.has(id) && !design?.behaviour && !design?.interior?.rooms.length;
+  if (!kind.model && write.encodeStructure && write.isStructure?.(id)) {
+    const encoded = await write.encodeStructure({ id, layers, editable, clustered, definitions });
+    if (encoded) return { id, pivot, encoded };
+  }
+  const model = kind.model ?? (await modelOf(write.archetypeOf, new Map(), id));
+  if ('structure' in model) {
+    const encoded = await encodeStructureArchetype(
+      id,
+      model,
+      layers,
+      editable,
+      clustered,
+      definitions,
+      write.signal,
+    );
+    return { id, pivot, encoded };
+  }
+  return { id, pivot, model };
+}
+
+async function* emitPreparedKind(
+  write: RegionalWrite,
+  at: number,
+  ready: PreparedKind,
+  ownCount: number,
+  structures: ReadonlySet<string>,
+  moving: ReadonlySet<string>,
+  pages: PropPages,
+  sharedFiles: RegionalArchetype['files'][number][],
+  authoredLayers: Set<string>,
+  mounted: BlockVariants,
+): AsyncGenerator<RegionalOutput, RegionalArchetype> {
+  const { id, pivot } = ready;
+  const { scene } = write;
+  const design = scene.designs.get(id);
+  const [x, z] = pivot;
+  if ('encoded' in ready) {
+    const { encoded } = ready;
+    for (const [k, v] of encoded.mounted) mounted.set(k, v);
+    const { files, fragments, bounds, batch, targets } = yield* yieldEncodedStructure(
+      write,
+      encoded,
+      (name) => `archetypes/${at}_${name}`,
+    );
+    const { min, max } = bounds;
+    return {
+      id,
+      pivot,
+      bounds: {
+        min: [min[0] - x, min[1], min[2] - z],
+        max: [max[0] - x, max[1], max[2] - z],
+      },
+      ...(yield* spatialFiles(
+        write,
+        at,
+        true,
+        encoded.volumes,
+        design?.spatial,
+        files,
+        encoded.voxels,
+        authoredLayers,
+      )),
+      fragments,
+      targets: targets.length ? targets : undefined,
+      batch,
+      ...(at < ownCount ? placedDesign(design!, undefined, pivot) : {}),
+      interior: insideOf(encoded.shell, design!.interior!, pivot),
+    };
+  }
+  const { model } = ready;
+  const eligible =
+    !structures.has(id) &&
+    !moving.has(id) &&
+    !design?.behaviour &&
+    !design?.interior?.rooms.length &&
+    model.files.length === 1;
+  const {
+    files: sourceFiles,
+    bounds,
+    maps,
+    batch,
+    targets,
+    body = design?.spatial,
+  } = yield* writeModel(write, at, model, eligible ? pages : undefined, at >= ownCount);
+  const files = sharedFiles.length ? [...sourceFiles, ...sharedFiles.splice(0)] : sourceFiles;
+  const { min, max } = bounds;
+  return {
+    id,
+    pivot,
+    bounds: {
+      min: [min[0] - x, min[1], min[2] - z],
+      max: [max[0] - x, max[1], max[2] - z],
+    },
+    ...(yield* spatialFiles(
+      write,
+      at,
+      false,
+      model.volumes,
+      body,
+      files,
+      undefined,
+      authoredLayers,
+    )),
+    targets: targets?.length ? targets : undefined,
+    maps,
+    batch,
+    ...(at < ownCount ? placedDesign(design!, model, pivot) : installedDesign(model, scene)),
+  };
+}
+
 async function* writeArchetypes(
   write: RegionalWrite,
   context: RegionalContext,
@@ -508,7 +714,7 @@ async function* writeArchetypes(
     setBy?: string;
   }
 > {
-  const { plan, scene } = write;
+  const { plan } = write;
   const placed = plan.zones.flatMap((zone) => [
     ...zone.structures,
     ...zone.objects.filter((o) => !o.cell),
@@ -531,67 +737,39 @@ async function* writeArchetypes(
   const authoredLayers = new Set<string>();
   const archetypes: RegionalArchetype[] = [];
   const mounted: BlockVariants = new Map();
-  for (const [at, kind] of kinds.entries()) {
-    const { id, pivot, model, faces } = await readKind(write, kind, structures);
-    const layers = byKind.get(id) ?? [];
-    const design = scene.designs.get(id);
-    const eligible =
-      !structures.has(id) &&
-      !moving.has(id) &&
-      !design?.behaviour &&
-      !design?.interior?.rooms.length &&
-      ('structure' in model || model.files.length === 1);
-    const {
-      files: sourceFiles,
-      fragments,
-      bounds,
-      maps,
-      batch,
-      targets,
-      body = design?.spatial,
-    } = yield* writeModel(
-      write,
-      at,
-      model,
-      layers,
-      eligible ? pages : undefined,
-      at >= own.length,
-      faces?.section,
+  const limit = Math.max(1, write.concurrency ?? 1);
+  const pending = new Map<number, Promise<PreparedKind>>();
+  const enqueue = (index: number) => {
+    if (index >= kinds.length || pending.has(index)) return;
+    const kind = kinds[index]!;
+    pending.set(
+      index,
+      prepareKind(write, kind, byKind.get(kind.id) ?? [], structures, moving, props.definitions),
     );
-    let files = sourceFiles;
-    if (!('structure' in model) && sharedFiles.length) files = [...files, ...sharedFiles.splice(0)];
-    const [x, z] = pivot;
-    const { min, max } = bounds;
-    const inside =
-      'structure' in model
-        ? insideOf(model.structure, scene.designs.get(id)!.interior!, pivot)
-        : undefined;
-    archetypes.push({
-      id,
-      pivot,
-      bounds: {
-        min: [min[0] - x, min[1], min[2] - z],
-        max: [max[0] - x, max[1], max[2] - z],
-      },
-      ...(yield* modelFiles(
-        write,
-        at,
-        model,
-        body,
-        files,
-        faces,
-        layers,
-        props.definitions,
-        authoredLayers,
-        mounted,
-      )),
-      fragments,
-      targets: targets?.length ? targets : undefined,
-      maps,
-      batch,
-      ...(at < own.length ? placedDesign(design!, model, pivot) : installedDesign(model, scene)),
-      ...(inside ? { interior: inside } : {}),
-    });
+  };
+  for (let i = 0; i < Math.min(limit, kinds.length); i += 1) enqueue(i);
+  try {
+    for (let at = 0; at < kinds.length; at += 1) {
+      const ready = await pending.get(at)!;
+      pending.delete(at);
+      enqueue(at + limit);
+      archetypes.push(
+        yield* emitPreparedKind(
+          write,
+          at,
+          ready,
+          own.length,
+          structures,
+          moving,
+          pages,
+          sharedFiles,
+          authoredLayers,
+          mounted,
+        ),
+      );
+    }
+  } finally {
+    for (const task of pending.values()) void task.catch(() => {});
   }
   // A variant is its model's record with other boxes: the same files, maps and lamps.
   for (const [id, proxy] of [...mounted].sort(([a], [b]) => compareText(a, b)))

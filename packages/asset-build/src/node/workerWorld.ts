@@ -6,13 +6,9 @@
  */
 import { worldContent } from '../../../library/sdk/content/worldLife';
 import './nodeHash';
-import { readFileSync, writeFileSync } from 'node:fs';
-import { Serializer, deserialize } from 'node:v8';
-import {
-  sourceFailures,
-  SourceFailureError,
-  type SourceFailure,
-} from '@ashfox/engine-core/exports/nonWorld';
+import { writeFileSync } from 'node:fs';
+import { Serializer } from 'node:v8';
+import { sourceFailures, type SourceFailure } from '@ashfox/engine-core/exports/nonWorld';
 import {
   type CompiledObject,
   openWorkspace,
@@ -21,6 +17,7 @@ import {
 } from '@ashfox/engine-core/exports/regional';
 import { BuildFailure } from '../bundle/contract';
 import { checkWorld, publishWorld } from './regionalBuild';
+import { readPreparedStructure } from './regionalArchetype';
 import { regionalCache } from './regionalCache';
 import { sharedReader } from './sharedInput';
 import { resolveWorkerCount } from './workerPool';
@@ -61,15 +58,6 @@ export const prepareStructures = (task: PrepareStructures): PreparedStructures =
   writeFileSync(task.destination, bytes, { flag: 'wx' });
   return { kind: task.kind, bytes: bytes.length };
 };
-const preparedStructure = (file?: string) => {
-  if (!file) return;
-  const value: CompiledObject | { issues: readonly SourceFailure[] } = deserialize(
-    readFileSync(file),
-  );
-  if ('issues' in value) throw new SourceFailureError(value.issues);
-  return value;
-};
-
 export const runBuildWorldTask = async (
   task: BuildWorldTaskInput,
   signal?: AbortSignal,
@@ -78,7 +66,7 @@ export const runBuildWorldTask = async (
   const world = openRegionalWorld(
     {
       settings: task.settings,
-      preparedStructures: (path) => preparedStructure(task.structures?.get(path)),
+      preparedStructures: (path) => readPreparedStructure(task.structures?.get(path)),
       solved: regionalCache(cache, signal).solved,
       configuration: task.configuration,
       files: task.files,
@@ -101,6 +89,7 @@ export const runBuildWorldTask = async (
     signal,
     delivered: new Set(),
     jobs: resolveWorkerCount(Infinity),
+    structures: task.structures,
   });
   return { kind: 'world-generation', warnings };
 };

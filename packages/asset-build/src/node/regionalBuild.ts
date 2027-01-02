@@ -53,7 +53,12 @@ import {
 } from './diskCache';
 import { cachedTiles, regionalCache, regionalCounters } from './regionalCache';
 import { contained } from './paths';
-import { regionalModel, regionalBlockModels } from './regionalArchetype';
+import {
+  regionalModel,
+  regionalBlockModels,
+  runEncodeStructureArchetypeTask,
+} from './regionalArchetype';
+import type { EncodeStructureArchetypeReply, EncodeStructureArchetypeTask } from './workerCore';
 import { encodeTerrainLayer } from './terrainEncodeWorker';
 import { createRegionalEncoder } from './regionalTextures';
 import { type RegionalTileReply, type RegionalTileTask } from './regionalTileTask';
@@ -145,18 +150,20 @@ interface Publication {
   readonly signal?: AbortSignal;
   /** What this build has counted so far, where its structures were already read through it. */
   readonly work?: ReturnType<typeof regionalCache>;
+  /** Spooled structure files by workspace path, when `stageStructures` prepared them. */
+  readonly structures?: ReadonlyMap<string, string>;
   /** Runs once every file is made, before the generation is named. */
   readonly check?: (warnings: Warnings) => void;
 }
 
 const prepareWorld = async (
   world: RegionalWorld,
-  { delivered, cache, signal, work = regionalCache(cache, signal) }: Publication,
+  { delivered, cache, signal, structures, work = regionalCache(cache, signal) }: Publication,
   jobs: ReturnType<typeof regionalJobs>,
 ) => {
   await waitForMeshoptEncoder();
   assertNotAborted(signal);
-  const { input, plan, surfaces, scene, revision, objectOf, modelAt } = world.layOut();
+  const { input, plan, surfaces, scene, revision, objectOf, sourceOf, modelAt } = world.layOut();
 
   const modelOf = (
     built: Map<string, ReturnType<typeof regionalModel>>,
@@ -177,12 +184,43 @@ const prepareWorld = async (
     if (!model) built.set(key, (model = regionalModel(work, object, delivered.has(file), actions)));
     return model;
   };
+  const encodeStructure: RegionalWrite['encodeStructure'] =
+    jobs.size > 1 && structures
+      ? async ({ id, layers, editable, clustered, definitions }) => {
+          const source = sourceOf(id);
+          const file = source?.isStructure ? structures.get(source.file) : undefined;
+          if (!file) return undefined;
+          const task: EncodeStructureArchetypeTask = {
+            kind: 'encode-structure-archetype',
+            id,
+            file,
+            delivered: delivered.has(source!.file),
+            layers,
+            editable,
+            clustered,
+            definitions: [...definitions],
+            cache,
+          };
+          const reply = await jobs.run<EncodeStructureArchetypeTask, EncodeStructureArchetypeReply>(
+            task,
+            (one) => runEncodeStructureArchetypeTask(one, signal),
+          );
+          work.stats.archetype.hits += reply.stats.hits;
+          work.stats.archetype.misses += reply.stats.misses;
+          work.stats.archetype.rebuiltBytes += reply.stats.rebuiltBytes;
+          work.stats.archetype.elapsedMs += reply.stats.elapsedMs;
+          return reply.encoded;
+        }
+      : undefined;
   const write: RegionalWrite = {
     input,
     plan,
     surfaces,
     scene,
     revision,
+    concurrency: jobs.size,
+    isStructure: (id) => sourceOf(id)?.isStructure ?? false,
+    encodeStructure,
     archetypeOf: async (id, models) => {
       const { file, object, actions } = objectOf(id);
       return modelOf(models, file, object, actions);

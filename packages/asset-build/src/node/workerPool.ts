@@ -207,6 +207,8 @@ const taskLabel = (payload: unknown): string => {
       return `ground ${task.tile.pack.path}`;
     case 'encode-layer':
       return `terrain layer ${task.image.slot}`;
+    case 'encode-structure-archetype':
+      return `structure archetype ${task.id}`;
     case 'build-world':
       return `world ${task.entryPath}`;
     case 'prepare-structures':

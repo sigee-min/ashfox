@@ -8,7 +8,10 @@
  * A model is delivered at full detail only. A structure samples the array its world shares; a
  * model keeps its own images, which the writer moves out of its GLB.
  */
+import { readFileSync } from 'node:fs';
+import { deserialize } from 'node:v8';
 import {
+  encodeStructureArchetype,
   spatialModel,
   structureArchetype,
   type CompiledObject,
@@ -16,7 +19,12 @@ import {
   type RegionalTarget,
   type RegionalWrite,
 } from '@ashfox/engine-core/exports/regional';
-import { cellProxy, exportPreparedVfx } from '@ashfox/engine-core/exports/nonWorld';
+import {
+  cellProxy,
+  exportPreparedVfx,
+  SourceFailureError,
+  type SourceFailure,
+} from '@ashfox/engine-core/exports/nonWorld';
 import type { RegionalWorld } from '@ashfox/engine-core/exports/regional';
 import { encodeUtf8 } from '@ashfox/internal-contracts';
 import { digest, json } from '../shared/digest';
@@ -28,7 +36,8 @@ import {
   assertSoundGate,
 } from '../bundle/delivery/sound';
 import { vfxDeliveryStrategy } from '../bundle/delivery/vfx';
-import type { RegionalCache } from './regionalCache';
+import { regionalCache, type RegionalCache } from './regionalCache';
+import type { EncodeStructureArchetypeReply, EncodeStructureArchetypeTask } from './workerCore';
 import { modelDeliveryStrategy, openModelProject } from '../bundle/delivery/model';
 import { assertStructureGate } from '../bundle/delivery/structure';
 
@@ -40,6 +49,37 @@ const MODEL_ROLES: Readonly<Record<string, string>> = {
   '.glb': 'exterior.glb',
   '.bat.bin': 'bat.bin',
   '.bat.json': 'bat.json',
+};
+
+export const readPreparedStructure = (file?: string): CompiledObject | undefined => {
+  if (!file) return;
+  const value: CompiledObject | { issues: readonly SourceFailure[] } = deserialize(
+    readFileSync(file),
+  );
+  if ('issues' in value) throw new SourceFailureError(value.issues);
+  return value;
+};
+
+export const runEncodeStructureArchetypeTask = async (
+  task: EncodeStructureArchetypeTask,
+  signal?: AbortSignal,
+): Promise<EncodeStructureArchetypeReply> => {
+  const work = regionalCache(task.cache, signal);
+  const object = readPreparedStructure(task.file);
+  if (!object || object.kind !== 'structure')
+    throw new Error(`Expected prepared structure: ${task.id}`);
+  const model = await regionalModel(work, object, task.delivered);
+  if (!('structure' in model)) throw new Error(`Expected structure archetype: ${task.id}`);
+  const encoded = await encodeStructureArchetype(
+    task.id,
+    model,
+    task.layers,
+    task.editable,
+    task.clustered,
+    new Map(task.definitions),
+    signal,
+  );
+  return { kind: 'encode-structure-archetype', encoded, stats: work.stats.archetype };
 };
 
 export const regionalModel = async (
