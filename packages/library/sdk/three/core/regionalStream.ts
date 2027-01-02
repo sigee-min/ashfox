@@ -160,7 +160,7 @@ class RegionalStream<Loaded, Mounted> {
   private margin = true;
   private roots: readonly string[];
   private readonly unseen = new Set<string>();
-  private readonly horizon = new Set<string>();
+  private clipped = false;
   bounded = false;
   // Keep horizon tiles outside the authored rectangle out of a shared cover.
   private clip(keys: readonly string[]): readonly string[] {
@@ -318,6 +318,10 @@ class RegionalStream<Loaded, Mounted> {
       : this.roots;
     this.target = new Set(next);
     this.above = this.ancestorsOf(next);
+    if (this.clipped === this.bounded) return;
+    this.clipped = this.bounded;
+    this.replacement = undefined;
+    this.preparation = undefined;
     if (this.bounded) {
       for (const key of [...this.visible, ...this.unseen]) {
         if (
@@ -328,11 +332,19 @@ class RegionalStream<Loaded, Mounted> {
           continue;
         if (this.visible.has(key)) this.show(key, false);
         this.unseen.delete(key);
-        this.horizon.add(key);
       }
-    } else if (this.horizon.size) {
-      for (const key of this.horizon) this.unseen.add(key);
-      this.horizon.clear();
+    } else {
+      // An approaching region can have entered with no horizon at all.
+      // Add only branches outside the retained cover, keeping it visible.
+      const retained = new Set([...this.visible, ...this.unseen]);
+      const parents = this.ancestorsOf(retained);
+      for (const key of next)
+        if (
+          !retained.has(key) &&
+          !parents.has(key) &&
+          !this.ancestorOf(key, (up) => retained.has(up))
+        )
+          this.unseen.add(key);
     }
   }
 

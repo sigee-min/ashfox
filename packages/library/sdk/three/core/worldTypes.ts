@@ -91,7 +91,7 @@ export interface AshfoxShoreMap {
 
 export interface AshfoxWorldAtmosphere {
   attach(root: THREE.Object3D, camera?: THREE.Camera): void;
-  prepareRoot(root: THREE.Object3D, meshes?: readonly THREE.Mesh[]): void;
+  prepareRoot(root: THREE.Object3D, meshes?: readonly THREE.Mesh[], owner?: THREE.Object3D): void;
   releaseRoot(root: THREE.Object3D): void;
   detach(): void;
   setEnabled(next: boolean): boolean;

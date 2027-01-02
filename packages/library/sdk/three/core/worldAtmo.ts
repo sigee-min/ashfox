@@ -408,19 +408,18 @@ export function createAshfoxWorldAtmosphere(
     );
     syncSunVisUniformValues(sunVisUniforms, sunVis.uniforms);
   };
-  const prepareMeshes = (root: THREE.Object3D, precollected?: readonly THREE.Mesh[]): void => {
-    if (root === worldRoot && !('isMesh' in root)) {
+  const prepareMeshes = (
+    root: THREE.Object3D,
+    precollected?: readonly THREE.Mesh[],
+    owner = worldRoot ?? root,
+  ): void => {
+    if (root === owner && !('isMesh' in root)) {
       // Direct world children are the unloadable stream roots (or persistent world assets).
-      for (const child of root.children) prepareMeshes(child);
+      for (const child of root.children) prepareMeshes(child, undefined, owner);
       return;
     }
     const meshes = precollected ?? collectRootMeshes(root);
-    bindWorldRootPom(
-      root,
-      worldRoot ?? root,
-      { waterTuning: options?.waterTuning, quality: tier },
-      meshes,
-    );
+    bindWorldRootPom(root, owner, { waterTuning: options?.waterTuning, quality: tier }, meshes);
     syncWorldFloraSunDir(root, lightDir, meshes);
     const bound = new Set<THREE.Material>();
     const usePcss = Boolean(csm && qualitySpec.shadowFilter === 'pcss');
@@ -672,8 +671,8 @@ export function createAshfoxWorldAtmosphere(
       attached = true;
       if (enabled) applyEnabled();
     },
-    prepareRoot: (root, meshes) => {
-      if (attached) prepareMeshes(root, meshes);
+    prepareRoot: (root, meshes, owner) => {
+      if (attached) prepareMeshes(root, meshes, owner);
     },
     releaseRoot: (root) => {
       canopy.release(root);

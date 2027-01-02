@@ -283,7 +283,7 @@ pub(crate) struct RegionalSource {
 }
 
 impl RegionalSource {
-    pub(crate) fn new(
+    pub(super) fn new(
         schedule: &mut Schedule,
         key: ashfox_bevy_foundation::AssetKey,
         serial: u64,

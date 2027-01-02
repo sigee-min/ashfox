@@ -178,6 +178,7 @@ function createRuntimeWorldLoader(
         if (worlds.get(placementKey) === world) {
           worlds.delete(placementKey);
           if (presentation.selected === placementKey) presentation.selected = undefined;
+          presentation.balanceLights();
         }
         deps.disposeEntities(world);
         release();
@@ -186,6 +187,7 @@ function createRuntimeWorldLoader(
       presentation.selected ??= placementKey;
       if (presentation.current === world && previous) presentation.sky?.attach(world.root);
       previous?.dispose();
+      presentation.balanceLights();
       return world;
     } finally {
       if (pending.get(placementKey) === scope) pending.delete(placementKey);

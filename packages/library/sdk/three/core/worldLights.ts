@@ -439,8 +439,16 @@ export function createWorldLighting(
       clearPointSlot(slot, slotMap);
     }
   };
+  let poolIndex = 0;
+  let poolSize = 1;
   const rebuildPool = (quality: LookQualityTier, scene?: THREE.Scene) => {
     const budget = resolveLightPoolBudget(index, state, { ...options, quality });
+    // Three compiles the scene-wide point shadow count into every material.
+    // Keep one tier's sampler and face budget while each root ranks local lights.
+    const share = (n: number) => Math.floor((n + poolSize - 1 - poolIndex) / poolSize);
+    budget.count = share(budget.count);
+    budget.shadows = share(budget.shadows);
+    budget.faceBudget = share(budget.faceBudget);
     activeQuality = quality;
     if (scene) attachedScene = scene;
     if (budget.count === count && budget.shadows === shadows && budget.faceBudget === faceBudget)
@@ -486,6 +494,11 @@ export function createWorldLighting(
     },
     compilePointShadows(...args: Parameters<typeof pointShadows.compile>) {
       return pointShadows.compile(...args);
+    },
+    setShare(position: number, total: number) {
+      poolIndex = position;
+      poolSize = total;
+      rebuildPool(activeQuality);
     },
     setQuality: rebuildPool,
     setSchedule(schedule: ResolvedLightSchedule) {

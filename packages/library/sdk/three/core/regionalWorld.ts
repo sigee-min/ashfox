@@ -82,7 +82,7 @@ import { bindChunkFloraMeshes, releaseFloraDepthMaterials } from './worldFlora';
 import { resolveCameraWorldPosition, WorldFrameClock } from './worldFrame';
 import { applyWorldLens, readWorldQuality, setWorldCamera } from './worldIntent';
 import type { RoomPlacement } from './worldInteriorLighting';
-import { createWorldLighting } from './worldLights';
+import { createWorldLighting, getWorldLighting } from './worldLights';
 import {
   createWorldParticleBudget,
   createWorldParticlesController,
@@ -143,11 +143,20 @@ export class RegionalPresentation {
   get current() {
     return this.selected === undefined ? undefined : this.worlds.get(this.selected);
   }
+  balanceLights() {
+    for (const world of this.worlds.values()) {
+      getWorldLighting(world.root)?.setShare(
+        this.worlds.size === 1 || world === this.current ? 0 : 1,
+        this.worlds.size,
+      );
+    }
+  }
   select(key: string) {
     const world = this.worlds.get(key);
     if (!world?.stats().readyForView) return false;
     if (this.selected === key) return true;
     this.selected = key;
+    this.balanceLights();
     this.sky?.attach(world.root);
     return true;
   }
@@ -601,7 +610,7 @@ class RegionalWorld {
         ground: this.queries.ground,
         exposure: (x, y, z) => this.wetExposureAt(x, y, z),
         added: (holder, meshes) => {
-          this.atmosphere?.prepareRoot(holder, meshes);
+          this.atmosphere?.prepareRoot(holder, meshes, this.root);
           this.reveal(holder);
         },
         removed: (holder) => this.atmosphere?.releaseRoot(holder),
@@ -790,7 +799,7 @@ class RegionalWorld {
                 );
                 // Atmosphere variants must capture the page vertex inputs in their base hook.
                 bind();
-                this.atmosphere?.prepareRoot(mesh, [mesh]);
+                this.atmosphere?.prepareRoot(mesh, [mesh], this.root);
               };
               if (kind !== 'pane') return this.draw.relief.page(mesh, prepare, kind === 'plants');
               prepare();
@@ -839,7 +848,7 @@ class RegionalWorld {
     this.life.signal.throwIfAborted();
     if (options.presentation.sky) {
       this.atmosphere = options.presentation.sky;
-      this.atmosphere.prepareRoot(this.root);
+      this.atmosphere.prepareRoot(this.root, undefined, this.root);
       return;
     }
     if (!(options.enableAtmosphere ?? Boolean(renderer))) return;
@@ -1538,7 +1547,7 @@ class RegionalWorld {
     this.draw.prepareAll();
     for (const entity of this.dynamicEntities) {
       prepareDynamicEntityWetExposure(entity);
-      atmosphere.prepareRoot(entity);
+      atmosphere.prepareRoot(entity, undefined, this.root);
     }
     this.applyAtmo(true);
     if (this.sky && this.attachedCamera)
@@ -1739,7 +1748,7 @@ class RegionalWorld {
     try {
       prepareDynamicEntityWetExposure(entity);
       dynamicEntities.add(entity);
-      this.atmosphere?.prepareRoot(entity);
+      this.atmosphere?.prepareRoot(entity, undefined, this.root);
       syncDynamicEntityWetExposure(entity, handle.queryWetExposureAt);
     } catch (error) {
       detach();
