@@ -162,8 +162,6 @@ const buildCloudInput = (
   skyU: ReturnType<typeof createSkyUniforms>,
   cloudVol: ReturnType<typeof createCloudVolumeUniforms>,
   camPos: THREE.Vector3,
-  windScale: number,
-  sunVis: SunVisibilityPass,
 ) => ({
   altitudeM: skyU.uCloudAltitude.value,
   // At night the same light is the moon, which the deck leaves alone.
@@ -172,13 +170,10 @@ const buildCloudInput = (
   contrast: skyU.uCloudContrast.value,
   storm: skyU.uRainHaze.value,
   clockS: skyU.uTime.value,
-  windScaleX: windScale,
-  windScaleZ: windScale,
   windDirX: cloudVol.uCloudWindDir.value.x,
   windDirZ: cloudVol.uCloudWindDir.value.y,
   windSpeedMps: cloudVol.uCloudWindSpeed.value,
   camPos,
-  cloudLayers: sunVis.tierSpec.cloudLayers,
 });
 
 const createWaterCloudEnvSync = (
@@ -407,7 +402,6 @@ export function createAshfoxWorldAtmosphere(
   const syncSunVisibility = (): void => {
     const sunVis = visibility.resolve(worldRoot);
     if (!sunVis) return;
-    const windScale = 1 + wetness.getState().rainIntensity * 2;
     const fogExt = aerial.uAerialFogDensity.value + aerial.uAerialMistDensity.value;
     sunVis.uniforms.uAshfoxShaftParams.value.x = Math.max(0, fogExt);
     sunVis.uniforms.uAshfoxShaftClearAirM.value = aerial.uAerialClearAirM.value;
@@ -416,7 +410,7 @@ export function createAshfoxWorldAtmosphere(
       lightDir,
       sunColor,
       sunIntensity,
-      buildCloudInput(skyU, cloudVolumeUniforms, skyFrame.cam, windScale, sunVis),
+      buildCloudInput(skyU, cloudVolumeUniforms, skyFrame.cam),
       entering || (worldRoot && studioSkyKeys.has(worldRoot)) ? undefined : renderer,
     );
     syncSunVisUniformValues(sunVisUniforms, sunVis.uniforms);

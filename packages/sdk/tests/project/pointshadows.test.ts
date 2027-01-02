@@ -476,7 +476,7 @@ export async function run() {
     const mkPass = () => {
       const p = new SunVisibilityPass('high'), g = new THREE.Group(), s = new THREE.Scene();
       p.attachToGroup(g); s.add(g);
-      p.updateFromAtmosphere(csm, new THREE.Vector3(0, 1, 0), new THREE.Color(1, 1, 1), 1, { altitudeM: 100, coverage: 0, density: 0, storm: 0, clockS: 0, windScaleX: 1, windScaleZ: 1, cloudLayers: 1 }, renderer);
+      p.updateFromAtmosphere(csm, new THREE.Vector3(0, 1, 0), new THREE.Color(1, 1, 1), 1, { altitudeM: 100, coverage: 0, density: 0, storm: 0, clockS: 0 }, renderer);
       return { p, s, mesh: g.getObjectByName('ashfoxSunShaftsComposite') as THREE.Mesh };
     };
     const a = mkPass(), b = mkPass(), persp = new THREE.PerspectiveCamera(45, 1, 0.25, 100);

@@ -19,7 +19,7 @@ interface SunVisibilityUniforms {
   readonly uAshfoxCascadeOrtho: { value: THREE.Vector4[] };
   readonly uAshfoxCascadeSplits: { value: THREE.Vector4 };
   readonly uAshfoxCloudShadow: { value: THREE.Vector4 };
-  readonly uAshfoxCloudWind: { value: THREE.Vector4 };
+  readonly uAshfoxCloudStorm: { value: number };
   readonly uAshfoxCloudAdvect: { value: THREE.Vector4 };
   readonly uAshfoxCloudFieldWindow: { value: THREE.Vector4 };
   readonly uAshfoxCloudFieldTex: { value: THREE.Texture | null };
@@ -59,7 +59,7 @@ export function createSunVisUniforms(tierSpec: SunVisibilityTierSpec): SunVisibi
     },
     uAshfoxCascadeSplits: { value: new THREE.Vector4(32, 90, 160, 220) },
     uAshfoxCloudShadow: { value: new THREE.Vector4(220, 0, 0, 0) },
-    uAshfoxCloudWind: { value: new THREE.Vector4(1, 1, 0, tierSpec.cloudLayers) },
+    uAshfoxCloudStorm: { value: 0 },
     uAshfoxCloudAdvect: {
       value: new THREE.Vector4(...defaultWindDir(), CLOUD_VOLUME_CONFIG.baseWindSpeedMps, 1),
     },
@@ -95,7 +95,7 @@ export function syncSunVisUniformValues(
   }
   target.uAshfoxCascadeSplits.value.copy(source.uAshfoxCascadeSplits.value);
   target.uAshfoxCloudShadow.value.copy(source.uAshfoxCloudShadow.value);
-  target.uAshfoxCloudWind.value.copy(source.uAshfoxCloudWind.value);
+  target.uAshfoxCloudStorm.value = source.uAshfoxCloudStorm.value;
   target.uAshfoxCloudAdvect.value.copy(source.uAshfoxCloudAdvect.value);
   target.uAshfoxCloudFieldWindow.value.copy(source.uAshfoxCloudFieldWindow.value);
   target.uAshfoxCloudFieldTex.value = source.uAshfoxCloudFieldTex.value;

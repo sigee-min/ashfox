@@ -6,7 +6,7 @@ uniform vec4 uAshfoxSunVisTier;
 uniform vec4 uAshfoxSunVisParams;
 uniform vec4 uAshfoxCascadeOrtho[4];
 uniform vec4 uAshfoxCloudShadow;
-uniform vec4 uAshfoxCloudWind;
+uniform float uAshfoxCloudStorm;
 uniform vec4 uAshfoxCloudAdvect;
 uniform vec4 uAshfoxCloudFieldWindow;
 uniform sampler2D uAshfoxCloudFieldTex;
@@ -82,7 +82,7 @@ float ashfoxCloudSunAtSurface() {
     uAshfoxCloudShadow.y,
     uAshfoxCloudShadow.z,
     uAshfoxCloudAdvect.w,
-    uAshfoxCloudWind.z,
+    uAshfoxCloudStorm,
     uAshfoxCloudShadow.w,
     uAshfoxCloudAdvect.xy,
     uAshfoxCloudAdvect.z

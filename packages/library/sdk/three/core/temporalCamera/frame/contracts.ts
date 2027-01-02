@@ -172,9 +172,6 @@ export interface Phase2SunCloudInput {
   readonly density: number;
   readonly storm: number;
   readonly clockS: number;
-  readonly windScaleX: number;
-  readonly windScaleZ: number;
-  readonly cloudLayers: number;
 }
 
 export interface Phase2SunUniforms {
@@ -185,7 +182,7 @@ export interface Phase2SunUniforms {
   readonly uAshfoxCascadeOrtho: { value: THREE.Vector4[] };
   readonly uAshfoxCascadeSplits: { value: THREE.Vector4 };
   readonly uAshfoxCloudShadow: { value: THREE.Vector4 };
-  readonly uAshfoxCloudWind: { value: THREE.Vector4 };
+  readonly uAshfoxCloudStorm: { value: number };
   readonly uAshfoxSunVisDir: { value: THREE.Vector4 };
   readonly uAshfoxSunVisSunColor: { value: THREE.Color };
   readonly uAshfoxShaftParams: { value: THREE.Vector4 };

@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { STOCK_QUALITY } from '../../../library/sdk/spec/look';
 import { baseAtmosphere, testCamera } from '../../../sdk/tests/support/worldatmo';
 import { regionalFixture, REGIONAL_PAGE } from '../../../sdk/tests/support/regionalworld';
 import { runBrowserModule } from '../support/chromeHarness';
@@ -50,19 +49,19 @@ export async function run(arg: { fixture: any; worldState: any; atmosphere: any;
     return uniforms?.uAshfoxSunVisDir ? uniforms : null;
   };
   const prewarmed = (world: { root: THREE.Object3D }) => !!uniformsOf(world) && !mirrorOf(world);
-  const readSun = (s: THREE.Scene, p: SunVisibilityPass, m: Record<string, { value: any }> | null, wind: number) => {
+  const readSun = (s: THREE.Scene, p: SunVisibilityPass, m: Record<string, { value: any }> | null) => {
     const skyU = (s.getObjectByName('ashfoxWorldSky') as THREE.Mesh & { material: THREE.ShaderMaterial }).material.uniforms;
     const dl = s.getObjectByName('ashfoxWorldAtmosphere')!.children.find((o): o is THREE.DirectionalLight => o instanceof THREE.DirectionalLight)!;
     const c = dl.color.clone().multiplyScalar(dl.intensity);
     const pack = (u: Record<string, { value: any }>) => [
-      ...u.uAshfoxCloudShadow!.value.toArray(), ...u.uAshfoxCloudWind!.value.toArray(),
+      ...u.uAshfoxCloudShadow!.value.toArray(), u.uAshfoxCloudStorm!.value,
       ...u.uAshfoxSunVisDir!.value.toArray().slice(0, 3), ...u.uAshfoxSunVisSunColor!.value.toArray(),
     ];
     return {
       pass: pack(p.uniforms), mirror: m ? pack(m) : null,
       sky: [
         skyU.uCloudAltitude!.value, skyU.uCloudCover!.value, skyU.uCloudDensity!.value, skyU.uTime!.value,
-        wind, wind, skyU.uRainHaze!.value, p.tierSpec.cloudLayers, ...skyU.uSunDir!.value.toArray(), c.r, c.g, c.b,
+        skyU.uRainHaze!.value, ...skyU.uSunDir!.value.toArray(), c.r, c.g, c.b,
       ],
     };
   };
@@ -81,25 +80,25 @@ export async function run(arg: { fixture: any; worldState: any; atmosphere: any;
   worldA.update(0.25, expCam);
   const passA = worldA.producers!.sunVisibility as SunVisibilityPass;
   const mirrorDir = mirrorOf(worldA)!.uAshfoxSunVisDir!.value;
-  const afterUpdate = readSun(sceneA, passA, mirrorOf(worldA), 3);
+  const afterUpdate = readSun(sceneA, passA, mirrorOf(worldA));
   await worldA.updateStill(expCam, 2.25);
   const reusedDirection = mirrorDir === mirrorOf(worldA)!.uAshfoxSunVisDir!.value;
-  const afterStill = readSun(sceneA, passA, mirrorOf(worldA), 3);
+  const afterStill = readSun(sceneA, passA, mirrorOf(worldA));
   const b = await mount(sceneB, {
     atmosphere: { ...atmo, clouds: { altitude: 310, coverage: 0.25 } },
     cameraSpawn: arg.cameraSpawn,
   });
   const worldB = b.world;
   // Without an atmosphere the host hands its own clouds and sun to the pass.
-  worldB.producers!.updateAtmosphere(null, new THREE.Vector3(0, 1, 0), new THREE.Color(1, 0.5, 0.25), 2.5, { altitudeM: 512, coverage: 0.4, density: 0.5, storm: 0.2, clockS: 9, windScaleX: 2, windScaleZ: 4, cloudLayers: 3 }, renderer);
+  worldB.producers!.updateAtmosphere(null, new THREE.Vector3(0, 1, 0), new THREE.Color(1, 0.5, 0.25), 2.5, { altitudeM: 512, coverage: 0.4, density: 0.5, storm: 0.2, clockS: 9 }, renderer);
   const alone = (worldB.producers!.sunVisibility as SunVisibilityPass).uniforms;
-  const standalone = [...alone.uAshfoxCloudShadow.value.toArray(), ...alone.uAshfoxCloudWind.value.toArray(), ...alone.uAshfoxSunVisSunColor.value.toArray()];
+  const standalone = [...alone.uAshfoxCloudShadow.value.toArray(), alone.uAshfoxCloudStorm.value, ...alone.uAshfoxSunVisSunColor.value.toArray()];
   worldB.setTimeStage('noon');
   warm.push(prewarmed(worldB));
   worldB.attachAtmosphere(renderer, expCam); draw(sceneB);
   const passB = worldB.producers!.sunVisibility as SunVisibilityPass;
-  const lateAttach = readSun(sceneB, passB, mirrorOf(worldB), 1);
-  const worldAAfterB = readSun(sceneA, passA, mirrorOf(worldA), 3);
+  const lateAttach = readSun(sceneB, passB, mirrorOf(worldB));
+  const worldAAfterB = readSun(sceneA, passA, mirrorOf(worldA));
   const stageExposures = ([['golden_hour', 21600], ['night', -43200], ['noon', 86400]] as const).map(([stage, seconds]) => {
     const key = worldB.setWorldTime(seconds, 'noon');
     if (worldB.activeTimeStage !== stage) throw new Error('Expected active time key ' + stage);
@@ -110,8 +109,8 @@ export async function run(arg: { fixture: any; worldState: any; atmosphere: any;
   lit.push('kiln_hall_opaque');
   worldA.setQuality('high'); worldA.update(0.25, expCam); draw(sceneA);
   const passA2 = worldA.producers!.sunVisibility as SunVisibilityPass;
-  const afterTier = { ...readSun(sceneA, passA2, mirrorOf(worldA), 3), swapped: passA2 !== passA };
-  const worldBAfterA = readSun(sceneB, passB, mirrorOf(worldB), 1);
+  const afterTier = { ...readSun(sceneA, passA2, mirrorOf(worldA)), swapped: passA2 !== passA };
+  const worldBAfterA = readSun(sceneB, passB, mirrorOf(worldB));
   worldA.dispose();
   const disposedCleared = getWorldSunVisibilityPass(worldA.root) === undefined && passA2.isDisposed();
   worldB.dispose(); a.rt.dispose(); b.rt.dispose();
@@ -161,16 +160,15 @@ registerTest(
     }
     assert.equal(a.reusedDirection, true);
     assert.equal(a.afterUpdate.sky[0], 420);
-    assert.equal(a.afterUpdate.sky[4], 3);
+    assert.ok(a.afterUpdate.sky[4]! > 0, 'rain reaches the deck');
     assert.equal(a.afterStill.sky[3], a.afterUpdate.sky[3]);
     assert.equal(a.afterTier.swapped, true);
-    assert.equal(a.afterTier.sky[7], STOCK_QUALITY.high.cloudLayers);
     assert.equal(a.lateAttach.sky[0], 310);
     assert.deepEqual(a.worldAAfterB, a.afterStill);
     assert.deepEqual(a.worldBAfterA.pass, a.lateAttach.pass);
     assert.equal(a.disposedCleared, true);
     eqVec(res.stageExposures, [127, 127, 127], 'stage compensation');
-    eqVec(res.standalone, [512, 0.4, 0.5, 9, 2, 4, 0.2, 3, 2.5, 1.25, 0.625], 'standalone');
+    eqVec(res.standalone, [512, 0.4, 0.5, 9, 0.2, 2.5, 1.25, 0.625], 'standalone');
     assert.equal(res.glErr, 0);
   })(),
 );

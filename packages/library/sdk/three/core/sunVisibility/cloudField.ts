@@ -4,7 +4,7 @@ const buildCloudFieldFragGlsl = (): string => `
 varying vec2 vUv;
 uniform vec4 uAshfoxCloudFieldWindow;
 uniform vec4 uAshfoxCloudShadow;
-uniform vec4 uAshfoxCloudWind;
+uniform float uAshfoxCloudStorm;
 uniform vec4 uAshfoxCloudAdvect;
 uniform vec4 uAshfoxSunVisDir;
 void main() {
@@ -18,7 +18,7 @@ void main() {
     uAshfoxCloudShadow.y,
     uAshfoxCloudShadow.z,
     uAshfoxCloudAdvect.w,
-    uAshfoxCloudWind.z,
+    uAshfoxCloudStorm,
     uAshfoxCloudShadow.w,
     uAshfoxCloudAdvect.xy,
     uAshfoxCloudAdvect.z,

@@ -37,13 +37,10 @@ interface SunVisibilityCloudInput {
   readonly contrast?: number;
   readonly storm: number;
   readonly clockS: number;
-  readonly windScaleX: number;
-  readonly windScaleZ: number;
   readonly windDirX?: number;
   readonly windDirZ?: number;
   readonly windSpeedMps?: number;
   readonly camPos?: THREE.Vector3;
-  readonly cloudLayers: number;
 }
 
 interface SunVisibilityShaftOptions {
@@ -378,7 +375,7 @@ export class SunVisibilityPass {
       uniforms: {
         uAshfoxCloudFieldWindow: this.uniforms.uAshfoxCloudFieldWindow,
         uAshfoxCloudShadow: this.uniforms.uAshfoxCloudShadow,
-        uAshfoxCloudWind: this.uniforms.uAshfoxCloudWind,
+        uAshfoxCloudStorm: this.uniforms.uAshfoxCloudStorm,
         uAshfoxCloudAdvect: this.uniforms.uAshfoxCloudAdvect,
         uAshfoxSunVisDir: this.uniforms.uAshfoxSunVisDir,
       },
@@ -392,7 +389,7 @@ export class SunVisibilityPass {
 
   private computeCloudFieldKey(): string {
     const s = this.uniforms.uAshfoxCloudShadow.value;
-    const w = this.uniforms.uAshfoxCloudWind.value;
+    const storm = this.uniforms.uAshfoxCloudStorm.value;
     const a = this.uniforms.uAshfoxCloudAdvect.value;
     const win = this.uniforms.uAshfoxCloudFieldWindow.value;
     const d = this.uniforms.uAshfoxSunVisDir.value;
@@ -403,7 +400,7 @@ export class SunVisibilityPass {
     const x = Math.round((win.x + a.x * travel) * perM);
     const z = Math.round((win.y + a.y * travel) * perM);
     const rise = Math.floor(travel / 64);
-    return [s.x, s.y, s.z, w.z, a.w, win.w, x, z, rise, d.x, d.y, d.z].join('|');
+    return [s.x, s.y, s.z, storm, a.w, win.w, x, z, rise, d.x, d.y, d.z].join('|');
   }
 
   private bindCloudField(texture?: THREE.Texture) {
@@ -477,12 +474,7 @@ export class SunVisibilityPass {
       clouds.density,
       clouds.clockS,
     );
-    this.uniforms.uAshfoxCloudWind.value.set(
-      clouds.windScaleX,
-      clouds.windScaleZ,
-      clouds.storm,
-      clouds.cloudLayers,
-    );
+    this.uniforms.uAshfoxCloudStorm.value = clouds.storm;
     const [defWindX, defWindZ] = defaultWindDir();
     const windDirX = clouds.windDirX ?? defWindX;
     const windDirZ = clouds.windDirZ ?? defWindZ;
@@ -676,7 +668,7 @@ export class SunVisibilityPass {
           uAshfoxCascadeSplits: this.uniforms.uAshfoxCascadeSplits,
           uAshfoxCascadeMatrices: { value: this.cascadeMatrices },
           uAshfoxCloudShadow: this.uniforms.uAshfoxCloudShadow,
-          uAshfoxCloudWind: this.uniforms.uAshfoxCloudWind,
+          uAshfoxCloudStorm: this.uniforms.uAshfoxCloudStorm,
           uAshfoxCloudAdvect: this.uniforms.uAshfoxCloudAdvect,
           uAshfoxCloudFieldWindow: this.uniforms.uAshfoxCloudFieldWindow,
           uAshfoxCloudFieldTex: this.uniforms.uAshfoxCloudFieldTex,

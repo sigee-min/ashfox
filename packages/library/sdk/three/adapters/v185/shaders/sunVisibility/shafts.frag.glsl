@@ -12,7 +12,7 @@ uniform vec4 uAshfoxCascadeOrtho[4];
 uniform vec4 uAshfoxCascadeSplits;
 uniform mat4 uAshfoxCascadeMatrices[4];
 uniform vec4 uAshfoxCloudShadow;
-uniform vec4 uAshfoxCloudWind;
+uniform float uAshfoxCloudStorm;
 uniform vec4 uAshfoxCloudAdvect;
 uniform vec4 uAshfoxCloudFieldWindow;
 uniform sampler2D uAshfoxCloudFieldTex;
@@ -138,7 +138,7 @@ void main() {
           uAshfoxCloudShadow.y,
           uAshfoxCloudShadow.z,
           uAshfoxCloudAdvect.w,
-          uAshfoxCloudWind.z,
+          uAshfoxCloudStorm,
           uAshfoxCloudShadow.w,
           uAshfoxCloudAdvect.xy,
           uAshfoxCloudAdvect.z
