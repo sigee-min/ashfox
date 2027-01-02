@@ -12,7 +12,6 @@ import {
   writeWorkspace,
   checkOutput,
   commandOutput,
-  showcaseSource,
   withTempDir,
 } from './support/observecheck';
 import { runeBricksSource } from './support/runebricks';
@@ -83,13 +82,11 @@ void withTempDir('ashfox-observe-test-', async (temp) => {
   }
 
   // 2. CRLF parity, oversized memory source, and path traversal fail-closed guards.
-  const colors = fs
-    .readFileSync(path.join(REPO_ROOT, 'packages/library/std/sprite/palette.ashfox'), 'utf8')
-    .split('\n')
-    .filter((line) => /export resource (mud|plum|leaf) /.test(line));
-  const tile = showcaseSource('sprites/moss_brick.ashfox')
-    .replace('import "std/sprite/palette" as ink;', colors.join('\n'))
-    .replaceAll('ink.', '');
+  const tile =
+    'ashfox 1\nsprite moss_brick {\n  profile = tile; canvas = (16px, 16px);\n' +
+    '  preview inspect { sheet = inspect; }\n' +
+    '  resource mud : material { ramp = [#2a201b, #4a372c, #735443, #a8836b]; }\n' +
+    '  rect body { at = (2px, 2px); size = (12px, 12px); material = mud; tone = 2; }\n}\n';
   fs.writeFileSync(path.join(temp, 'moss_brick.ashfox'), tile);
   const tileChecked = JSON.parse(String(await ok(['check', 'moss_brick.ashfox']))).result;
   const tilePng = await ok(['render', 'moss_brick.ashfox', '--view', 'inspect']);
@@ -179,14 +176,18 @@ void withTempDir('ashfox-observe-test-', async (temp) => {
   }
 
   const name = 'timber_wolf';
-  const wolf = fs.readFileSync(
-    path.join(REPO_ROOT, 'packages/library/std/asset/creature/timber_wolf.ashfox'),
-    'utf8',
-  );
+  const wolfFile = 'assets/models/timber_wolf.ashfox';
+  const wolf = fs
+    .readFileSync(
+      path.join(REPO_ROOT, 'packages/library/std/asset/creature/timber_wolf.ashfox'),
+      'utf8',
+    )
+    .replace(/import "std\/model\/(?:face\/expressions|motion\/quadruped)"[^;]*;\n/g, '')
+    .replace(/motions = \[[\s\S]*?\];/, 'motions = [idle = stand.quad_idle];');
   const config = writeWorkspace(path.join(temp, 'tiers'), {
     name,
     packages: [pkgSpec({ name: 'models', root: 'assets/models', entries: [name] })],
-    files: { 'assets/models/timber_wolf.ashfox': wolf },
+    files: { [wolfFile]: wolf },
     exports: [
       {
         name,
@@ -204,24 +205,19 @@ void withTempDir('ashfox-observe-test-', async (temp) => {
     for (const extra of [0, 1]) {
       const studs = Array.from(
         { length: count + extra },
-        (_, i) => `use s${i}:S{x=${i};f=rig.QuadrupedRig;s=coat.wolf_coat;}`,
-      );
+        (_, i) =>
+          `cube t${i}{at=(-1u,${(19.05 + i * 1.05).toFixed(2)}u,-13u);size=(2u,1u,1u);surface=s.nose;}`,
+      ).join('');
       const source =
         wolf
           .replace('profile = creature;', `profile = creature; budget_profile = ${tier};`)
           .replace(
             'settings {',
-            `component S {
-          param x:ratio=1; requires rig f:rig.QuadrupedRig; requires surface s:coat.QuadrupedCoatSurface;
-          bind bone cap to f.head;
-          geometry { bone cap { cube tile { at=(-1u,19.05u+1.05u*x,-13u);size=(2u,1u,1u);surface=s.nose; } } }
-        } settings {`,
+            `component S{requires rig f:rig.QuadrupedRig;requires surface s:coat.QuadrupedCoatSurface;bind bone cap to f.head;geometry{bone cap{${studs}}}}settings {`,
           )
           .trimEnd()
-          .slice(0, -1) +
-        studs.join('\n') +
-        '}';
-      fs.writeFileSync(path.join(path.dirname(config), 'assets/models/timber_wolf.ashfox'), source);
+          .slice(0, -1) + 'use s:S{f=rig.QuadrupedRig;s=coat.wolf_coat;}}';
+      fs.writeFileSync(path.join(path.dirname(config), wolfFile), source);
       for (const cmd of ['check', 'build']) {
         const result = await commandOutput([cmd, config, '--json'], { cwd: temp });
         if (extra)
