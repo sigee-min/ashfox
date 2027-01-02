@@ -107,8 +107,8 @@ export const testWorldHarbor = async (): Promise<void> => {
     assert.ok(dusk.warmth > day.warmth + 1, 'golden hour');
     assert.ok(dark.mean < day.mean * 0.8 && dark.lit > 0.001, 'night with lit windows');
     const [stall, stallWet] = [await shoot('stall'), await shoot('stallWet')];
-    const room = grade(stallWet, [0.58, 0.7, 0.68, 0.96], stall);
-    assert.ok(room.detail > 0.1 && room.p95 > room.median && room.delta < 2, 'dry indoors');
+    const room = grade(stallWet, [0.63, 0.88, 0.68, 0.96], stall);
+    assert.ok(room.detail > 0.1 && room.p95 > room.median && room.delta < 1, 'dry indoors');
     const open = (png: Buffer) => grade(png, [0, 0.15, 0.55, 0.95]).median;
     assert.ok(open(stallWet) < open(stall), 'wet ground');
     const cast = async (bare: boolean) =>

@@ -93,6 +93,30 @@ impl Projection<'_> {
     pub fn shade(&self, tile: usize, out: &mut [[u8; 2]]) -> Result<(), Error> {
         self.face_light(tile, out, false)
     }
+    /// A wall face stays dry for two cells below covered air. Cell `i` is in the
+    /// halo, which ends one cell above the brick. Brick `over` holds the next row.
+    fn sheltered(
+        &self,
+        i: usize,
+        flags: &[u8],
+        sky: &[u8],
+        over: Option<usize>,
+        pending: bool,
+    ) -> bool {
+        let [near, far] = [i + 324, i + 648];
+        if flags[near] == 0 {
+            return sky[near] & 1 == 0;
+        }
+        if far < flags.len() {
+            return flags[far] == 0 && sky[far] & 1 == 0;
+        }
+        over.is_some_and(|t| {
+            let page = if pending { self.page(t) } else { &self.live[t] };
+            let j = 256 + i % 18 - 1 + 16 * (i / 18 % 18 - 1);
+            page.ids[j] == 0 && page.sky[j] != 255
+        })
+    }
+
     fn face_light(&self, tile: usize, out: &mut [[u8; 2]], pending: bool) -> Result<(), Error> {
         let tile = self.tiles.get(tile).ok_or(Error::Coordinate)?;
         let Lighting::Structure { size, .. } = tile.lighting else {
@@ -232,6 +256,7 @@ impl Projection<'_> {
                 &mut openings,
             )?;
         }
+        let over = self.lookup(adjacent(tile.index(), 3)?)?;
         for (face, values) in out.chunks_exact_mut(CELLS).enumerate() {
             let axis = face / 2;
             let sign = if face % 2 == 0 { -1 } else { 1 };
@@ -245,12 +270,10 @@ impl Projection<'_> {
                 let i = 343 + (j % 16 + 18 * (j / 16 % 16) + 324 * (j / 256)) as i32;
                 let state = flags[i as usize];
                 let p = i + normal;
-                // Only an unattenuated seed admits rain. A wall flush with an
-                // awning also needs open air above its own cell, or a continuing wall.
-                let above = (i + STRIDE[1]) as usize;
+                // Only an unattenuated seed admits rain.
                 let rain = face != 2
                     && sky[p as usize] & 1 != 0
-                    && (face == 3 || flags[above] != 0 || sky[above] & 1 != 0);
+                    && (face == 3 || !self.sheltered(i as usize, &flags, &sky, over, pending));
                 // A downward face can never receive rain. Its weather bit
                 // records cover for all six sides of an emissive cell instead.
                 let k = i as usize;

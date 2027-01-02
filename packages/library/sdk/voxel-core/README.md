@@ -213,7 +213,8 @@ and emissive shading. Supply linear RGB albedo for ground bounce.
 
 `shade` fills a caller-owned [sky, AO] pair for every structure face and cell,
 indexed by face × 4096 + cell. Sky bits 1–7 encode access. Bit 0 admits direct
-rain, independent of light that spread sideways under a roof. The four two-bit levels start at the low bits in
+rain, independent of light that spread sideways under a roof. Covered air keeps the two wall
+cells below it dry. The four two-bit levels start at the low bits in
 corner order 00, 10, 11, 01. `ground_vertices` reserves four samples per record in low/high U then V order.
 An edge record leaves its slots zero and reads its rectangle’s samples.
 Each sample holds sky, rain, packed RGB tint steps and block half-levels.
