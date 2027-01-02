@@ -7,7 +7,7 @@ publish = false
 
 [features]
 default = []
-client = ["dep:meshopt-pure", "bevy/bevy_sprite", "bevy/png", "bevy/bevy_gltf"]
+client = ["dep:meshopt-pure", "bevy/bevy_sprite", "bevy/png", "bevy/bevy_gltf", "bevy/gltf_animation"]
 
 [dependencies]
 ashfox-spatial = { path = "../../spatial" }
@@ -26,21 +26,6 @@ thiserror = "2"
 unicode-normalization = { version = "0.1.26", default-features = false }
 
 [dev-dependencies]
-bevy = { version = "=0.20.1", default-features = false, features = [
-    "std",
-    "async_executor",
-    "multi_threaded",
-    "bevy_asset",
-    "bevy_state",
-    "bevy_gltf",
-    "bevy_animation",
-    "gltf_animation",
-    "bevy_camera",
-    "bevy_mesh",
-    "bevy_world_serialization",
-    "reflect_auto_register",
-    "png",
-] }
 futures-lite = "2"
 
 [lints.rust]

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -134,6 +134,34 @@ try {
       assert.equal((await stopped)[0], status);
       assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
     }
+    // Stub tools drive the native step; neither lane may hide or outlive the other.
+    const stub = `#!/bin/sh
+case "$(basename "$0") $*" in
+  rustc*) echo 'rustc 1.97.1 (stub)' ;;
+  cargo*voxel-core*) echo $$ > "$STUB/pid"; case $FAULT in *voxel*) exit 3 ;; esac; exec sleep 60 ;;
+  cargo*) while [ ! -s "$STUB/pid" ]; do sleep 0.1; done; sleep 1; echo "bevy $1"
+    case "$FAULT $1" in *bevy*test) exit 4 ;; esac ;;
+esac`;
+    for (const tool of ['cargo', 'rustc', 'rustup', 'sudo'])
+      writeFileSync(path.join(dir, tool), stub, { mode: 0o755 });
+    const native = new URL('../../.github/scripts/native-wire.sh', import.meta.url).pathname;
+    const faults = Object.entries({ voxel: 1, bevy: 4, 'bevy voxel': 4 });
+    const lanes = faults.map(async ([FAULT, status]) => {
+      const STUB = mkdtempSync(path.join(dir, 'lane-'));
+      const PATH = dir + path.delimiter + process.env.PATH;
+      const env = { ...process.env, FAULT, STUB, PATH, GITHUB_ENV: '', GITHUB_STEP_SUMMARY: '' };
+      const step = spawn('bash', [native], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+      let output = '';
+      for (const stream of [step.stdout, step.stderr])
+        stream.on('data', (data) => (output += data));
+      assert.equal((await once(step, 'close'))[0], status, output);
+      // A failed voxel lane is named while Bevy still runs, not when the step ends.
+      const named = /voxel failed: 1[^]*bevy test/.test(output);
+      assert.ok(named === FAULT.includes('voxel') && output.includes('bevy test'), output);
+      const pid = Number(readFileSync(path.join(STUB, 'pid')));
+      assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
+    });
+    await Promise.all(lanes);
   }
   const signalTest = spawn(process.execPath, [
     '--input-type=module',

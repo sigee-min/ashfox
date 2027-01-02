@@ -21,6 +21,7 @@ export const commands = Object.freeze({
   docs: 'apps/site/scripts/docsFences.test.mjs',
   oracle: 'scripts/quality/products.test.js',
   products: 'scripts/quality/products.js',
+  voxel: 'scripts/quality/ciVoxel.mjs',
 });
 if (import.meta.main) {
   const id = process.argv[2];
@@ -28,6 +29,6 @@ if (import.meta.main) {
   await runUnit(
     id,
     [commands[id]],
-    { site: 9000, docs: 9000, oracle: 120000, products: 153825 }[id],
+    { site: 9000, docs: 9000, oracle: 120000, products: 153825, voxel: 480000 }[id],
   );
 }
