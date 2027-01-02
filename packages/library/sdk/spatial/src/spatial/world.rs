@@ -1,5 +1,6 @@
 //! Bounded native queries. One immutable tree per logical leaf, independent of draw residency.
 use super::*;
+use ashfox_voxel_core::{Bounds, World};
 
 use std::{
     borrow::Cow,
@@ -59,6 +60,18 @@ impl Default for SpatialBudget {
 mod read;
 pub use read::*;
 
+/// Leaves that one [`SpatialWorld::sweep`] may cross.
+pub const SWEEP_LEAVES: i64 = 16;
+
+/// First contact of [`SpatialWorld::sweep`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SweepContact {
+    /// Fraction of the displacement.
+    pub time: f64,
+    /// Outward face, zero for a body at rest inside.
+    pub normal: [i8; 3],
+}
+
 #[derive(Clone)]
 struct Feature<P = Vec<V>> {
     min: V,
@@ -67,10 +80,50 @@ struct Feature<P = Vec<V>> {
     edges: Cow<'static, [Edge]>,
     canonical: bool,
     aligned: bool,
+    /// Stops a body that moves by [`SpatialWorld::sweep`].
+    solid: bool,
     frame: Frame,
     hit: SharedHit,
 }
 impl Feature {
+    /// Where a moving box meets the bounds of this part. Faces are open, so a touch along one is free.
+    fn meet(&self, [min, max]: [V; 2], delta: V) -> Option<SweepContact> {
+        // The gap before each face, negative while the body is past it.
+        let gaps = [self.min - max, min - self.max];
+        let (mut enter, mut leave) = (f64::NEG_INFINITY, f64::INFINITY);
+        let (mut shallow, mut normal, mut exit) = (f64::NEG_INFINITY, [0; 3], [0; 3]);
+        for axis in 0..3 {
+            for (side, out) in [-1_i8, 1].into_iter().enumerate() {
+                let (gap, speed) = (gaps[side][axis], -delta[axis] * f64::from(out));
+                if gap > shallow {
+                    shallow = gap;
+                    exit = [0; 3];
+                    exit[axis] = out;
+                }
+                if speed > 0. && gap / speed > enter {
+                    enter = gap / speed;
+                    normal = [0; 3];
+                    normal[axis] = out;
+                } else if speed < 0. {
+                    leave = leave.min(gap / speed);
+                } else if speed == 0. && gap >= 0. {
+                    return None;
+                }
+            }
+        }
+        if shallow < 0. {
+            // Inside: free along and out of the nearest face, stopped against it.
+            let deeper = delta.dot(V::from(exit.map(f64::from))) < 0.;
+            return (deeper || delta == V::ZERO).then_some(SweepContact {
+                time: 0.,
+                normal: if deeper { exit } else { [0; 3] },
+            });
+        }
+        (enter >= 0. && enter <= 1. && enter < leave).then_some(SweepContact {
+            time: enter,
+            normal,
+        })
+    }
     fn place(&mut self, frame: Frame, motion: impl Into<RigidVelocity>, seconds: f64) -> bool {
         let motion = motion.into();
         // Empty bounds exclude the part from the tree until a valid refit.
@@ -153,6 +206,33 @@ impl Tree {
         self.nodes[at].end = self.nodes.len();
     }
 
+    fn sweep(
+        &self,
+        [min, max]: [V; 2],
+        delta: V,
+        keep: impl Fn(&Feature) -> bool,
+        first: &mut Option<SweepContact>,
+    ) {
+        let (low, high) = (min + delta.min(V::ZERO), max + delta.max(V::ZERO));
+        let mut i = 0;
+        while let Some(node) = self.nodes.get(i) {
+            if node.min.cmpgt(high).any() || node.max.cmplt(low).any() {
+                i = node.end;
+                continue;
+            }
+            i += 1;
+            for feature in &self.features[node.range.clone()] {
+                if feature.solid
+                    && let Some(hit) = feature.meet([min, max], delta)
+                    && first.is_none_or(|old| hit.time < old.time)
+                    && keep(feature)
+                {
+                    *first = Some(hit);
+                }
+            }
+        }
+    }
+
     fn insert(
         &mut self,
         e: &Instance<'_>,
@@ -181,6 +261,7 @@ impl Tree {
             };
             static BOX_EDGES: LazyLock<Vec<Edge>> =
                 LazyLock::new(|| topology(&corners(V::ZERO, V::ONE)));
+            let solid = e.solid && !matches!(hit.layer, Layer::Water | Layer::Trigger);
             let canonical = points.len() == 8 && points == corners(points[0], points[7]);
             let mut feature = Feature {
                 min: V::ZERO,
@@ -193,6 +274,7 @@ impl Tree {
                 },
                 points,
                 aligned: false,
+                solid,
                 frame,
                 hit,
             };
@@ -844,6 +926,55 @@ impl SpatialWorld {
             nodes[i].max = max;
         }
     }
+    /// The first contact of a moving box, or of a ray when its bounds are one point, with the
+    /// cells of `cells` and with the boxes of every placement that has none. In blocks, by the
+    /// rules of [`World::sweep`]. At equal times the cells answer. `cells` may be a later edit
+    /// of the same generation. A box that holds the start lets the body leave by its nearest
+    /// face, and never go deeper. Ground that is not loaded is an error.
+    ///
+    /// It spends no allowance. The step budget of `cells` bounds the cells, and the boxes cost the
+    /// leaves under the swept bounds times the boxes met in each. More than [`SWEEP_LEAVES`]
+    /// leaves or a number that is not finite is refused before any box is read.
+    pub fn sweep(
+        &self,
+        cells: &World<'_>,
+        body: Bounds,
+        delta: [f64; 3],
+        mask: u32,
+    ) -> Result<Option<SweepContact>, RegionalError> {
+        let max = (body.min != body.max).then_some(body.max);
+        let mut first = cells
+            .cast(body.min, max, delta, mask, |_| true)
+            .map_err(|e| RegionalError::Unavailable(format!("cells: {e:?}")))?
+            .map(|hit| SweepContact {
+                time: hit.time,
+                normal: hit.normal,
+            });
+        if mask == 0 {
+            return Ok(first);
+        }
+        let meters = self.scale * 16.;
+        let (min, max) = (V::from(body.min) * meters, V::from(body.max) * meters);
+        let delta = V::from(delta) * meters;
+        let (low, high) = (min + delta.min(V::ZERO), max + delta.max(V::ZERO));
+        let tile = |p: V| (p / self.side).floor().as_ivec3();
+        let (from, to) = (tile(low), tile(high));
+        let wide = |axis: usize| i64::from(to[axis]) - i64::from(from[axis]) + 1;
+        if wide(0).saturating_mul(wide(2)) > SWEEP_LEAVES {
+            return fail("sweep crosses too many leaves");
+        }
+        for key in (from.z..=to.z).flat_map(|z| (from.x..=to.x).map(move |x| TileKey::new(0, x, z)))
+        {
+            let leaf = self
+                .leaves
+                .get(&key)
+                .ok_or_else(|| RegionalError::Unavailable(format!("boxes of {key:?}")))?;
+            let still = |f: &Feature| !self.overrides.contains(f.hit.entity.as_ref());
+            leaf.tree.sweep([min, max], delta, still, &mut first);
+        }
+        self.moving.sweep([min, max], delta, |_| true, &mut first);
+        Ok(first)
+    }
     /// Cast a point, sphere (zero axis), capsule or box, overlap, or find ground.
     /// Coordinates are absolute f64 metres and never shift with the renderer.
     /// A foreign or stale allowance is invalid and spends no work.
@@ -953,6 +1084,7 @@ impl SpatialWorld {
                             canonical: true,
                             edges: Cow::Borrowed(&[]),
                             aligned: true,
+                            solid: false,
                             frame: Frame::IDENTITY,
                             hit,
                         };

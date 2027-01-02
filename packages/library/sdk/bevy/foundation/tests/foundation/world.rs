@@ -911,6 +911,127 @@ fn regional_vectors_select_and_walk_alike() {
 }
 
 #[test]
+fn one_sweep_meets_cells_and_boxes_without_cells() {
+    use ashfox_bevy_foundation::regional::{spatial::*, *};
+    use ashfox_spatial::voxels::core::*;
+    let cube = [&[1, 0, 0, 0, 63, 1, 0][..], &[0; 12], &[1, 0], &[0; 8]].concat();
+    let cube = [&cube[..], &[1, 0, 0, 0, 64, 64, 64], &[0; 12]].concat();
+    let (palette, air) = (
+        Palette::decode(&cube).unwrap(),
+        Light {
+            emission: 0,
+            loss: 255,
+        },
+    );
+    let rows = [Block::link("wall", &palette, 1, &[1], &[air], [0; 2]).unwrap()];
+    let mut base = [0; CELLS];
+    base[address([4, 0, 8]).1] = 1;
+    let (placement, lighting) = (Placement::decode(&[0; 21]).unwrap(), Lighting::Unlit);
+    let (demand, key) = (Demand::Simulation, [0; 3]);
+    let tile = [Tile {
+        key,
+        placement,
+        demand,
+        base: Some(&base),
+        lighting,
+    }];
+    let (world, digest, generation, revision) = ("w", "d", 1, 0);
+    let at = Revision {
+        world,
+        digest,
+        generation,
+        revision,
+    };
+    let budget = Budget {
+        resident: 1,
+        pages: 1,
+        records: 64,
+        edits: 2,
+        steps: CELLS,
+    };
+    let cells = std::sync::Arc::new(World::open(at, &rows, &tile, budget).unwrap());
+    let edit = [Edit {
+        cell: Cell(0, [4, 0, 8]),
+        before: 1,
+        after: 0,
+    }];
+    let next = Command {
+        expected: at,
+        sequence: 1,
+    };
+    let opened = cells
+        .commit(next, &edit, &[], &[], &mut || false)
+        .unwrap()
+        .snapshot;
+
+    // Two blocks along X before its quarter turn. The neighbour has cells, so its boxes stay out.
+    let part = json!({"boxes":[["structure","oak",0,0,0,32,16,16],["trigger",0,0,16,0,32,64,16]],
+        "frames":{},"solids":[],"sockets":[],"ports":[]});
+    let body = read_spatial(part.to_string().as_bytes()).unwrap();
+    let turned = [[0., 0., -1.], [0., 1., 0.], [1., 0., 0.]];
+    let put = |id: &str, pos| Instance::new(id.into(), &body, Frame { pos, basis: turned });
+    let mut items = [put("box", [20., 0., 9.]), put("doorway", [8., 0., 9.])];
+    items[0].solid = true;
+    let tag = RegionalRevision {
+        world: "w".into(),
+        generation: 1,
+        base_digest: "d".into(),
+        revision: 0,
+    };
+    let (mut boxes, _) =
+        SpatialWorld::new(tag, 1., 64, Default::default(), Default::default()).unwrap();
+    let leaf = TileKey::new(0, 0, 0);
+    let ticket = boxes.request(leaf);
+    assert!(boxes.publish(ticket.prepare(&items)));
+    let go = |cells: &World, [x, y, z]: [f64; 3], delta| {
+        let bounds = Bounds {
+            min: [x - 0.25, y, z - 0.25],
+            max: [x + 0.25, y + 1.5, z + 0.25],
+        };
+        boxes
+            .sweep(cells, bounds, delta, 1)
+            .unwrap()
+            .map(|hit| (hit.time, hit.normal))
+    };
+    // The turned box fills 20..21 by 7..9. From four sides, and in one long step.
+    for (from, delta, time, normal) in [
+        ([17.75, 0., 8.], [4., 0., 0.], 0.5, [-1, 0, 0]),
+        ([23.25, 0., 8.], [-4., 0., 0.], 0.5, [1, 0, 0]),
+        ([20.5, 0., 4.75], [0., 0., 4.], 0.5, [0, 0, -1]),
+        ([20.5, 0., 11.25], [0., 0., -4.], 0.5, [0, 0, 1]),
+        ([11.75, 0., 8.], [32., 0., 0.], 0.25, [-1, 0, 0]),
+        ([3.75, 0., 8.5], [32., 0., 0.], 0., [-1, 0, 0]),
+        ([23.25, 0., 8.5], [-20., 0., 0.], 0.1, [1, 0, 0]),
+    ] {
+        assert_eq!(go(&cells, from, delta), Some((time, normal)), "{from:?}");
+    }
+    // Along a face, over the step, through the doorway, above the cleared cell.
+    assert_eq!(go(&cells, [19.75, 0., 8.], [0., 0., 4.]), None);
+    assert_eq!(go(&cells, [19.75, 1., 8.], [1., 0., 0.]), None);
+    assert_eq!(go(&cells, [6., 0., 8.5], [4., 0., 0.]), None);
+    assert_eq!(
+        go(&opened, [3.75, 0., 8.5], [32., 0., 0.]),
+        Some((0.5, [-1, 0, 0]))
+    );
+    // A start inside leaves by the nearest face and along it, never deeper.
+    let inside = [20., 0., 8.];
+    assert_eq!(go(&cells, inside, [0.; 3]), Some((0., [0; 3])));
+    assert_eq!(go(&cells, inside, [-4., 0., 1.]), None);
+    assert_eq!(go(&cells, inside, [4., 0., 0.]), Some((0., [-1, 0, 0])));
+    // The mask passes everything. Unloaded ground at the end of a step is an error.
+    let bounds = Bounds {
+        min: [19., 0., 8.],
+        max: [19.5, 1., 8.5],
+    };
+    assert_eq!(boxes.sweep(&cells, bounds, [4., 0., 0.], 0).unwrap(), None);
+    for far in [64., 1e5, f64::NAN, f64::INFINITY] {
+        assert!(boxes.sweep(&cells, bounds, [far, 0., 0.], 1).is_err());
+    }
+    let ticket = boxes.request(leaf);
+    assert!(boxes.publish(ticket.prepare(&items[1..])));
+    assert_eq!(boxes.sweep(&cells, bounds, [4., 0., 0.], 1).unwrap(), None);
+}
+#[test]
 fn sprite_atlas() {
     use ashfox_bevy_foundation::assets::game::parse_game_manifest;
     let png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x01\0\0\0\x01\x08\x06\0\0\0\x1f\x15\xc4\x89\0\0\0\rIDATx\x9cc\xf8\xcf\xc0\xf0\x1f\0\x05\0\x01\xff\x89\x99=\x1d\0\0\0\0IEND\xaeB`\x82";
