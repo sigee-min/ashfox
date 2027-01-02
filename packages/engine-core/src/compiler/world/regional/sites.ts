@@ -1,3 +1,4 @@
+import { columnRow } from '../regions/columnRows';
 import type { WorldBlockIntent } from '../../../project/world/intent';
 import { OUTWARD } from '../../../project/world/intent/packRead';
 import type { Bounds2, QuarterTurn } from '../frontage';
@@ -394,7 +395,7 @@ function* objectCells(box: Bounds2) {
 // The crossed block occupies the water above its support without displacing it.
 // A fill with its own emissive material is a different medium.
 function plantWaterline(terrain: WorldTerrain, space: Space, x: number, z: number, y: number) {
-  const wet = terrain.field.water.get(`${x},${z}`)?.find((run) => run.low === y);
+  const wet = columnRow(terrain.field.water, x, z)?.find((run) => run.low === y);
   if (wet?.owner && terrain.field.fills.some((v) => v.name === wet.owner && v.material)) return y;
   return space.grid.media[space.index(x, z)]?.find((run) => run.low === y)?.high ?? y;
 }

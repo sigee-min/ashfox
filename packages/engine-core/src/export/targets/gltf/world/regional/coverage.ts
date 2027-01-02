@@ -81,7 +81,7 @@ export const coverageRefusal = (
     const bx = Math.floor(x),
       bz = Math.floor(z);
     const ground =
-      projectTerrain(plan.field, terrain.tileBlocks)?.height(bx, bz, y * 2) ??
+      projectTerrain(plan.field)?.height(bx, bz, y * 2) ??
       sampleBaseTicks(bx, bz, plan.seed, terrain, []);
     const height = (y - Math.max(ground, terrain.seaLevelTicks) / 2) * bm;
     if (height <= above) return undefined;

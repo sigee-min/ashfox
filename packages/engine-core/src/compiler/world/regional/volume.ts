@@ -4,7 +4,8 @@ import { projectSegment } from '../../../math/terrainAxis';
 import { worldBlockHash } from '../../../math/blockHash';
 import type { WorldBlockIntent } from '../../../project/world/intent';
 import { floorDiv, type RegionTerrainSpec } from '../regions';
-import type { WetRun } from '../regions/region';
+import { columnRow, type ColumnRows } from '../regions/columnRows';
+import type { WetColumns } from '../regions/region';
 import { GeologyCache } from '../regions/fields';
 
 export interface Run {
@@ -265,8 +266,8 @@ export interface TerrainField {
   readonly floor: number;
   readonly top: number;
   readonly clipped: boolean;
-  readonly water: ReadonlyMap<string, WetRun[]>;
-  readonly tiles: ReadonlyMap<string, ReadonlyMap<number, TerrainRow>>;
+  readonly water: WetColumns;
+  readonly tiles: ColumnRows<TerrainRow>;
 }
 
 type Edge = NonNullable<Volume['sweep']>['edges'][number];
@@ -422,13 +423,9 @@ export function column(
 
 /** A missing row keeps the preset unless an intersection clipped the whole field.
  * A ground face belongs only to the span connected to the original base. */
-export function projectTerrain(field: Omit<TerrainField, 'fills'>, side: number) {
-  if (!field.tiles.size) return;
-  const rowAt = (x: number, z: number) => {
-    const tx = floorDiv(x, side),
-      tz = floorDiv(z, side);
-    return field.tiles.get(`${tx},${tz}`)?.get((z - tz * side) * side + x - tx * side);
-  };
+export function projectTerrain(field: Omit<TerrainField, 'fills'>) {
+  if (!field.tiles.pages.size) return;
+  const rowAt = (x: number, z: number) => columnRow(field.tiles, x, z);
   return {
     runs: (x: number, z: number) => explicitRuns(rowAt(x, z), field.clipped),
     floor: field.floor,

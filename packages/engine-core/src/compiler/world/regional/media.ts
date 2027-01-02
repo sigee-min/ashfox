@@ -1,6 +1,7 @@
 import type { WorldBlockIntent } from '../../../project/world/intent';
 import { WATER_LAKE, WATER_STREAM, WATER_OCEAN } from '../regions';
-import { connectedRuns, type WetRun } from '../regions/region';
+import { connectedRuns, type WetColumns, type WetRun } from '../regions/region';
+import { columnRow, setColumnRow } from '../regions/columnRows';
 import type { FieldWork, Run } from './volume';
 import type { RegionGround, RegionTerrainSpec } from '../regions';
 import { groupAt, contributors } from '../regions/fields';
@@ -27,12 +28,12 @@ function joined(run: Run, other: Run | undefined, vertical: boolean) {
   );
 }
 
-function reaches(v: Fill, rows: Map<string, WetRun[]>, terrain: Terrain) {
+function reaches(v: Fill, rows: WetColumns, terrain: Terrain) {
   const left = -Math.floor(terrain.size[0] / 2),
     back = -Math.floor(terrain.size[1] / 2);
   for (let z = v.low[2]; z < v.high[2]; z++)
     for (let x = v.low[0]; x < v.high[0]; x++) {
-      const run = rows.get(`${x},${z}`)?.find((r) => r.owner === v.name);
+      const run = columnRow(rows, x, z)?.find((r) => r.owner === v.name);
       if (!run) continue;
       if (v.outlet === 'open') {
         if (
@@ -51,7 +52,7 @@ function reaches(v: Fill, rows: Map<string, WetRun[]>, terrain: Terrain) {
         [0, 1],
         [0, -1],
       ] as const) {
-        const other = rows.get(`${x + dx},${z + dz}`)?.find((r) => r.owner === v.outlet);
+        const other = columnRow(rows, x + dx, z + dz)?.find((r) => r.owner === v.outlet);
         if (joined(run, other, !dx && !dz)) return true;
       }
     }
@@ -75,7 +76,7 @@ function gapAt(
 function resolveFill(
   v: Fill,
   lift: number,
-  rows: Map<string, WetRun[]>,
+  rows: WetColumns,
   runs: (x: number, z: number) => readonly Run[] | undefined,
   work: FieldWork,
 ) {
@@ -96,7 +97,7 @@ function resolveFill(
   const gaps = (x: number, z: number) => {
     if (x < left || x >= right || z < back || z >= front) return [];
     const solids = runs(x, z) ?? [];
-    const row = rows.get(`${x},${z}`) ?? [];
+    const row = columnRow(rows, x, z) ?? [];
     work.charge(1 + solids.length + row.length);
     return gapAt(solids, row, source, falling);
   };
@@ -109,11 +110,12 @@ function resolveFill(
       // Connected traversal visits a gap from several neighbours. Reserve
       // each wet run and its queue entry just once, before starting it.
       work.retain(gap);
-      const key = `${x},${z}`;
-      const row = rows.get(key);
+      const row = columnRow(rows, x, z);
       if (row)
-        rows.set(
-          key,
+        setColumnRow(
+          rows,
+          x,
+          z,
           row.filter((r) => r.owner || r.high <= low || r.low >= high),
         );
       start ??= { x, z };
@@ -190,7 +192,7 @@ export function tileMedia(
   for (let i = 0; i < heights.length; i++) {
     const x = terrain.minX + (i % terrain.tileBlocks),
       z = terrain.minZ + Math.floor(i / terrain.tileBlocks);
-    const runs = water.size && !terrain.stride ? water.get(`${x},${z}`) : undefined;
+    const runs = water.pages.size && !terrain.stride ? columnRow(water, x, z) : undefined;
     const kind = terrain.waterKind[i]!,
       level = terrain.waterLevelTicks[i]!,
       bed = heights[i]!;
@@ -224,7 +226,7 @@ export function tileMedia(
 // waterline or outlet topology. Unclaimed weight belongs to the domain.
 function chooseProfile(
   v: Fill,
-  rows: Map<string, WetRun[]>,
+  rows: WetColumns,
   spec: RegionTerrainSpec,
   seed: number,
   biomes: readonly Terrain[],
@@ -243,7 +245,7 @@ function chooseProfile(
     votes.set(profileKey(choice), (votes.get(profileKey(choice)) ?? 0) + weight);
   for (let z = v.low[2]; z < v.high[2]; z++)
     for (let x = v.low[0]; x < v.high[0]; x++) {
-      const run = rows.get(`${x},${z}`)?.find((r) => r.owner === v.name);
+      const run = columnRow(rows, x, z)?.find((r) => r.owner === v.name);
       if (!run) continue;
       const { domain, active } = weightsAt(
         contributors(groupAt(spec, x, z).all, x, z, seed, work),
@@ -282,7 +284,7 @@ export function fillBasins(
   spec: RegionTerrainSpec,
   seed: number,
   biomes: readonly Terrain[],
-  rows: Map<string, WetRun[]>,
+  rows: WetColumns,
   work: FieldWork,
   // Without a projection no column has a row: each is the preset surface.
   runs: (x: number, z: number) => readonly Run[] | undefined = () => undefined,
