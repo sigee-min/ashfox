@@ -160,10 +160,12 @@ const prepareWorld = async (
   world: RegionalWorld,
   { delivered, cache, signal, structures, work = regionalCache(cache, signal) }: Publication,
   jobs: ReturnType<typeof regionalJobs>,
+  laidOut?: ReturnType<RegionalWorld['layOut']>,
 ) => {
   await waitForMeshoptEncoder();
   assertNotAborted(signal);
-  const { input, plan, surfaces, scene, revision, objectOf, sourceOf, modelAt } = world.layOut();
+  const { input, plan, surfaces, scene, revision, objectOf, sourceOf, modelAt } =
+    laidOut ?? world.layOut();
 
   const modelOf = (
     built: Map<string, ReturnType<typeof regionalModel>>,
@@ -250,9 +252,17 @@ export const checkWorld = async (
 /** Lays a world out and publishes it under `root`. */
 export const publishWorld = async (root: string, world: RegionalWorld, options: Publication) => {
   const { cache, signal, check } = options;
-  const jobs = regionalJobs(options.jobs, signal);
+  await waitForMeshoptEncoder();
+  assertNotAborted(signal);
+  const layout = world.layOut();
+  const hasStructures = layout.plan.zones.some((zone) => zone.structures.length > 0);
+  const smallWorld =
+    layout.plan.tiles.size <= 4 &&
+    !hasStructures &&
+    (!layout.plan.exterior || layout.plan.exterior.rootLevel <= 2);
+  const jobs = regionalJobs(smallWorld ? 1 : options.jobs, signal);
   try {
-    const { write, work } = await prepareWorld(world, options, jobs);
+    const { write, work } = await prepareWorld(world, options, jobs, layout);
     const { plan } = write;
     const outputs = writeRegional(write);
     let report: RegionalReport | undefined;

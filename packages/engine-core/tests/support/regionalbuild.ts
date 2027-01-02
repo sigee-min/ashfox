@@ -30,16 +30,17 @@ export const workspace = (check: 'inputs' | 'files' | 'reuse') =>
     export prop lamp = "./lamp.ashfox"; export prop tree = "std/asset/${check === 'reuse' ? 'prop/shortbow' : 'tree/orchard_tree'}";
     export curve thin { distance = [0b]; cover = [0.3]; between = step; } }`,
     );
+    const reuse = check === 'reuse';
     const world = (seed: number, lamps = 3) =>
       write(
         'a/w.ashfox',
         `ashfox 1 world w { import "./kit.ashfox" as k; seed = ${seed}; block = 1m;
-      eye_above = 32m; travel = (128m, 128m); projection_scale = 1;
+      eye_above = 32m; travel = ${reuse ? '(128m, 64m); projection_scale = 0.25' : '(128m, 128m); projection_scale = 1'};
       terrain ground { preset = k.land; size = (64m, 64m); }
       zone core { on = ground; scale = small; density = k.thin; }
       populate lamps { in = core; use = k.lamp; count = ${lamps}; }
       populate trees { in = core; use = k.tree; count = 3; }
-      preview gate { at = (40m, 30m, 40m); target = (0m, 8m, 0m); } }`,
+      preview gate { at = ${reuse ? '(20m, 20m, 20m)' : '(40m, 30m, 40m)'}; target = (0m, 8m, 0m); } }`,
       );
     const declare = (delivered: boolean, extra: string[] = []) => {
       const own = { name: 'village_lantern', path: 'lamp.ashfox' };
@@ -64,7 +65,9 @@ export const workspace = (check: 'inputs' | 'files' | 'reuse') =>
     };
     if (check === 'reuse') {
       // Every published mip must match an independent frame, whatever ran on its worker first.
-      const params = { [constants.ZSTD_c_compressionLevel]: WORLD_TERRAIN_ARRAY_PROFILE.zstdLevel };
+      const params = {
+        [constants.ZSTD_c_compressionLevel]: WORLD_TERRAIN_ARRAY_PROFILE.zstdLevel,
+      };
       for (const path of readdirSync(join(first.directory, 'textures'))) {
         const bytes = read(join('textures', path));
         for (let level = 0; level < bytes.readUInt32LE(40); level++) {
@@ -89,7 +92,9 @@ export const workspace = (check: 'inputs' | 'files' | 'reuse') =>
       assert.equal(archetype.misses, 1);
       assert.ok(archetype.hits && layer.hits && layer.misses);
       const world1 = readSnapshot(join(root, 'a/w.ashfox'));
-      const clean = await buildRegionalWorld(world1, 'test', undefined, { noCache: true });
+      const clean = await buildRegionalWorld(world1, 'test', undefined, {
+        noCache: true,
+      });
       assert.equal(edited.generation, clean.generation);
       for (const kind of ['tile', 'archetype', 'layer'] as const) {
         const { hits, misses, rebuiltBytes } = edited.reuse[kind];
