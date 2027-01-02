@@ -28,6 +28,8 @@ export interface Anchor {
   readonly node: RoadNode;
   /** The run that leads away from it; empty for a junction. */
   readonly run: readonly RoadNode[];
+  /** The middle of what it marks: of all the forks of a junction. */
+  readonly mid: { readonly x: number; readonly z: number };
 }
 
 export interface Road {
@@ -76,8 +78,8 @@ const isFork = (node: RoadNode) => node.next.size > 2;
  */
 const junctionsOf = (nodes: readonly RoadNode[]) => {
   const seen = new Set<RoadNode>();
-  return nodes.filter((node) => {
-    if (!isFork(node) || node.surface !== 'street' || seen.has(node)) return false;
+  return nodes.flatMap((node): Anchor[] => {
+    if (!isFork(node) || node.surface !== 'street' || seen.has(node)) return [];
     const queue = [node];
     seen.add(node);
     for (const at of queue)
@@ -86,9 +88,25 @@ const junctionsOf = (nodes: readonly RoadNode[]) => {
           seen.add(other);
           queue.push(other);
         }
-    return true;
+    const halfway = (of: readonly number[]) => (Math.min(...of) + Math.max(...of)) / 2;
+    const mid = { x: halfway(queue.map(({ x }) => x)), z: halfway(queue.map(({ z }) => z)) };
+    return [{ kind: 'junction', node, run: [], mid }];
   });
 };
+
+/**
+ * Where a street with lamps along it runs on as one without, or under another policy: the mouth
+ * of a settlement, marked once, on the side that has them.
+ */
+const isMouth = (node: RoadNode, urban: Urban) =>
+  node.next.size === 2 &&
+  urban(node.light) &&
+  [...node.next].some(
+    (other) =>
+      other.light !== node.light &&
+      // Of two sides with lamps, the one first by name.
+      (!urban(other.light) || compareText(node.light!, other.light!) < 0),
+  );
 
 const runsOf = (nodes: readonly RoadNode[]) => {
   const walked = new Set<string>();
@@ -123,7 +141,13 @@ const runsOf = (nodes: readonly RoadNode[]) => {
   return runs.sort((a, b) => order(a[0]!, b[0]!) || order(a[1]!, b[1]!));
 };
 
-export const roadOf = (lines: readonly RoadLine[], surfaces: ReadonlyMap<string, string>): Road => {
+type Urban = (light: string | undefined) => boolean;
+
+export const roadOf = (
+  lines: readonly RoadLine[],
+  surfaces: ReadonlyMap<string, string>,
+  urban: Urban,
+): Road => {
   const nodes = graphOf(lines, surfaces);
   const runs = runsOf(nodes);
   const leading = new Map<RoadNode, readonly RoadNode[]>();
@@ -131,13 +155,16 @@ export const roadOf = (lines: readonly RoadLine[], surfaces: ReadonlyMap<string,
     for (const way of [run, [...run].reverse()]) {
       const [node, on] = way;
       // Away from what it is the entrance of.
-      if (!leading.has(node!) && on!.surface === 'street') leading.set(node!, way);
+      const out = on!.surface !== 'street' || (isMouth(node!, urban) && on!.light !== node!.light);
+      if (!leading.has(node!) && !out) leading.set(node!, way);
     }
   const anchors: Anchor[] = [
-    ...junctionsOf(nodes).map((node): Anchor => ({ kind: 'junction', node, run: [] })),
+    ...junctionsOf(nodes),
     ...nodes
-      .filter((node) => isEntrance(node) && !isFork(node))
-      .map((node): Anchor => ({ kind: 'entrance', node, run: leading.get(node) ?? [node] })),
+      .filter((node) => (isEntrance(node) && !isFork(node)) || isMouth(node, urban))
+      .map((node): Anchor => {
+        return { kind: 'entrance', node, run: leading.get(node) ?? [node], mid: node };
+      }),
   ];
   return { anchors, runs };
 };

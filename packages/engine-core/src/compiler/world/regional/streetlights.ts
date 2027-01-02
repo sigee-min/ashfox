@@ -1,8 +1,9 @@
 /**
  * The one place that decides where a road light stands, over all zones at once. Fixtures already
  * set are reserved first, then junction corners and entrances take lamps, then the runs between
- * them are divided evenly, sides in turn. A lamp stands on level ground or, where the ground round
- * it slopes gently, on a one-block plinth; what has no legal spot nearby is left out with why.
+ * them are divided evenly, sides in turn. A lamp takes the legal cell nearest the edge of the way,
+ * level ground before a one-block plinth at one distance; with none that near it is left out with
+ * why. Each junction has a lamp for each of its four quarters, a T as a crossing does.
  * Nothing here reads a name, a file or an order of the source.
  */
 import type { CardinalDir } from '../access';
@@ -59,14 +60,15 @@ export interface LightPlan {
   readonly candidates: number;
 }
 
-/** Cells to look out from the middle of a street, and past its way for a legal spot. */
+/** Cells to look out from the middle of a street for the edge of its way. */
 const REACH = 16;
-const BANDS = 3;
+/** Cells off the way a lamp may stand. */
+const OFF = 2;
 /** Steps along a run a lamp may move from where it is due. */
 const SLIDES = [0, 1, -1, 2, -2, 3, -3];
 const FOOT_MAY = RESERVED.side | RESERVED.hedge;
 const STANDS_NOT = RESERVED.street | RESERVED.walk | RESERVED.sight | RESERVED.house;
-const KEPT_CLEAR = RESERVED.walk | RESERVED.sight | RESERVED.taken;
+const KEPT_CLEAR = RESERVED.walk | RESERVED.taken;
 
 interface Planner {
   readonly input: LightInput;
@@ -157,26 +159,6 @@ const keep = (planner: Planner, zone: number, policy: LightPolicy, { object, pli
   planner.lamps.push({ zone, object, ...(plinth && { plinth }), ...(file && { file }) });
 };
 
-/** The first legal spot outward from a road cell, past the way itself. */
-const outward = (
-  planner: Planner,
-  node: RoadNode,
-  policy: LightPolicy,
-  { dx, dz }: { dx: number; dz: number },
-  face: CardinalDir,
-): Stood | Omission => {
-  let why: Omission | undefined;
-  for (let d = 1, tried = 0; d <= REACH && tried < BANDS; d += 1) {
-    const cell = { x: node.x + dx * d, z: node.z + dz * d };
-    if (flagged(planner, cell.x, cell.z, RESERVED.street)) continue;
-    tried += 1;
-    const stood = standAt(planner, node.zone, policy, cell, face);
-    if (typeof stood !== 'string') return stood;
-    why ??= stood;
-  }
-  return why ?? 'occupied';
-};
-
 /** Square to the run at `at`, on its left (-1) or right (1). */
 const across = (run: readonly RoadNode[], at: number, side: number) => {
   const [a, b] = [run[Math.max(0, at - 1)]!, run[Math.min(run.length - 1, at + 1)]!];
@@ -188,29 +170,78 @@ const across = (run: readonly RoadNode[], at: number, side: number) => {
   return { out, face: { dx: -out.dx, dz: -out.dz } as CardinalDir };
 };
 
-interface Try {
-  readonly node: RoadNode;
-  readonly out: { dx: number; dz: number };
+interface Spot {
+  readonly x: number;
+  readonly z: number;
+  readonly zone: number;
   readonly face: CardinalDir;
+  /** How far from where the lamp is due, to choose among equals. */
+  readonly near: number;
 }
 
-/** Sets a lamp at the first of the tries that holds one, else notes why the first did not. */
+/** Cells from a cell to the way, by the greater axis; past OFF when further. */
+const offWay = (planner: Planner, x: number, z: number) => {
+  for (let d = 1; d <= OFF; d += 1)
+    for (let i = -d; i <= d; i += 1)
+      if (
+        flagged(planner, x + i, z - d, RESERVED.street) ||
+        flagged(planner, x + i, z + d, RESERVED.street) ||
+        flagged(planner, x - d, z + i, RESERVED.street) ||
+        flagged(planner, x + d, z + i, RESERVED.street)
+      )
+        return d;
+  return OFF + 1;
+};
+
+/** Sets a lamp at the legal spot nearest the way, else notes why the nearest held none. */
 const due = (
   planner: Planner,
   policy: LightPolicy,
   kind: LightPlan['omissions'][number]['due'],
-  tries: readonly Try[],
+  at: { readonly x: number; readonly z: number },
+  spots: readonly Spot[],
 ) => {
   planner.candidates += 1;
+  const ranked = spots
+    .filter(({ x, z }) => !flagged(planner, x, z, RESERVED.street))
+    .map((spot) => {
+      const slope = slopeAt(planner, spot.zone, spot.x, spot.z);
+      const raised = Number(typeof slope === 'number' && slope > 0);
+      return { ...spot, raised, off: offWay(planner, spot.x, spot.z) };
+    })
+    .filter(({ off }) => off <= OFF)
+    .sort(
+      (a, b) => a.off - b.off || a.raised - b.raised || a.near - b.near || a.x - b.x || a.z - b.z,
+    );
   let why: Omission | undefined;
-  for (const { node, out, face } of tries) {
-    const stood = outward(planner, node, policy, out, face);
-    if (typeof stood !== 'string') return keep(planner, node.zone, policy, stood);
+  for (const spot of ranked) {
+    const stood = standAt(planner, spot.zone, policy, spot, spot.face);
+    if (typeof stood !== 'string') return keep(planner, spot.zone, policy, stood);
     why ??= stood;
   }
-  const { x, z } = tries[0]!.node;
-  planner.omissions.push({ at: `${x},${z}`, due: kind, reason: why! });
+  planner.omissions.push({ at: `${at.x},${at.z}`, due: kind, reason: why ?? 'occupied' });
 };
+
+/** The cells off both sides of the way at steps of a run, the first step the nearest. */
+const alongside = (
+  planner: Planner,
+  run: readonly RoadNode[],
+  steps: readonly number[],
+  sides: readonly number[],
+) =>
+  steps.flatMap((step, near) =>
+    sides.flatMap((side) => {
+      const { out, face } = across(run, step, side);
+      const node = run[step]!;
+      const found: Spot[] = [];
+      for (let d = 1; d <= REACH && found.length < OFF; d += 1) {
+        const [x, z] = [node.x + out.dx * d, node.z + out.dz * d];
+        if (!flagged(planner, x, z, RESERVED.street))
+          found.push({ x, z, zone: node.zone, face, near });
+      }
+      return found;
+    }),
+  );
 
 const CORNERS = [
   { dx: -1, dz: -1 },
@@ -219,18 +250,42 @@ const CORNERS = [
   { dx: -1, dz: 1 },
 ] as const;
 
-const anchor = (planner: Planner, { kind, node, run }: Anchor) => {
+type Quarter = (typeof CORNERS)[number];
+
+/** The way a lamp in a quarter looks: along whichever axis meets the road first. */
+const toward = (planner: Planner, x: number, z: number, { dx, dz }: Quarter): CardinalDir => {
+  for (let d = 1; d <= OFF; d += 1) {
+    if (flagged(planner, x - dx * d, z, RESERVED.street)) break;
+    if (flagged(planner, x, z - dz * d, RESERVED.street)) return { dx: 0, dz: -dz as -1 | 1 };
+  }
+  return { dx: -dx as -1 | 1, dz: 0 };
+};
+
+/** The cells of one quarter round a junction, as far out as its corner and a little on. */
+const quarter = (planner: Planner, node: RoadNode, mid: Anchor['mid'], out: Quarter) => {
+  const from = (at: number, way: number) => (way > 0 ? Math.floor(at) : Math.ceil(at));
+  const [cx, cz] = [from(mid.x, out.dx), from(mid.z, out.dz)];
+  let edge = 1;
+  while (edge < REACH && flagged(planner, cx + out.dx * edge, cz + out.dz * edge, RESERVED.street))
+    edge += 1;
+  const spots: Spot[] = [];
+  for (let a = 1; a <= edge + OFF; a += 1)
+    for (let b = 1; b <= edge + OFF; b += 1) {
+      const [x, z] = [cx + out.dx * a, cz + out.dz * b];
+      spots.push({ x, z, zone: node.zone, face: toward(planner, x, z, out), near: a + b });
+    }
+  return spots;
+};
+
+const anchor = (planner: Planner, { kind, node, run, mid }: Anchor) => {
   const policy = planner.input.policies.get(node.light ?? '');
   if (!policy) return;
   if (kind === 'junction') {
-    for (const out of CORNERS)
-      due(planner, policy, kind, [{ node, out, face: { dx: -out.dx as -1 | 1, dz: 0 } }]);
+    for (const out of CORNERS) due(planner, policy, kind, node, quarter(planner, node, mid, out));
     return;
   }
-  const tries = [0, 1, 2, 3]
-    .filter((at) => at < run.length)
-    .flatMap((at) => [-1, 1].map((side) => ({ node: run[at]!, ...across(run, at, side) })));
-  due(planner, policy, kind, tries);
+  const steps = [0, 1, 2, 3].filter((step) => step < run.length);
+  due(planner, policy, kind, node, alongside(planner, run, steps, [-1, 1]));
 };
 
 /** The distance of each cell of a run from its start. */
@@ -253,10 +308,11 @@ const divide = (planner: Planner, run: readonly RoadNode[]) => {
     const at = arc.findIndex((far) => far >= (k * length) / parts);
     const side = k % 2 ? -1 : 1;
     // A square lights itself by its entrances.
-    const tries = SLIDES.map((slide) => at + slide)
-      .filter((to) => to > 0 && to < run.length - 1 && run[to]!.surface !== 'plaza')
-      .map((to) => ({ node: run[to]!, ...across(run, to, side) }));
-    if (tries.length > 0) due(planner, policy, 'run', tries);
+    const steps = SLIDES.map((slide) => at + slide).filter(
+      (to) => to > 0 && to < run.length - 1 && run[to]!.surface !== 'plaza',
+    );
+    if (steps.length > 0)
+      due(planner, policy, 'run', run[steps[0]!]!, alongside(planner, run, steps, [side]));
   }
 };
 
@@ -268,6 +324,7 @@ export const planStreetlights = (input: LightInput): LightPlan => {
   const road = roadOf(
     input.zones.flatMap(({ lines }, zone) => lines.map((line) => ({ ...line, zone }))),
     surfaces,
+    (light) => input.policies.get(light ?? '')?.spacing !== undefined,
   );
   const reach = Math.max(
     1,
