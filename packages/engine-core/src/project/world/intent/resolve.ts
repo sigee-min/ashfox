@@ -69,7 +69,7 @@ interface ResolveCtx {
 type NumberConverter = (ctx: ResolveCtx, value: ParsedWorldNumber, label: string) => number | null;
 
 /** Terrain declarations of one world, the domain included. */
-const MAX_TERRAINS = 256;
+const MAX_TERRAINS = 1024;
 
 const toFloat = (value: ParsedWorldNumber) => Number(value.numerator) / Number(value.denominator);
 const failNull = (

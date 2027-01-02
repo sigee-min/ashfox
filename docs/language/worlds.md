@@ -236,7 +236,7 @@ Restoring a contact restores support. An unloaded cell is unknown.
 
 #### Blend terrain sources
 
-Place up to 255 more terrain sources inside the domain terrain (256 in all). At each sampled
+Place up to 1023 more terrain sources inside the domain terrain (1024 in all). At each sampled
 X/Z column, at most 16 sources may contribute, including the domain. Each source with
 positive horizontal influence counts once before altitude and depth bands apply.
 Sources can share a tile or have overlapping bounds without sharing a column.
@@ -445,7 +445,7 @@ world shelf {
   its rules in place, in written order. A missed patch falls through to later rules and
   finally to the original ground. Rules use world coordinates independently of the host's
   height footprint. Up to 256 rules share the terrain work budget without using any of the
-  256 source or 16 contributor slots.
+  1024 source or 16 contributor slots.
 - The chosen preset supplies the wet bed or the dry shore within the original shore width.
   Elsewhere its own `rock_slope` chooses rock or top, with exposed rock staying rock.
   Soil, deeper layers, plants, water and movement stay in place.
@@ -504,7 +504,8 @@ The world row gives the name, the order and `priority`. Only the domain leaves `
 Write no other field or block beside `source`. A source cannot name another source, and one
 source may serve several rows. A preset or district in the module resolves through the imports
 of the module. Coordinates and lengths are read in the world, with its block size, as in a block
-written there. The limit of 256 terrains counts every row.
+written there. The limit of 1024 terrains counts every row. Rows also share the 20,000 UTF-16
+code units of the world file, which a long list of rows reaches first.
 
 ### district
 

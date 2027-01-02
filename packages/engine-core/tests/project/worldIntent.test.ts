@@ -663,7 +663,7 @@ const run = async (): Promise<void> => {
   assert.equal(error!.path, 'd.ashfox');
   assert.match(error!.message, /west.*missing/);
   const many = district('populate trees { in = base; use = k.light; count = 60000; }');
-  for (const n of [15, 16, 63, 64, 255, 256]) {
+  for (const n of [15, 16, 63, 64, 255, 256, 1022, 1023, 1024]) {
     const rows = Array.from(
       { length: n },
       (_, i) =>
@@ -674,13 +674,21 @@ const run = async (): Promise<void> => {
       at = (${(i % 8) * 8}m,0m,${Math.floor(i / 8) * 8}m); frame = world;`
         } priority = 1; }`,
     );
-    const input = modules.replace(/terrain g2 [^}]+}/, rows.join('\n'));
-    const result = go(input, [P, A, withCap]);
-    if (n < 256) assert.equal(result.intent?.terrains.length, n + 1);
+    // One file holds about 580 short rows; the limit counts the rows of the whole draft.
+    const files = Array.from({ length: Math.ceil(n / 256) }, (_, i) =>
+      modules.replace(/terrain g2 [^}]+}/, rows.slice(i * 256, i * 256 + 256).join('\n')),
+    );
+    const input = files.at(-1)!;
+    const drafts = files.map((file) => wi.parseWorldIntent(file, 't.ashfox').draft!);
+    const blocks = drafts.flatMap((draft, i) =>
+      draft.blocks.filter(({ kind, name }) => !i || (kind === 'terrain' && name !== 'g')),
+    );
+    const result = wi.resolveWorldIntent({ ...drafts[0]!, blocks }, [P, A, withCap], resolve);
+    if (n < 1024) assert.equal(result.intent?.terrains.length, n + 1);
     else {
       const [error] = result.diagnostics;
       assert.equal(error!.code, 'world.invalid-terrain');
-      assert.match(error!.message, /"patch1".*total.*256/);
+      assert.match(error!.message, /"patch1".*total.*1024/);
       assert.equal(error!.span.start.offset, input.indexOf('terrain patch1 {'));
     }
   }

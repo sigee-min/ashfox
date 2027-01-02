@@ -139,9 +139,14 @@ registerTest(
         river inlet { axis_x = [38b,90b]; axis_z = [14b,0b]; levels = [7m,4m]; width = 2m; depth = 1m; outlet = sea; }`,
       )
       .replace('preview', [channel, ...rows.slice(1)].join(' ') + ' preview');
-    const split = (cut: number, order = ['a', 'b'], edit = (text: string) => text) => {
-      const found = [...inline.matchAll(/terrain (\w+) \{((?:[^{}]|\{[^}]*\})*)\}/g)];
-      let world = inline;
+    const split = (
+      cut: number,
+      order = ['a', 'b'],
+      edit = (text: string) => text,
+      source = inline,
+    ) => {
+      const found = [...source.matchAll(/terrain (\w+) \{((?:[^{}]|\{[^}]*\})*)\}/g)];
+      let world = source;
       const modules = { a: [] as string[], b: [] as string[] };
       found.forEach(([block, name, body], i) => {
         const priority = /priority = \d+;/.exec(body!)?.[0] ?? '';
@@ -175,6 +180,50 @@ registerTest(
     const moved = split(20, ['a', 'b'], (text) => text.replace('[-6b,-6b]', '[-8b,-8b]'));
     assert.notEqual(moved.inputDigest, parts.inputDigest);
     assert.notDeepEqual(tilesOf(moved.layOut()), tilesOf(whole));
+    // Sources past index 255 shape their own columns: opposite numbering gives the same ground.
+    const wide = Array.from({ length: 300 }, (_, i) => ({
+      x: (i % 20) * 8 - 76,
+      z: Math.floor(i / 20) * 8 - 56,
+    }));
+    const [forward, backward] = [(i: number) => 100 + i, (i: number) => 399 - i].map((id) => {
+      const list = wide.map(
+        ({ x, z }, i) => `terrain p${id(i)} { preset = k.coast; priority = 0;
+        at = (${x}m, ${20 + i}m, ${z}m); frame = world; size = (4m,4m); transition = 0b; }`,
+      );
+      const text = plain.replace('preview', list.join(' ') + ' preview');
+      const field = normalizeTerrain(split(151, ['a', 'b'], undefined, text).layOut().terrain);
+      return wide.map(({ x, z }) => sampleBaseTicks(x, z, 3, field, []));
+    });
+    assert.deepEqual(forward, backward);
+    // One tick more per source over the relief of the preset.
+    assert.ok(forward!.every((height, i) => height - i > 20 && height - i < 37));
+    // A column names its surface in eight bits, whatever the number of sources.
+    const list = (length: number, row: (i: number) => string) =>
+      Array.from({ length }, (_, i) => row(i)).join(' ');
+    const paint = (last: number, cover = '') => {
+      const skin = (i: number) => `s.s${Math.min(i, last)}`;
+      const patch = (i: number) => `terrain p${i} { preset = k.p${i}; priority = 0; frame = world;
+        at = (${(i % 8) * 8 - 32}m, 4m, ${Math.floor(i / 8) * 8 - 40}m); size = (4m,4m); }`;
+      const preset = (i: number) => `export terrain p${i} { base = 7m; relief = 0m; sea = 0m;
+        shore_width = 1m; rock_slope = 50; soil_depth = 1m; top = ${skin(i * 5)}; shore = ${skin(i * 5 + 1)};
+        rock = ${skin(i * 5 + 2)}; bed = ${skin(i * 5 + 3)}; soil = ${skin(i * 5 + 4)}; }`;
+      const surface = (i: number) =>
+        `export surface s${i} { layer a { block = g.GrassTopSurface; weight = 1; } }`;
+      const std = 'import "std/world/surface/terrain" as';
+      return readRegionalWorld(
+        regionalSource({
+          'a/w.ashfox': plain
+            .replace('terrain ground {', '$& ' + cover)
+            .replace('preview', list(52, patch) + ' preview'),
+          'a/kit.ashfox': `ashfox 1 module kit { ${std} ground; import "./skin.ashfox" as s; ${COAST_TERRAIN} ${list(52, preset)} }`,
+          'a/skin.ashfox': `ashfox 1 module skin { ${std} g; ${list(260, surface)} }`,
+        }),
+      ).layOut();
+    };
+    for (const cover of ['', 'cover tint { preset = k.p0; elevation = (0m, 4m); }']) {
+      assert.equal(paint(254, cover).surfaces.length, 256);
+      assert.throws(() => paint(255, cover), /256 distinct surfaces/);
+    }
     const section = (erosion: number) => {
       const cut = `terrain layer { preset = k.coast; size = (64m, 32m);
         at = (0m, 0m, 0m); frame = world; priority = 12; erosion = ${erosion}; profile = canyon;
