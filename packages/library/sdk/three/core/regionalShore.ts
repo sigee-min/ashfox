@@ -49,13 +49,71 @@ function shoreColumns(mesh: THREE.Mesh, tile: ShoreTile, block: number, side: nu
   return { columns: page, bounds };
 }
 
+/** The shore uniforms every wet material of one atmosphere shares; dry until a world gives its map. */
+export function createShoreUniforms() {
+  const empty = new THREE.DataTexture(new Uint8Array(4), 1, 1);
+  empty.needsUpdate = true;
+  let clock: AshfoxShoreMap['clock'] | undefined;
+  const uniforms = {
+    uAshfoxShoreMap: { value: empty },
+    uAshfoxShoreWaves: { value: WATER_BODY_KINDS.map(() => new THREE.Vector4()) },
+    uAshfoxShoreTime: {
+      get value() {
+        return clock?.value ?? 0;
+      },
+    },
+    uAshfoxShoreGrid: { value: new THREE.Vector4(0, 1, 0, 0) },
+  };
+  return {
+    uniforms,
+    set(map: AshfoxShoreMap) {
+      clock = map.clock;
+      uniforms.uAshfoxShoreWaves.value = map.waves;
+      uniforms.uAshfoxShoreMap.value = map.texture;
+      uniforms.uAshfoxShoreGrid.value.copy(map.grid);
+    },
+    dispose: () => empty.dispose(),
+  };
+}
+
+type ShorePage = { tile: ShoreTile } & ReturnType<typeof shoreColumns>;
+
+/** A hashed directory, the covered bounds, then four columns per texel for each visible page. */
+function packShorePages(pages: ReadonlyMap<unknown, ShorePage>, block: number, side: number) {
+  const entries = pages.size ? THREE.MathUtils.ceilPowerOfTwo(2 * pages.size) : 0;
+  const stride = Math.ceil((side * side) / 4);
+  const width = pages.size ? SHORE_WIDTH : 1;
+  const rows = Math.max(1, Math.ceil((entries + 1 + pages.size * stride) / width));
+  if (rows > SHORE_WIDTH) throw new RangeError('Visible shore exceeds the water page limit');
+  const data = new Float32Array(rows * width * 4);
+  const extent = new THREE.Box2();
+  let start = entries + 1,
+    levels = 0;
+  for (const {
+    tile: { x, z, level },
+    columns,
+    bounds,
+  } of pages.values()) {
+    extent.union(bounds);
+    let at = (Math.imul(x, 73856093) ^ Math.imul(z, 19349663) ^ level) & (entries - 1);
+    while (data[at * 4 + 3]) at = (at + 1) & (entries - 1);
+    data.set([x, z, level, start], at * 4);
+    data.set(columns, start * 4);
+    start += stride;
+    levels = Math.max(levels, level + 1);
+  }
+  if (pages.size)
+    data.set([extent.min.x - 1, extent.min.y - 1, extent.max.x + 1, extent.max.y + 1], entries * 4);
+  return { data, width, rows, grid: [side, block, entries, levels] as const };
+}
+
 export function createRegionalShore(
   block: number,
   side: number,
   bodies: readonly RegionalWater[],
   clock: AshfoxShoreMap['clock'],
 ) {
-  const pages = new Map<THREE.Mesh, { tile: ShoreTile } & ReturnType<typeof shoreColumns>>();
+  const pages = new Map<THREE.Mesh, ShorePage>();
   const map: AshfoxShoreMap = {
     texture: new THREE.DataTexture(new Uint8Array(4), 1, 1),
     grid: new THREE.Vector4(),
@@ -82,37 +140,11 @@ export function createRegionalShore(
       changed = true;
     }
     if (!changed) return false;
-    const entries = pages.size ? THREE.MathUtils.ceilPowerOfTwo(2 * pages.size) : 0;
-    const stride = Math.ceil((side * side) / 4);
-    const width = pages.size ? SHORE_WIDTH : 1;
-    const rows = Math.max(1, Math.ceil((entries + 1 + pages.size * stride) / width));
-    if (rows > SHORE_WIDTH) throw new RangeError('Visible shore exceeds the water page limit');
-    const data = new Float32Array(rows * width * 4);
-    const extent = new THREE.Box2();
-    let start = entries + 1,
-      levels = 0;
-    for (const {
-      tile: { x, z, level },
-      columns,
-      bounds,
-    } of pages.values()) {
-      extent.union(bounds);
-      let at = (Math.imul(x, 73856093) ^ Math.imul(z, 19349663) ^ level) & (entries - 1);
-      while (data[at * 4 + 3]) at = (at + 1) & (entries - 1);
-      data.set([x, z, level, start], at * 4);
-      data.set(columns, start * 4);
-      start += stride;
-      levels = Math.max(levels, level + 1);
-    }
-    if (pages.size)
-      data.set(
-        [extent.min.x - 1, extent.min.y - 1, extent.max.x + 1, extent.max.y + 1],
-        entries * 4,
-      );
+    const { data, width, rows, grid } = packShorePages(pages, block, side);
     map.texture.dispose();
     map.texture = new THREE.DataTexture(data, width, rows, THREE.RGBAFormat, THREE.FloatType);
     map.texture.needsUpdate = true;
-    map.grid.set(side, block, entries, levels);
+    map.grid.set(...grid);
     return true;
   }
   return {
