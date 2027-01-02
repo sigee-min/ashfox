@@ -99,7 +99,7 @@ export const disposeRegionalMaterial = (material: THREE.Material): void => {
 
 const lit = (deps: RegionalDrawDeps, holder: THREE.Object3D, meshes: THREE.Mesh[]): void => {
   for (const mesh of meshes) mesh.castShadow = mesh.receiveShadow = true;
-  deps.atmosphere()?.prepareRoot(holder, meshes);
+  deps.atmosphere()?.prepareRoot(holder, meshes, deps.root);
 };
 
 /** A bound material, and the one that draws it past the reach of its relief. */
@@ -1143,7 +1143,7 @@ class RegionalDraw {
   prepareAll(): void {
     for (const child of this.deps.root.children) {
       const meshes = meshesOf(child);
-      if (meshes.length > 0) this.deps.atmosphere()?.prepareRoot(child, meshes);
+      if (meshes.length > 0) this.deps.atmosphere()?.prepareRoot(child, meshes, this.deps.root);
     }
   }
 
