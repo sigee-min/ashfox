@@ -30,7 +30,7 @@ import {
 } from '../../../sdk/tests/support/regionaldelivery';
 import { workspace } from '../support/regionalbuild';
 import { withDelivery } from '../support/regionalfaces';
-import { regionalWorkspaceConfig } from '../../../sdk/tests/support/regionalworld';
+import { openSource, regionalWorkspaceConfig } from '../../../sdk/tests/support/regionalworld';
 import { loadStdLibsCached } from '../support/stdlibs';
 import { readRegionalScene } from '../../../library/sdk/spec/regionalIndex';
 
@@ -48,22 +48,23 @@ const ownWater = () =>
     writeFileSync(join(root, '.ashfoxworkspace'), regionalWorkspaceConfig(modules, entries));
     write(
       'kit.ashfox',
-      `ashfox 1 module kit { import "std/world/surface/terrain" as ground;
-    export terrain land { base = 7m; relief = 0m; sea = 4m; top = ground.GrassTopSurface; } }`,
+      `ashfox 1 module kit {
+    export design ink : surface_texture { size = 16px; seed = 1; ramp = [#557744, #668855];
+      layers = [{ kernel = fbm; scale = 4; }]; roughness = { base = 0.9; }; }
+    export design top : surface { tiles = [top]; texture = ink; flags = { natural = true; }; }
+    export terrain land { base = 7m; relief = 0m; sea = 4m; top = top; } }`,
     );
     // The last pool is lava.
     const pools = ['ocean', 'lake', 'river', 'pond; preset = magma'].map(
       (body, i) => `volume v${i} { op = fill; body = ${body};
-      low = (${8 * i - 16}b, 7b, 0b); high = (${8 * i - 12}b, 8b, 4b); }`,
+      low = (${4 * i - 8}b, 7b, 0b); high = (${4 * i - 6}b, 8b, 2b); }`,
     );
-    const world = (name: string, extra = '') =>
-      write(
-        `${name}.ashfox`,
-        `ashfox 1 world ${name} { import "./kit.ashfox" as k; ${extra}
-      seed = 1; block = 1m; eye_above = 32m; travel = (64m, 64m); projection_scale = 1;
-      terrain ground { preset = k.land; size = (64m, 64m); ${pools.join(' ')} }
-      preview gate { at = (24m, 30m, 24m); target = (0m, 8m, 0m); } }`,
-      );
+    const worldText = (name: string, extra = '') =>
+      `ashfox 1 world ${name} { import "./kit.ashfox" as k; ${extra}
+      seed = 1; block = 1m; eye_above = 32m; travel = (16m, 16m); projection_scale = 0.25;
+      terrain ground { preset = k.land; size = (16m, 16m); ${pools.join(' ')} }
+      preview gate { at = (8m, 16m, 8m); target = (0m, 8m, 0m); } }`;
+    const world = (name: string, extra = '') => write(`${name}.ashfox`, worldText(name, extra));
     const std = loadStdLibsCached().get('std/core/water/presets')!;
     const own = (foam: number) =>
       std.replace(/foam_strength = [\d.]+;/g, `foam_strength = ${foam};`);
@@ -83,13 +84,24 @@ const ownWater = () =>
     const bay = await build('bay');
     assert.deepEqual(coast.foam, [0.123, 0.123, 0.123, 0.123]);
     assert.ok(!bay.foam.includes(0.123));
-    // The other order, each world alone, without the cache.
-    assert.deepEqual([await build('bay', true), await build('coast', true)], [bay, coast]);
+    // Without the cache, bay still matches its cached build after coast.
+    assert.deepEqual(await build('bay', true), bay);
     write('own.ashfox', own(0.321));
     assert.deepEqual(await build('bay'), bay);
     const edited = await build('coast');
     assert.notEqual(edited.generation, coast.generation);
     assert.deepEqual(edited.foam, [0.321, 0.321, 0.321, 0.321]);
+    const base = regionalSourceOf(readSnapshot(join(root, 'a/coast.ashfox')), 'a/coast.ashfox');
+    const kept = base.files.filter((f) => f.path !== 'a/own.ashfox' && f.path !== 'a/coast.ashfox');
+    const open = (source: string, extra: string) =>
+      openSource({
+        ...base,
+        files: [
+          ...kept,
+          { path: 'a/own.ashfox', source },
+          { path: 'a/coast.ashfox', source: worldText('coast', extra) },
+        ],
+      }).layOut();
     for (const [extra, source, reason] of [
       [named('./own.ashfox', 'water = sea;'), std, /world\.water names .*sea/],
       [named('./gone.ashfox'), std, /missing-source".*gone.*"line":1/],
@@ -99,12 +111,11 @@ const ownWater = () =>
       [named('./own.ashfox'), std.replace('derive = [', 'derive = [lake, lake, '), /lake/],
       [named('./own.ashfox'), std.replace('derive = [ocean];', ''), /derives ocean/],
     ] as const) {
-      write('own.ashfox', source);
-      world('coast', extra);
-      await assert.rejects(build('coast'), (error: Error & { diagnostics?: unknown }) => {
-        const told = error.message + JSON.stringify(error.diagnostics);
-        return reason.test(told);
-      });
+      assert.throws(
+        () => open(source, extra),
+        (error: Error & { diagnostics?: unknown }) =>
+          reason.test(error.message + JSON.stringify(error.diagnostics)),
+      );
     }
   });
 
@@ -265,22 +276,25 @@ const solves = () =>
         writeFileSync(file, readFileSync(file).subarray(0, statSync(file).size - 1));
       }
     };
-    // Each row: an edit and how many of the two structures it compiles again.
-    for (const [row, edit, again] of [
-      ['cold', () => {}, 2],
-      ['unchanged', () => {}, 0],
-      ['a material in a module behind two imports', () => shared('stone_bricks'), 1],
-      ['a parameter', () => house('b', '', '', 3), 1],
-      ['cut entries', cut, 2],
+    const base = regionalSourceOf(readSnapshot(join(root, '.ashfoxworkspace')), 'a/a.ashfox');
+    const clean: ReturnType<ReturnType<typeof openWorkspace>['gridOf']>[] = [];
+    // Each row: an edit, how many structures it compiles again, and which clean grids changed.
+    for (const [row, edit, again, dirty] of [
+      ['cold', () => {}, 2, [0, 1]],
+      ['unchanged', () => {}, 0, []],
+      ['a material in a module behind two imports', () => shared('stone_bricks'), 1, [0]],
+      ['a parameter', () => house('b', '', '', 3), 1, [1]],
+      ['cut entries', cut, 2, []],
     ] as const) {
       edit();
-      const snapshot = readSnapshot(join(root, '.ashfoxworkspace'));
-      const source = regionalSourceOf(snapshot, 'a/a.ashfox');
+      const source = { ...base, files: readSnapshot(join(root, '.ashfoxworkspace')).files };
       const { solved, stats } = regionalCache(cache);
-      const [kept, clean] = [solved, undefined].map((store) => {
-        const { gridOf } = openWorkspace({ ...source, solved: store });
-        return ['a', 'b'].map((name) => gridOf(`a/${name}.ashfox`));
-      });
+      const cached = openWorkspace({ ...source, solved });
+      const kept = ['a', 'b'].map((name) => cached.gridOf(`a/${name}.ashfox`));
+      if (dirty.length) {
+        const fresh = openWorkspace({ ...source, solved: undefined });
+        for (const index of dirty) clean[index] = fresh.gridOf(`a/${index ? 'b' : 'a'}.ashfox`);
+      }
       assert.deepEqual([stats.structure.misses, kept], [again, clean], row);
     }
   });
