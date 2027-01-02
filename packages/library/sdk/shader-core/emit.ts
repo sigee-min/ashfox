@@ -22,6 +22,7 @@ export type ShaderCoreModule =
   | 'cards'
   | 'waterMotion'
   | 'waterOptics'
+  | 'waterRefraction'
   | 'waterSurface'
   | 'wetness'
   | 'surface'
@@ -49,6 +50,7 @@ const DEPENDENCIES: Readonly<Record<ShaderCoreModule, readonly ShaderCoreModule[
   cards: [],
   waterMotion: [],
   waterOptics: [],
+  waterRefraction: [],
   waterSurface: ['noise', 'waterOptics'],
   wetness: ['noise'],
   surface: ['noise'],

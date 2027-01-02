@@ -273,6 +273,35 @@ bool waterRawDepthValid(float rawDepth) {
   #endif
 }
 
+vec4 ashfoxWaterClip(vec3 point) {
+  return uSceneProjection * (viewMatrix * vec4(point, 1.0));
+}
+
+float ashfoxWaterSide(vec4 clip) {
+  if (clip.w <= 0.0 || any(greaterThanEqual(abs(clip.xy), vec2(clip.w)))) return 2.0;
+  float raw = texture2D(uSceneDepthMap, clip.xy / clip.w * 0.5 + 0.5).r;
+  if (!waterRawDepthValid(raw)) return -2.0;
+  #ifdef USE_REVERSED_DEPTH_BUFFER
+    return clip.z > raw * clip.w ? -1.0 : 1.0;
+  #else
+    return clip.z < (raw * 2.0 - 1.0) * clip.w ? -1.0 : 1.0;
+  #endif
+}
+
+vec4 ashfoxWaterSeen(vec4 clip) {
+  vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
+  float raw = texture2D(uSceneDepthMap, uv).r;
+  #ifdef USE_REVERSED_DEPTH_BUFFER
+    float own = clip.z / clip.w;
+  #else
+    float own = clip.z / clip.w * 0.5 + 0.5;
+  #endif
+  return vec4(waterScenePosition(uv, raw, uSceneProjectionInverse), linearizeSceneDepth(own) - linearizeSceneDepth(raw));
+}
+
+// @ashfox:generated-start waterRefraction
+// @ashfox:generated-end waterRefraction
+
 // Extend the last visible depth along a silhouette instead of fading a
 // building or the submerged bed into a sky sample at the viewport edge.
 vec2 waterReflectionUv(vec4 clip, bool bed) {
@@ -502,7 +531,6 @@ void main() {
   float side = below ? -1.0 : 1.0;
   float down = max(abs(ray.y), 0.001);
   if (uHasSceneDepth > 0.5) {
-    // The unshifted sample has to pass the same visibility test as the bent ray.
     float depth = texture2D(uSceneDepthMap, screenUv).r;
     // The eye ray often ends on the bank. Aim below the surface instead.
     // Two dry corners halve the packed depth at the rim. Use it only for aim.
@@ -513,32 +541,23 @@ void main() {
     vec3 bedPoint = waterScenePosition(bedUv, bedRaw, uSceneProjectionInverse);
     vec3 bedFace = cross(dFdx(bedPoint), dFdy(bedPoint));
     if (waterRawDepthValid(depth) && linearizeSceneDepth(depth) > vViewZ) {
-      vec3 center = waterScenePosition(screenUv, depth, uSceneProjectionInverse);
       if (!below && clipBed.w > 0.0 && ashfoxWaterUvInside(bedUv, 0.0) && waterRawDepthValid(bedRaw)
           && abs(bedFace.y) > 0.9 * length(bedFace)) foamDepth = vWorldPos.y - bedPoint.y;
-      if ((vWorldPos.y - center.y) * side > 0.0 || fallMask > 0.5) {
-        bedWorldPos = center;
+      // A falling sheet is thin and does not shift what stands behind it.
+      if (fallMask > 0.5) {
+        bedWorldPos = waterScenePosition(screenUv, depth, uSceneProjectionInverse);
         bedVisible = true;
-        if (fallMask < 0.5) vertDepthM = abs(vWorldPos.y - center.y);
       }
     }
-    if (vertDepthM > 0.0 && fallMask < 0.5 && ray.y * side < 0.0) {
-      // Without a visible aerial surface, project the transmitted direction
-      // at infinity. Packed bed depth cannot supply a height above water.
-      vec4 target = below && !bedVisible ? vec4(ray, 0.0) : vec4(vWorldPos + ray * (vertDepthM / down), 1.0);
-      vec4 projected = uSceneProjection * (viewMatrix * target);
-      vec2 uv = projected.xy / projected.w * 0.5 + 0.5;
-      if (projected.w > 0.0 && ashfoxWaterUvInside(uv, 0.0)) {
-        float raw = texture2D(uSceneDepthMap, uv).r;
-        if (waterRawDepthValid(raw) && linearizeSceneDepth(raw) > vViewZ) {
-          vec3 hit = waterScenePosition(uv, raw, uSceneProjectionInverse);
-          if ((vWorldPos.y - hit.y) * side > 0.0 && dot(hit - vWorldPos, ray) > 0.0) {
-            safeRefrUv = uv;
-            bedWorldPos = hit;
-            vertDepthM = abs(vWorldPos.y - hit.y);
-            bedVisible = true;
-          }
-        }
+    if (fallMask < 0.5 && ray.y * side < 0.0 && uBodyEmission[vWaterBody].w < 1.0) {
+      float pixel = 2.0 * vViewZ / (uSceneProjection[1][1] * uResolution.y);
+      vec4 hit = ashfoxWaterTransmission(vWorldPos, -V, ray, boundaryM, pixel);
+      if (hit.w > 0.0) {
+        bedWorldPos = hit.xyz;
+        bedVisible = true;
+        vertDepthM = abs(vWorldPos.y - hit.y);
+        vec4 clip = ashfoxWaterClip(hit.xyz);
+        safeRefrUv = clip.xy / clip.w * 0.5 + 0.5;
       }
     }
   }

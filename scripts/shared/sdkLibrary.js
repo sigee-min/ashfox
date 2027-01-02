@@ -37,7 +37,7 @@ const SHADER_KERNELS = Object.freeze({
   'worldParticles.frag.glsl': 'particleIds particleMask',
   'worldParticles.vert.glsl': 'noise particles particleIds particleQuad',
   'worldSky.frag.glsl': 'noise skyPhysical skyClouds',
-  'worldWater.frag.glsl': 'noise waterOptics waterSurface wetness',
+  'worldWater.frag.glsl': 'noise waterOptics waterSurface wetness waterRefraction',
   'worldWater.vert.glsl': 'waterMotion',
   'worldWeather.frag.glsl': 'weatherMask',
   'worldWeather.vert.glsl': 'particleSurface noise weather',

@@ -64,6 +64,6 @@ void main() {
   vSkyAccess = uHasSkyAccess > 0.5 ? clamp(_sky_edge.x, 0.0, 1.0) : 1.0;
   vSkyExposure = uHasSkyExposure > 0.5 ? clamp(_sky_edge.y, 0.0, 1.0) : vSkyAccess;
   vec4 viewPos = viewMatrix * wp;
-  vViewZ = max(-viewPos.z, 0.001);
+  vViewZ = -viewPos.z;
   gl_Position = projectionMatrix * viewPos;
 }

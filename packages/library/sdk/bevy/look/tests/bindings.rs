@@ -1449,6 +1449,88 @@ fn offscreen_water_fixtures_and_room_lighting() {
     let dry = shot(&mut a)[1];
     assert!((clear - dry * 0.98).abs().max_element() < 0.01 && no_input == dry);
 
+    // One box seen through the surface, in one line of pixels beside the stage. The rows are those
+    // of a ray bent by Snell's law: eye, pitch, slope, box (height, distance), post, first and last.
+    let line = Image::new_target_texture(4, 256, TextureFormat::Rgba8UnormSrgb, None);
+    let line: Handle<Image> = a.world_mut().add_asset(line);
+    let fish = [-1.6, -1.2, 6., 7.];
+    for (height, pitch, slope, [low, high, from, to], post, rows) in [
+        (3., -0.45, 0., fish, 50., [132, 153]),
+        (3., -0.45, -0.15, fish, 50., [132, 153]),
+        (3., -0.45, 0., fish, -2.5, [132, 153]),
+        (1., -0.3, 0., [-1.6, -1., 12., 15.], 50., [77, 82]),
+        (0.1, -0.3, 0., fish, 50., [64, 64]),
+        (-0.5, 0.6, 0., [1.2, 1.6, 2., 2.6], 50., [35, 69]),
+        (3., -0.45, 0., [-4., -3.2, 6., 7.], 50., [160, 192]),
+        (3., -0.45, 0., [-4., 1., 6., 6.4], 50., [95, 192]),
+    ] {
+        let w = a.world_mut();
+        let plane = |tilt| Mesh::from(Plane3d::new(Vec3::new(0., 1., tilt), Vec2::splat(40.)));
+        let boxed = |y: f32, z: f32| Mesh::from(Cuboid::new(9., y, z));
+        let middle = Vec3::new(0., low + high, -from - to) / 2.;
+        let bottom = (plane(slope), LinearRgba::GREEN, Vec3::Y * -4.);
+        let target = (boxed(high - low, to - from), LinearRgba::RED, middle);
+        let rail = (boxed(0.3, 0.2), LinearRgba::BLUE, Vec3::new(0., 0.3, post));
+        let mut all = vec![];
+        for (mesh, color, at) in [bottom, target, rail] {
+            let mut paint = StandardMaterial::from_color(color);
+            paint.unlit = true;
+            paint.cull_mode = None;
+            let look = MeshMaterial3d::<StandardMaterial>(w.add_asset(paint));
+            let at = Transform::from_translation(at + Vec3::X * 1000.);
+            let mesh = Mesh3d(w.add_asset(mesh));
+            all.push(w.spawn((mesh, look, at)).id());
+        }
+        let mut still = Ext::material(default(), default());
+        still.extension.params.sun_color = default();
+        still.base.cull_mode = None;
+        let face = plane(0.);
+        let at = face.attribute(Mesh::ATTRIBUTE_POSITION).unwrap();
+        let depth = at.as_float3().unwrap().iter();
+        let depth: Vec<_> = depth
+            .map(|p| [64. * (4. + slope * p[2]), 0., 0., 0.])
+            .collect();
+        let face = face
+            .with_inserted_attribute(Mesh::ATTRIBUTE_UV_1, vec![[0., 0.]; depth.len()])
+            .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, depth);
+        let face = (
+            Mesh3d(w.add_asset(face)),
+            MeshMaterial3d::<Water>(w.add_asset(still)),
+        );
+        all.push(w.spawn((face, Transform::from_xyz(1000., 0., 0.))).id());
+        let turn = Quat::from_rotation_x(pitch);
+        let pose = Transform::from_xyz(1000., height, 0.).with_rotation(turn);
+        let lens = Projection::Perspective(PerspectiveProjection {
+            fov: std::f32::consts::FRAC_PI_3,
+            ..default()
+        });
+        let camera = w.get::<Camera3d>(eye).unwrap().clone();
+        let view = (camera, DepthPrepass, Sst::default(), Msaa::Off);
+        let into = (RenderTarget::from(line.clone()), Tonemapping::None);
+        all.push(w.spawn((view, into, pose, lens)).id());
+        (0..8).for_each(|_| pump(&mut a));
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut shot = a.world_mut().spawn(Screenshot::image(line.clone()));
+        shot.observe(move |s: On<ScreenshotCaptured>| {
+            let red = |y: &u32| {
+                let c = s.image.get_color_at(1, *y).unwrap().to_linear();
+                c.red > 0.02 && c.red > 2. * c.green
+            };
+            let _ = tx.send((0..256).filter(red).collect::<Vec<u32>>());
+        });
+        let mut frames = (0..8).map(|_| pump(&mut a));
+        let seen = frames.find_map(|_| rx.try_recv().ok()).unwrap();
+        let (first, last) = (seen[0], seen[seen.len() - 1]);
+        let whole = (last - first) as usize + 1 == seen.len();
+        assert!(
+            whole && first.abs_diff(rows[0]) <= 2 && last.abs_diff(rows[1]) <= 2,
+            "{height} {slope} {low} {post}: {seen:?} for {rows:?}"
+        );
+        all.into_iter().for_each(|id| {
+            a.world_mut().despawn(id);
+        });
+    }
+
     // Both the texel and tint exceed the cutoff, but their product leaves the bed visible.
     use bevy::render::render_resource::{Extent3d, TextureDimension};
     let w = a.world_mut();

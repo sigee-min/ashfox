@@ -289,6 +289,30 @@ fn scene_pixel(p: vec3<f32>, mirror_bed: bool) -> vec3<f32> {
     return vec3<f32>(view.viewport.xy + pixel, ndc.z);
 }
 
+fn ashfoxWaterClip(point: vec3<f32>) -> vec4<f32> {
+    return position_world_to_clip(point);
+}
+
+fn ashfoxWaterSide(clip: vec4<f32>) -> f32 {
+    @if(DEPTH_PREPASS && VIEW_TRANSMISSION_TEXTURE) {
+        if clip.w > 0.0 && all(abs(clip.xy) < vec2<f32>(clip.w)) {
+            let pixel = view.viewport.xy + ndc_to_frag_coord(clip.xy / clip.w);
+            let depth = prepass_depth(vec4<f32>(pixel, 0.0, 1.0), 0u);
+            return select(select(1.0, -1.0, clip.z > depth * clip.w), -2.0, depth <= 0.0);
+        }
+    }
+    return 2.0;
+}
+
+fn ashfoxWaterSeen(clip: vec4<f32>) -> vec4<f32> {
+    @if(DEPTH_PREPASS && VIEW_TRANSMISSION_TEXTURE) {
+        let ndc = clip.xyz / clip.w;
+        let depth = max(prepass_depth(vec4<f32>(view.viewport.xy + ndc_to_frag_coord(ndc.xy), 0.0, 1.0), 0u), 1e-8);
+        return vec4<f32>(position_ndc_to_world(vec3<f32>(ndc.xy, depth)), depth_ndc_to_view_z(depth) - depth_ndc_to_view_z(ndc.z));
+    }
+    return vec4<f32>(0.0);
+}
+
 // A cone in world space projected at the reflected hit. Keep every tap
 // on the submerged side, including when the footprint touches the sky.
 @if(DEPTH_PREPASS && VIEW_TRANSMISSION_TEXTURE)
@@ -460,32 +484,24 @@ fn fragment(in: WaterSurface) -> FragmentOutput {
             if !below && aim.z > 0. && bed_raw > 0. && abs(bed_face.y) > 0.9 * length(bed_face) {
                 foam_depth = p.y - bed_point.y;
             }
-            let center = position_ndc_to_world(vec3<f32>(frag_coord_to_ndc(in.pixel).xy, d));
-            if sheet || (center.y - p.y) * v.y < 0.0 {
-                vertical = select(abs(p.y - center.y), vertical, sheet);
+            // A falling sheet is thin and does not shift what stands behind it.
+            if sheet {
                 bed = textureLoad(view_transmission_texture, vec2<i32>(in.pixel.xy), 0).rgb;
                 valid = true;
             }
         }
-        let down = max(abs(direction.y), 0.001);
-        var path = vertical / down;
-        if sheet { path = vertical / max(abs(dot(direction, face)), 0.001); }
-        var bed_p = p + direction * path;
-        if !tir && path > 0.0 && (!below || valid) {
-            let pixel = scene_pixel(bed_p, false);
-            if pixel.z > 0.0 {
-                let z = prepass_depth(vec4<f32>(pixel, 1.0), 0u);
-                if z > 0.0 && z < in.pixel.z {
-                    let sample_p = position_ndc_to_world(vec3<f32>(frag_coord_to_ndc(vec4<f32>(pixel, 1.0)).xy, z));
-                    if (sheet || (sample_p.y - p.y) * v.y < 0.0) && dot(sample_p - p, direction) > 0.0 {
-                        bed = textureLoad(view_transmission_texture, vec2<i32>(pixel.xy), 0).rgb;
-                        bed_p = sample_p;
-                        valid = true;
-                        if !sheet { vertical = abs(p.y - bed_p.y); path = vertical / down; }
-                    }
-                }
+        var bed_p = p;
+        if !sheet && !tir && optics.min_surface_alpha < 1.0 {
+            let pixel = -2.0 * depth_ndc_to_view_z(in.pixel.z) / (view.clip_from_view[1].y * view.viewport.w);
+            let hit = ashfoxWaterTransmission(p, -v, direction, height, pixel);
+            if hit.w > 0.0 {
+                bed_p = hit.xyz;
+                bed = textureLoad(view_transmission_texture, vec2<i32>(scene_pixel(bed_p, false).xy), 0).rgb;
+                vertical = abs(p.y - bed_p.y);
+                valid = true;
             }
         }
+        let path = vertical / max(abs(select(direction.y, dot(direction, face), sheet)), 0.001);
         let sun_ray = refract(-water.sun_dir, vec3<f32>(0.0, 1.0, 0.0), 1.0 / ASHFOX_WATER_IOR);
         var color: vec3<f32>;
         let transparent = 1.0 - step(1.0, optics.min_surface_alpha);
