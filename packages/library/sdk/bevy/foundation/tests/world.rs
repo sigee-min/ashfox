@@ -563,6 +563,21 @@ fn regional_vectors_select_and_walk_alike() {
             assert_eq!(state.confidence, if known { 1. } else { 0. });
             if known {
                 assert_eq!(state.reflections[0], 2. / 343.);
+                // The eye's own air is dark; exposure reads the light at the surface it sees.
+                let mut read = |sky: f64, stale, last: Option<&acoustics::Observation>| {
+                    let light = |p: DVec3| acoustics::LocalField {
+                        sky: if p.x > ear.x + 0.5 { sky } else { 0. },
+                        stale,
+                        ..Default::default()
+                    };
+                    let program = Default::default();
+                    probe.observe_light(&world, &mut credit, ear, &program, None, light, last)
+                };
+                let lit = read(0.5, false, None);
+                assert!(lit.lit[0] > 0.);
+                // A stale projection keeps the reading, true darkness passes.
+                assert_eq!(read(0., true, Some(&lit)).lit, lit.lit);
+                assert_eq!(read(0., false, Some(&lit)).lit, [0.; 2]);
             }
             assert_eq!(
                 probe.obstructed(&world, &mut credit, ear, DVec3::new(1.5, 0.5, 0.5)),

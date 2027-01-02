@@ -144,13 +144,14 @@ pub(crate) fn observe(
             last.clone()
         } else {
             let probe = observer.probe.get_or_insert_with(|| RoomProbe::new(world));
-            let sample = probe.observe(
+            let sample = probe.observe_light(
                 world,
                 credit,
                 at,
                 &observer.program,
                 state.index().map(|i| &i.header),
-                field,
+                |p| ground.field(p, true, None),
+                prior,
             );
             observer.measured = Some((world.epoch(), sample.clone()));
             sample
