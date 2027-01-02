@@ -1,14 +1,47 @@
 import assert from 'node:assert/strict';
+import { gunzipSync } from 'node:zlib';
+import { openRegionalSource } from '../../../library/sdk/three/core/regionalSource';
 import { generateRuntimeSdk } from '../../src';
 import { testCamera } from '../../../sdk/tests/support/worldatmo';
 import { runBrowserModule, THREE_TEST_PRELUDE } from '../support/chromeHarness';
-import { built } from '../../../sdk/tests/support/regionaldelivery';
 import { parseGlbJson } from '../support/glb';
 import { registerTest } from '../support/pending';
-import { publishedHall, REGIONAL_PAGE } from '../../../sdk/tests/support/regionalworld';
+import {
+  publishedHall,
+  REGIONAL_PAGE,
+  type RegionalFixture,
+} from '../../../sdk/tests/support/regionalworld';
+
+const publishedPane = async (fixture: RegionalFixture) => {
+  const unpacked = gunzipSync(Buffer.from(fixture.gzip, 'base64'));
+  const files = new Map<string, Uint8Array>();
+  let at = 0;
+  for (const [path, size] of fixture.files) files.set(path, unpacked.subarray(at, (at += size)));
+  const source = await openRegionalSource('current.json', {
+    fetchFn: (async (url: string) => {
+      const file = files.get(String(url));
+      return new Response(file ? file.slice() : null, { status: file ? 200 : 404 });
+    }) as typeof fetch,
+  });
+  try {
+    for (const part of source.index.header.archetypes.find((a) => a.id === 'kit.hall')?.fragments
+      ?.exterior ?? []) {
+      const pane = parseGlbJson(await source.file(part.file)).materials?.find(
+        (m) => m.extras?.ashfoxPane,
+      );
+      if (pane) return pane;
+    }
+    throw new Error('published hall exterior has no ashfoxPane material');
+  } finally {
+    source.residency.dispose();
+  }
+};
 
 const run = async (): Promise<void> => {
   const threeTs = generateRuntimeSdk('three', ['world.alpine'])[0]!.content;
+  // Keep the spawn ring and its streamed children on a coarser block grid.
+  const fixture = await publishedHall({ block: 2 });
+  const pane = await publishedPane(fixture);
   // Real Chrome WebGL2: regional world runtime intent, remount & GPU teardown.
   const gpu = await runBrowserModule<{ readonly ok: boolean; readonly glErr: number }, unknown>(
     `
@@ -318,18 +351,8 @@ const run = async (): Promise<void> => {
     }
   `,
     {
-      pane: parseGlbJson(
-        (
-          await built.fragments
-            .find((f) => f.role === 'exterior')!
-            .encode(
-              built.tiles.map((_, i) => i),
-              false,
-            )
-        ).bytes,
-      ).materials!.find((m) => m.extras?.ashfoxPane),
-      // Keep the spawn ring and its streamed children on a coarser block grid.
-      fixture: await publishedHall({ block: 2 }),
+      pane,
+      fixture,
       cams: [testCamera(0, { fov: 33 }).camera, testCamera(0, { fov: 70 }).camera],
     },
   );
