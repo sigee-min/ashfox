@@ -46,6 +46,25 @@ fn main() -> Result<(), Error> {
     assert!(Placement::decode(&placement).is_err());
     let mut out = vec![[0; 2]; 12 * CELLS];
     let mut mesh = Mesher::new(out.len()).unwrap();
+    // A grass block under an opaque cube shows the soil of its bottom face on its sides;
+    // uncovered again, its fringe.
+    let mut fringed = bytes.clone();
+    // Face 1 overhangs the bottom face 0, and the sides of the first state carry it.
+    fringed[23] = 2;
+    for side in [0, 1, 4, 5] {
+        fringed[72 + 2 * side] = 1;
+    }
+    // The second state is the plain cube that covers it.
+    for side in 0..6 {
+        fringed[99 + 2 * side] = 0;
+    }
+    let mut lawn = Brick::empty(Arc::new(Palette::decode(&fringed)?));
+    lawn.set(0, 1)?;
+    for (above, fringe) in [(2, 0), (0, 4)] {
+        lawn.set(256, above)?;
+        let n = mesh.mesh(&lawn, [None; 6], &mut out)?;
+        assert_eq!(out[..n].iter().filter(|q| q[1] >> 21 == 1).count(), fringe);
+    }
     let mut seed = 4265u32;
     for case in 0..8 {
         let mut b = empty.clone();
@@ -1083,7 +1102,14 @@ fn main() -> Result<(), Error> {
             Err(Error::MissingSky { owner: 7, .. })
         ));
     }
-    let sparse_world = World::open(expected, &mixed, &floating, sky_budget)?.with_ground(
+    let live = Budget {
+        resident: 34,
+        pages: 32,
+        records: 1 << 16,
+        edits: 33,
+        steps: 1 << 20,
+    };
+    let sparse_world = World::open(expected, &mixed, &floating, live)?.with_ground(
         [[-1, -1], [-1, 0], [0, -1], [0, 0]]
             .map(|at| GroundLeaf {
                 at,
@@ -1110,6 +1136,20 @@ fn main() -> Result<(), Error> {
             (after != 0).then_some(cell)
         );
     }
+    // A cold load replays more changed bricks than the live reserve holds.
+    // The 33rd block above one column passes that column's own light allowance.
+    let column = Budget {
+        steps: 58_179,
+        ..live
+    };
+    for y in 0..33 {
+        let cell = Cell(0, [8, 72 + 16 * y, 8]);
+        sparse_world = edit_cell(&sparse_world, cell, 0, 1)?.snapshot;
+        let refused = Projection::subscribe(&sparse_world, column).err();
+        assert_eq!(refused, (y == 32).then_some(Error::Capacity));
+    }
+    let cold = Projection::subscribe(&sparse_world, live)?;
+    assert_eq!(cold.resident(), sparse_world.resident());
     // All eight incident bricks read the shared vertex. Compare each face
     // against a fresh bake, including when only light crosses the boundary.
     let pages: [_; 8] = core::array::from_fn(|k| Tile {

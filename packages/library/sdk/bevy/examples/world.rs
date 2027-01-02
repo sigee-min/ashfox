@@ -272,6 +272,87 @@ fn main() {
     }
     #[cfg(test)]
     {
+        // An edit past the page reserve is drawn by one rebuild of the newest cut.
+        use ashfox_bevy::RegionalVoxels;
+        fn state(a: &SubApps) -> &AshfoxRegionalState {
+            a.main.world().resource()
+        }
+        let pages = |a: &SubApps| state(a).stats().unwrap().voxel_pages;
+        let restore = |apps: &mut SubApps, saved: &[u8]| {
+            let base = state(apps).revision().unwrap().clone();
+            let world = apps.main.world_mut();
+            world.restore(&base, saved, &[]).unwrap();
+        };
+        let ground = state(&apps).pick_block([middle.x, 200., middle.z], [0., -200., 0.]);
+        let ground = ground.unwrap().expect("ground");
+        let edit = |apps: &mut SubApps, cells: std::ops::Range<i32>, at: fn(i32) -> [i32; 3]| {
+            let place = |i| {
+                let mut block = ground.clone();
+                (0..3).for_each(|k| block.cell[k] += at(i)[k]);
+                block
+            };
+            let base = state(apps).revision().unwrap().clone();
+            let world = apps.main.world_mut();
+            let cells: Vec<_> = cells.map(place).collect();
+            world.apply_edits(&base, &cells, &[]).unwrap();
+        };
+        let (empty, saved) = (pages(&apps), apps.main.world().save().unwrap());
+        restore(&mut apps, &saved);
+        for cells in [0..33, 33..34, 34..35, 35..36] {
+            edit(&mut apps, cells, |i| [0, 64 + 16 * i, 0]);
+        }
+        let drawn = |a: &SubApps| settled(a) && pages(a) == empty + 36;
+        pump_until(&mut apps, "the newest cut", drawn);
+        let tall = apps.main.world().save().unwrap();
+        restore(&mut apps, &saved);
+        restore(&mut apps, &tall);
+        edit(&mut apps, 0..64, |i| [2 * (i % 8), 12, 2 * (i / 8)]);
+        // A cover that is loading takes the commits made meanwhile, and still arrives.
+        let mut made = 0;
+        for at in [eye, eye + Vec3::Y * 4096., eye] {
+            let cell = CellLocalOffset(at.as_dvec3());
+            let turn = Transform::from_translation(at).looking_at(middle.as_vec3(), Vec3::Y);
+            let place = (GridCell::default(), cell, turn);
+            apps.main.world_mut().entity_mut(camera).insert(place);
+            pump(&mut apps);
+            while state(&apps).stats().unwrap().loading > 0 && made < 256 {
+                made += 1;
+                edit(&mut apps, made - 1..made, |i| [2 * i, 14, 0]);
+                pump(&mut apps);
+            }
+            pump_until(&mut apps, "the restored cut", settled);
+        }
+        assert!((1..256).contains(&made), "a cover arrives under edits");
+        // A newer cover keeps the draws of the pages it shares with the shown one,
+        // and the fragments its buildings already show.
+        fn with<C: bevy::ecs::component::Component>(
+            apps: &mut SubApps,
+        ) -> std::collections::BTreeSet<bevy::ecs::entity::Entity> {
+            let world = apps.main.world_mut();
+            let mut found =
+                world.query_filtered::<bevy::ecs::entity::Entity, bevy::ecs::query::With<C>>();
+            found.iter(world).collect()
+        }
+        use bevy::{ecs::hierarchy::ChildOf, mesh::MeshTag, world_serialization::WorldAssetRoot};
+        let draws = with::<MeshTag>(&mut apps);
+        // A building is a scene itself, and its fragments are the scenes under it.
+        let mut fragments = with::<WorldAssetRoot>(&mut apps);
+        let (world, roots) = (apps.main.world(), fragments.clone());
+        fragments.retain(|&e| {
+            world
+                .get::<ChildOf>(e)
+                .is_some_and(|of| roots.contains(&of.parent()))
+        });
+        let cell = CellLocalOffset(eye.as_dvec3() + DVec3::X);
+        apps.main.world_mut().entity_mut(camera).insert(cell);
+        pump(&mut apps);
+        pump_until(&mut apps, "the newer cover", settled);
+        assert!(with::<MeshTag>(&mut apps).intersection(&draws).count() > draws.len() / 2);
+        assert!(!with::<WorldAssetRoot>(&mut apps).is_disjoint(&fragments));
+        restore(&mut apps, &saved);
+    }
+    #[cfg(test)]
+    {
         // Approach an exterior in the export, including one with no interior models.
         use ashfox_bevy::look::interiors::RoomLighting;
         use bevy::transform::components::GlobalTransform;

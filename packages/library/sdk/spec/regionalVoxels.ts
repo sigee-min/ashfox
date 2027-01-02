@@ -149,6 +149,9 @@ export interface VoxelInput {
   fragments?: readonly RegionalFragment[];
   selected?: ReadonlySet<number>;
   masks?: ReadonlySet<number>;
+  /** Checks that passed before on this directory: a light range id, or the range count plus the
+   * index of a brick whose grid passed. The records are content addressed, so they stay true. */
+  known?: ReadonlySet<number>;
 }
 function checkVoxelLight(values: DataView, terrain: boolean) {
   if (terrain) {
@@ -157,7 +160,7 @@ function checkVoxelLight(values: DataView, terrain: boolean) {
   } else checkVoxel(values.byteLength === 1 || values.byteLength === 4096);
 }
 function regionalVoxelSection(
-  { directory, data, selected, masks, fragments = [] }: VoxelInput,
+  { directory, data, selected, masks, fragments = [], known }: VoxelInput,
   layers: number,
   terrain: boolean,
 ) {
@@ -181,15 +184,17 @@ function regionalVoxelSection(
   if (terrain)
     for (const m of directory.materials)
       checkVoxel(m.albedo?.length === 3 && m.albedo.every(Number.isFinite));
-  const seen = new Set<number>();
+  // A light record that passed once is not read again.
+  const passed = new Set<number>();
   for (const [i, { at, palette, grid, light }] of directory.bricks.entries()) {
     checkVoxel(voxelVector(at) && !locations.has(at.join()));
     locations.add(at.join());
     slice(palette);
     if (selected && !selected.has(i)) continue;
-    if (!masks?.has(i) && !seen.has(light)) {
-      checkVoxelLight(slice(light), terrain);
-      seen.add(light);
+    if (!masks?.has(i) && !passed.has(light)) {
+      const record = slice(light);
+      if (!known?.has(light)) checkVoxelLight(record, terrain);
+      passed.add(light);
     }
     slice(grid);
   }
@@ -197,6 +202,7 @@ function regionalVoxelSection(
     directory,
     trim,
     slice,
+    passed,
     finish: () => checkVoxel(used.size === (selected ? data.filter(Boolean).length : data.length)),
   };
 }

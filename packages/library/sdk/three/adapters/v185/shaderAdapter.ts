@@ -383,7 +383,13 @@ ${physicalSurface}`,
     );
 }
 
+const closed = new Map<string, string>();
 function closeWorldSurface(source: string) {
+  let out = closed.get(source);
+  if (out === undefined) closed.set(source, (out = closeWorld(source)));
+  return out;
+}
+function closeWorld(source: string) {
   const weather = AERIAL_SECTIONS.wetness_body! + '\n' + AERIAL_SECTIONS.surface_weather!;
   return closePhysicalSurface(source, weather).replace(
     '#include <lights_fragment_begin>',
@@ -404,7 +410,16 @@ export const WORLD_FOLIAGE_SSS_FRAG_PARS = FLORA_SECTIONS.foliage_sss_frag_pars!
 export const WORLD_FOLIAGE_SSS_FRAG_BODY = FLORA_SECTIONS.foliage_sss_frag_body!;
 
 /** Splices the r185 terrain-array POM and surface chunks into the physical lighting program. */
+const terrains = new Map<string, ThreeShaderSources>();
 export function patchThreeTerrainArrayShaderSource(
+  ...args: Parameters<typeof patchTerrainSource>
+): ThreeShaderSources {
+  const key = JSON.stringify(args);
+  let out = terrains.get(key);
+  if (!out) terrains.set(key, (out = patchTerrainSource(...args)));
+  return out;
+}
+function patchTerrainSource(
   vertexShader: string,
   fragmentShader: string,
   waterTuning: WaterTuningSpec = WORLD_WATER_TUNING,

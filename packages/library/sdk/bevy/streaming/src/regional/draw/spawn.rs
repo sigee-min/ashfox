@@ -66,7 +66,10 @@ pub(crate) struct WorldPicture {
     pub(super) shore: super::shore::Shore,
     pub(super) lost: std::sync::Arc<std::collections::BTreeSet<String>>,
     pub(crate) pages: Option<super::voxel::Picture>,
+    /// What the shown cover draws, and what the coming one does. The shown
+    /// cover's work waits while the coming one projects and goes on if it is refused.
     pub(crate) projection: super::voxel::Subscriber,
+    pub(super) coming: super::voxel::Subscriber,
     pub(super) presented: std::sync::Arc<std::sync::atomic::AtomicBool>,
     pub(super) surfaces: Option<Surfaces>,
     pub(super) resident: HashMap<TileKey, Resident>,

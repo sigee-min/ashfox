@@ -56,10 +56,25 @@ function bindReliefPage(
   };
 }
 
+type ReliefPairs = WeakMap<THREE.Object3D, readonly [THREE.Material, THREE.Material]>;
+
+/** Stand-ins that wear the material each page draws on the other side of the fade. */
+function unwornRelief(pairs: ReliefPairs, holder: THREE.Object3D) {
+  const stand: THREE.Mesh[] = [];
+  holder.traverse((object) => {
+    const pair = pairs.get(object);
+    if (!pair) return;
+    const { geometry, material } = object as THREE.Mesh;
+    stand.push(new THREE.Mesh(geometry, material === pair[0] ? pair[1] : pair[0]));
+  });
+  return stand;
+}
+
 export const createRegionalRelief = (uniformsOf: RegionalUniformsOf) => {
   const eye = new THREE.Vector3();
   const beyond = new Map<THREE.Material, number | undefined>();
   const pages = new Set<() => void>();
+  const pairs: ReliefPairs = new WeakMap();
   const closest = new THREE.Vector3();
   let fadeEnd = Infinity;
   const near = (bounds: THREE.Box3, end = fadeEnd) =>
@@ -100,8 +115,11 @@ export const createRegionalRelief = (uniformsOf: RegionalUniformsOf) => {
         spare.dispose();
         if (!plants) return;
       }
+      if (far !== close) pairs.set(mesh, [close, far]);
       return bindReliefPage(pages, eye, near, mesh, close, far, plants);
     },
+    /** What a page links besides the material it wears, before a draw picks the other. */
+    unworn: (holder: THREE.Object3D) => unwornRelief(pairs, holder),
     /** The eye, in world space. */
     look(from: THREE.Vector3): void {
       fadeEnd = beyond.size ? 0 : Infinity;

@@ -398,6 +398,7 @@ fn publish(
                 Ok(commit.diff)
             })?;
             open.base.revision = diff.result;
+            open.record(&diff);
             if let Some(mut ground) =
                 _ecs.get_resource_mut::<crate::regional::AshfoxRegionalGround>()
             {

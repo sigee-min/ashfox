@@ -46,7 +46,7 @@ export const regionalRecovery = async (): Promise<unknown> =>
         if (brick && hold) { hold.started.resolve(); await hold.gate.promise; }
         if (brick && refuse) {
           refused++;
-          throw new VoxelPageError('missing sky sample', true);
+          throw new VoxelPageError('missing sky sample');
         }
         return read(...args);
       };
@@ -86,7 +86,7 @@ export const regionalRecovery = async (): Promise<unknown> =>
           eq(refused, count, 'same rejected cover');
           refuse = false;
           if (x < 0) {
-            const cell = [48, Math.ceil(w.heightAt(48, 60)), 60];
+            const cell = [-48, Math.ceil(w.heightAt(-48, -48)), -48];
             const blockId = w.blockId('terrain.GrassTopSurface');
             ok(w.applyEdits(w.revision, [{cell, blockId, facing: 0, state: 0}]).revision, 'published edit');
             ok((await w.streamAround(cam)).readyForView, 'retry after publication');
@@ -136,7 +136,6 @@ export const regionalRecovery = async (): Promise<unknown> =>
         ok(stats.uploadAllowanceMs >= 2 && stats.uploadAllowanceMs <= 4, 'bounded allowance');
         eq(gl.getError(), 0, 'restored uploads');
         WebAssembly.Instance = Instance;
-        globalThis.Worker = NativeWorker;
         globalThis.reportError = e => reports.push(e);
         const upload = gl.texSubImage2D.bind(gl), broken = Error('transfer interrupted');
         let commits = 0;
@@ -167,7 +166,7 @@ export const regionalRecovery = async (): Promise<unknown> =>
           if (fault) ok(view.voxelProjectionError.message.includes(lostWorker ? 'Voxel Worker lost output' : broken.message), 'diagnostic');
           eq(geometry() !== before, !fault, 'complete publication');
         }
-        w.render(cam); off(); globalThis.reportError = report;
+        w.render(cam); off(); globalThis.reportError = report; globalThis.Worker = NativeWorker;
         w.dispose();
         eq(w.stats().voxelProjectionError, undefined, 'released refusal');
       } finally { rt.dispose(); renderer.dispose(); renderer.forceContextLoss(); }

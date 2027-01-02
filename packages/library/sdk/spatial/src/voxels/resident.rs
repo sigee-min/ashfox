@@ -516,18 +516,38 @@ impl Resident {
         self.with(|r| r.state.root.load_full())
     }
 
+    /// Takes the next commit of the cover this one replaces.
+    pub fn follow(&self, diff: &super::core::WorldDiff) -> Result<(), Error> {
+        self.with(|r| {
+            let live = r.state.root.load();
+            let expected = live.revision();
+            let commit = live.commit(
+                super::core::Command {
+                    expected,
+                    sequence: diff.result,
+                },
+                &diff.cells,
+                &[],
+                &[],
+                &mut || false,
+            )?;
+            r.state
+                .root
+                .store(Arc::new(Published::new(commit.snapshot, r.input)));
+            Ok(())
+        })
+    }
+
+    /// Draws the newest root: all of it, or what `diff` changed since the last one.
+    /// Returns the revision drawn with the lit pages.
     #[cfg(feature = "projection")]
     pub fn project(
         &self,
-        revision: u64,
         diff: Option<&super::core::WorldDiff>,
-    ) -> Result<Vec<(usize, Vec<u8>)>, Error> {
+    ) -> Result<(u64, Vec<(usize, Vec<u8>)>), Error> {
         use super::core::{Demand, PAGE_RECORDS, Projection, Quad};
         self.with(|r| {
             let pin = r.state.root.load_full();
-            if pin.revision().revision != revision {
-                return Err(Error::Stale);
-            }
             let scratch = BUDGET.pages * (10 * CELLS + 2 * CELLS / 8)
                 + PAGE_RECORDS * (size_of::<Quad>() + 16)
                 + 12 * CELLS;
@@ -580,7 +600,7 @@ impl Resident {
                 })?;
                 pages.push((i, light));
             }
-            Ok(pages)
+            Ok((pin.revision().revision, pages))
         })
     }
 
@@ -596,14 +616,15 @@ impl Resident {
             |c, l| c.layout(&l.instances, l.demands),
             |i, c, l| {
                 let r = &i.revision;
+                let prior = prior.map(|p| p.live.load());
+                let old = prior.as_ref().map(|p| p.snapshot());
+                // The prior cover may have committed past the read. Its cut is the one taken.
                 let revision = Revision {
                     world: &r.world,
                     digest: &r.base_digest,
                     generation: r.generation,
-                    revision: r.revision,
+                    revision: old.as_ref().map_or(r.revision, |w| w.revision().revision),
                 };
-                let prior = prior.map(|p| p.live.load());
-                let old = prior.as_ref().map(|p| p.snapshot());
                 let (world, cut, changes) = if let Some(w) = old {
                     (
                         w.reopen(revision, &c.blocks, &l.tiles, BUDGET)?,

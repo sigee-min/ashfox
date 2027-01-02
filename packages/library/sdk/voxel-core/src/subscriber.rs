@@ -208,8 +208,13 @@ impl<'a> Projection<'a> {
             }
         }
         if !world.edits.is_empty() {
+            // No picture stands yet, so the replay is bounded by the resident
+            // pages. Only a transaction beside a live picture has a reserve.
+            world.budget.pages = usize::MAX;
             world.project(snapshot, &mut || false)?;
             world.publish();
+            world.budget.pages = budget.pages;
+            world.staged.truncate(n);
         }
         world.provisional.clear();
         Ok(world)
@@ -326,10 +331,6 @@ impl<'a> Projection<'a> {
         let mut page = Page::empty()?;
         Lighting::Ground(&[0, 0]).load(&mut page)?;
         page.repack(self.directory.blocks, &[])?;
-        if self.staged.len() < self.budget.pages && self.staged.len() <= self.resident() {
-            self.staged.push(Page::empty()?);
-        }
-
         Arc::make_mut(&mut self.directory).insert_at(key, Demand::Draw, i)?;
         self.live.slots[i] = self.resident() as u32;
         self.live.data.push(page);
@@ -371,6 +372,9 @@ impl<'a> Projection<'a> {
         } else {
             let s = self.dirty.len();
             let brick = self.directory.tiles[i].index();
+            if s == self.staged.len() && s < self.budget.pages {
+                self.staged.push(Page::empty()?);
+            }
             let page = self.staged.get_mut(s).ok_or(Error::BrickCapacity {
                 tile: i,
                 brick,

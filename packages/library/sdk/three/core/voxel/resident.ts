@@ -21,7 +21,13 @@ import {
   voxelInput,
   voxelResult,
 } from '../../../spec/voxelRecords';
-import { VoxelRuntime, type VoxelPageSink, type VoxelGeneration, type VoxelPoint } from './runtime';
+import {
+  VoxelRuntime,
+  type VoxelPageSink,
+  type VoxelGeneration,
+  type VoxelPoint,
+  type VoxelTileSources,
+} from './runtime';
 import {
   readRegionalInputs,
   regionalGridOrigin,
@@ -33,6 +39,8 @@ import { readSpatial } from '../../../spec/spatial';
 export interface VoxelResident {
   directory: VoxelInput['directory'];
   cached?: (DataView | undefined)[];
+  /** `VoxelInput.known` for the next load, from the checks of the last one. */
+  passed?: ReadonlySet<number>;
   fetch(ids: ReadonlySet<number>, scope: AbortSignal): Promise<(DataView | undefined)[]>;
   transforms?: (DataView | undefined)[];
   model?: number;
@@ -200,6 +208,8 @@ class VoxelCatalog {
     this.mapping.set(id, slots);
   }
 }
+/** Terrain has one frame, and its record is the same in every load. */
+const TERRAIN_FRAME = new DataView(new ArrayBuffer(21));
 function voxelBricks(
   runtime: VoxelRuntime,
   input: VoxelResident,
@@ -208,7 +218,7 @@ function voxelBricks(
   demands: Uint8Array[],
 ) {
   const terrain = !!input.tile;
-  const placements = terrain ? [new DataView(new ArrayBuffer(21))] : input.placements;
+  const placements = terrain ? [TERRAIN_FRAME] : input.placements;
   checkVoxel(placements?.length);
   for (const [index, transform] of placements!.entries()) {
     const demand = demands[index]!;
@@ -231,14 +241,18 @@ function voxelBricks(
     voxelPlacement(runtime.abi, section.slice(p.transform));
   section.finish();
 }
-function voxelTileBytes(brick: VoxelBrick, ids: Uint16Array) {
+/** What a tile record is built from, besides its palette's block ids. */
+function voxelTileSources(brick: VoxelBrick): VoxelTileSources {
+  if (!brick.demand) return [brick.transform];
   const grid = brick.section.slice(brick.grid);
-  const light = brick.demand === SKY_ONLY ? new Uint8Array() : brick.section.slice(brick.light);
-  const out = new Uint8Array(
-    brick.transform.byteLength + grid.byteLength + ids.byteLength + light.byteLength,
-  );
+  const light = brick.demand === SKY_ONLY ? undefined : brick.section.slice(brick.light);
+  return [brick.transform, grid, light];
+}
+function voxelTileBytes([transform, grid, light]: VoxelTileSources, ids: Uint16Array) {
+  const parts = [transform, grid, grid && ids, light].filter((data) => data !== undefined);
+  const out = new Uint8Array(parts.reduce((n, data) => n + data.byteLength, 0));
   let offset = 0;
-  for (const data of [brick.transform, grid, ids, light]) {
+  for (const data of parts) {
     out.set(new Uint8Array(data.buffer, data.byteOffset, data.byteLength), offset);
     offset += data.byteLength;
   }
@@ -517,10 +531,12 @@ function voxelSlices(input: VoxelResident, demands: Uint8Array[], cover: VoxelIn
 
   return { input, demands, ids, selected, masks, fragments: [...fragments] };
 }
-function bindVoxelDirectory(
+/** Thousands of bricks register here, so it gives the frame back as it goes. */
+async function bindVoxelDirectory(
   bricks: VoxelBrick[],
   runtime: VoxelRuntime,
   mapping: Map<number, Uint16Array>,
+  signal: AbortSignal,
 ) {
   bricks.sort((a, b) =>
     a.frame.id === b.frame.id
@@ -529,21 +545,23 @@ function bindVoxelDirectory(
         ? -1
         : 1,
   );
+  let since = performance.now();
   for (const brick of bricks) {
+    if (performance.now() - since > 8) {
+      await new Promise((resolve) => setTimeout(resolve));
+      signal.throwIfAborted();
+      since = performance.now();
+    }
+    const sources = voxelTileSources(brick);
     runtime.tile(
       brick.at,
       brick.demand ? brick.palette : -1,
-      brick.demand
-        ? voxelTileBytes(brick, mapping.get(brick.palette)!)
-        : new Uint8Array(
-            brick.transform.buffer,
-            brick.transform.byteOffset,
-            brick.transform.byteLength,
-          ),
+      voxelTileBytes(sources, mapping.get(brick.palette)!),
       brick.frame.id,
       brick.demand,
       brick.demand && brick.demand !== SKY_ONLY ? brick.section.slice(brick.light).byteLength : 0,
       brick.section.directory.size,
+      sources,
     );
   }
 }
@@ -596,6 +614,7 @@ export async function openVoxelData(
     const { carriers, slices } = await voxelSupports(ordered, cover, signal);
     const inputs = voxelDemand(runtime, ordered, cover, carriers, previous);
     const held: (DataView | undefined)[][] = [];
+    const passed: ReadonlySet<number>[] = [];
     await readRegionalInputs(
       inputs,
       signal,
@@ -610,20 +629,21 @@ export async function openVoxelData(
         checkVoxel(!projection || projection.current());
         const section = readVoxelRecords(
           runtime.abi,
-          { directory, selected, masks, data, fragments },
+          { directory, selected, masks, data, fragments, known: input.passed },
           input.layers,
           input.tile,
           faceCount,
           (summary) => catalog.add(directory, summary),
         );
 
+        passed.push(section.passed);
         faceCount += directory.materials.length;
         await projection?.section(input, section, demands);
         voxelBricks(runtime, input, section, bricks, demands);
       },
     );
     const { blocks, mapping } = linkVoxelBlocks(runtime, catalog, generation.blocks ?? []);
-    bindVoxelDirectory(bricks, runtime, mapping);
+    await bindVoxelDirectory(bricks, runtime, mapping, signal);
 
     await projection?.prepare(bricks);
     signal.throwIfAborted();
@@ -632,6 +652,7 @@ export async function openVoxelData(
     for (const [i, { input, ids }] of inputs.entries()) {
       const data = held[i]!;
       input.cached = data.map((v, j) => (ids.has(j) ? v : undefined));
+      input.passed = passed[i];
       data.length = 0;
     }
     return { runtime, bricks, blocks };

@@ -228,10 +228,18 @@ export class SimulationRevision {
   }
 }
 export function immutableBytes(bytes: Uint8Array) {
-  if (typeof SharedArrayBuffer === 'undefined') return Uint8Array.from(bytes);
+  // Both copies are native. `Uint8Array.from` walks the bytes one by one.
+  if (typeof SharedArrayBuffer === 'undefined') return new Uint8Array(bytes);
   const block = new Uint8Array(new SharedArrayBuffer(bytes.length));
   block.set(bytes);
   return block;
+}
+
+/** A plain loop. A callback for each byte costs a walking frame its budget. */
+export function sameBytes(a: Uint8Array, b: Uint8Array) {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
 }
 
 export function pinRig(bytes: Uint8Array, zones: readonly AshfoxHitZone[] = []) {

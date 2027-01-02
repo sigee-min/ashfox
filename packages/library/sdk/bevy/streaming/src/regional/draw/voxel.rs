@@ -3,7 +3,8 @@
 //! Bevy owns view, shadow and depth draws.
 use super::{ready::Bank, trim::DetailSet};
 use ashfox_voxel_core::{
-    Budget, CELLS, Error, Face, Geometry, Lighting, Projection, SPRIGS, Tile, WorldDiff, sprig_tier,
+    Budget, CELLS, Error, Face, Geometry, Lighting, PageResource, Projection, SPRIGS, Tile,
+    WorldDiff, sprig_tier,
 };
 use bevy::{
     camera::primitives::Aabb,
@@ -147,7 +148,10 @@ struct Arena {
     banks: Vec<Bank>,
     scratch: Vec<u8>,
     active: Vec<Draw>,
-    next: Vec<(usize, Draw)>,
+    /// What each active page was written from: its packed words with every
+    /// address taken as zero, then its light.
+    images: Vec<Vec<u8>>,
+    next: Vec<(usize, Draw, Vec<u8>)>,
     device: RenderDevice,
     queue: RenderQueue,
     revision: Option<(u64, u64)>,
@@ -155,14 +159,13 @@ struct Arena {
 }
 
 impl Arena {
-    /// Pack the current meshes and reserve one edit transaction per binding.
+    /// Size banks for these meshes and reserve one edit transaction per binding.
     fn new(
         device: &RenderDevice,
         queue: &RenderQueue,
         world: &Projection,
         budget: Budget,
     ) -> Result<Self, Error> {
-        let tiles = world.tile_count();
         let limits = device.limits();
         let capacity = limits
             .max_buffer_size
@@ -172,15 +175,13 @@ impl Arena {
         // Pool the existing edit allowance per bank. Admission of a live
         // page depends on its actual packed length, including edge records.
         let edit = words(2048, 2 * CELLS, true);
-        let mut active = vec![Draw::default(); tiles];
         let mut banks = Vec::new();
-        let mut drawable = (0..tiles)
+        let mut drawable = (0..world.tile_count())
             .filter_map(|i| {
                 let tile = world.tile(i)?;
                 (tile.demand == ashfox_voxel_core::Demand::Draw).then_some((i, tile))
             })
             .peekable();
-        let mut total = 0;
         while drawable.peek().is_some() || banks.is_empty() {
             // Every bank begins with the sprigs its pages refer to.
             let mut size = SPRIGS.len();
@@ -193,7 +194,6 @@ impl Arena {
                 if size + extra > capacity {
                     break;
                 }
-                active[i].bank = banks.len();
                 drawable.next();
                 count += 1;
                 size += extra;
@@ -204,7 +204,6 @@ impl Arena {
                 }
                 size = capacity.min(size + edit);
             }
-            total += count;
             let bank = Bank::new(device, SPRIGS.len()..size);
             let sprigs: Vec<_> = SPRIGS.iter().flat_map(|n| n.to_le_bytes()).collect();
             queue.write_buffer(&bank.buffer, 0, &sprigs);
@@ -215,8 +214,9 @@ impl Arena {
             upload_peak: AtomicU64::new(0),
             banks,
             scratch: Vec::new(),
-            active,
-            next: Vec::with_capacity(total),
+            active: Vec::new(),
+            images: Vec::new(),
+            next: Vec::new(),
             device: device.clone(),
             queue: queue.clone(),
             revision: None,
@@ -245,26 +245,23 @@ impl Arena {
         Ok(())
     }
 
-    fn geometry(
-        &mut self,
-        mut draw: Draw,
+    /// A page as it is drawn from address zero, and the bytes that hold it.
+    fn pack(
         (brick, quads, ends): Geometry<'_>,
         rows: &[u32],
         record: &Tile,
         bytes: &[u8],
-    ) -> Result<Draw, Error> {
+    ) -> Result<(Draw, Vec<u8>), Error> {
+        let mut draw = Draw::default();
         let yaw = record.placement.yaw();
         let ground = matches!(record.lighting, Lighting::Ground(_));
         let palette = brick.palette();
         let first = FACES + palette.faces().len();
-        let at = draw.address as usize;
         let data = first + 2 * quads.len();
-        let light = at + data;
-        self.scratch.resize(4 * data, 0);
+        let mut image = vec![0; 4 * data];
         draw.shell =
             (!ground).then(|| super::voxel_material::shell_bounds((brick, quads, ends), yaw));
-        let mut put =
-            |i: usize, n: u32| self.scratch[4 * i..4 * i + 4].copy_from_slice(&n.to_le_bytes());
+        let mut put = |i: usize, n: u32| image[4 * i..4 * i + 4].copy_from_slice(&n.to_le_bytes());
         for (i, k) in record.key.iter().enumerate() {
             put(HEADER - 3 + i, *k as u32);
         }
@@ -304,7 +301,7 @@ impl Arena {
             .position(|q| q[0] >> 30 != 3 && crossed(palette.faces()[(q[1] >> 21) as usize].uv))
             .map_or(0, |first| ends[5] - first as u32);
         draw.plants = plants;
-        draw.kept = (ground && plants > 0).then_some(((at + HEADER - 4) as u32, 1.));
+        draw.kept = (ground && plants > 0).then_some(((HEADER - 4) as u32, 1.));
         let (mut ends, order) = ranges((brick, quads, ends), rows);
         if draw.crossed {
             // The two diagonals have no rejecting axis. Submit the contiguous terrain once.
@@ -340,10 +337,10 @@ impl Arena {
                 _ => 0,
             };
             let count = ends[last_span] - start - shaded;
-            let samples = light as u32 + if ground { 4 * start } else { 0 };
+            let samples = data as u32 + if ground { 4 * start } else { 0 };
             put(4 * g, count);
-            put(4 * g + 1, (at + first) as u32 + 2 * start);
-            put(4 * g + 2, (at + HEADER) as u32);
+            put(4 * g + 1, first as u32 + 2 * start);
+            put(4 * g + 2, HEADER as u32);
             put(4 * g + 3, samples | u32::from(yaw) << 30);
             count
         });
@@ -352,36 +349,63 @@ impl Arena {
             put(first + i * 2, lo);
             put(first + i * 2 + 1, hi);
         }
-        self.write(draw.bank, at, &self.scratch);
         if ground && !order.is_empty() {
-            self.scratch.clear();
-            for q in order {
-                self.scratch.extend_from_slice(&bytes[q * 16..q * 16 + 16]);
+            for &q in &order {
+                image.extend_from_slice(&bytes[q * 16..q * 16 + 16]);
             }
-            self.write(draw.bank, light, &self.scratch);
-            self.write(
-                draw.bank,
-                light + self.scratch.len() / 4,
-                &bytes[self.scratch.len()..],
-            );
+            image.extend_from_slice(&bytes[16 * order.len()..]);
         } else {
-            self.write(draw.bank, light, bytes);
+            image.extend_from_slice(bytes);
         }
+        Ok((draw, image))
+    }
+
+    /// Writes a packed page into free room of one of `banks`.
+    fn place(
+        &mut self,
+        banks: std::ops::Range<usize>,
+        mut draw: Draw,
+        image: &[u8],
+        size: usize,
+    ) -> Result<Draw, Error> {
+        if size == 0 {
+            return Ok(draw);
+        }
+        let (bank, at) = banks
+            .clone()
+            .find_map(|bank| Some((bank, self.banks[bank].take(size).ok()?)))
+            .ok_or(Error::Capacity)?;
+        draw.bank = bank;
+        draw.address = at as u32;
+        draw.end = at + size;
+        draw.kept = draw.kept.map(|(word, kept)| (word + at as u32, kept));
+        self.scratch.clear();
+        self.scratch.extend_from_slice(image);
+        let mut add = |i: usize, n: u32| {
+            let word = &mut self.scratch[4 * i..4 * i + 4];
+            let was = u32::from_le_bytes(word.try_into().expect("a word"));
+            word.copy_from_slice(&(was + n).to_le_bytes());
+        };
+        for g in 0..GROUPS {
+            for word in 1..4 {
+                add(4 * g + word, at as u32);
+            }
+        }
+        let scratch = std::mem::take(&mut self.scratch);
+        self.write(bank, at, &scratch);
+        self.scratch = scratch;
         Ok(draw)
     }
 
-    fn exchange(&mut self) {
-        let mut fence = None;
-        for &(i, draw) in &self.next {
-            if i >= self.active.len() {
-                self.active.resize(i + 1, Draw::default());
-            }
-            let old = std::mem::replace(&mut self.active[i], draw);
-            if old.end > 0 {
-                let done = fence.get_or_insert_with(|| Arc::new(AtomicBool::new(false)));
-                self.banks[old.bank].retire(done.clone(), old.address as usize..old.end);
-            }
+    /// Retires what `old` held that `new` does not, once the draws of it are done.
+    fn retire(&mut self, fence: &mut Option<Arc<AtomicBool>>, old: Draw, new: Draw) {
+        if old.end > 0 && (old.address, old.bank, old.end) != (new.address, new.bank, new.end) {
+            let done = fence.get_or_insert_with(|| Arc::new(AtomicBool::new(false)));
+            self.banks[old.bank].retire(done.clone(), old.address as usize..old.end);
         }
+    }
+
+    fn submit_retired(&mut self, fence: Option<Arc<AtomicBool>>) {
         if let Some(done) = fence {
             self.queue
                 .on_submitted_work_done(move || done.store(true, Ordering::Release));
@@ -389,6 +413,20 @@ impl Arena {
         for bank in &mut self.banks {
             bank.commit();
         }
+    }
+
+    fn exchange(&mut self) {
+        let mut fence = None;
+        for (i, draw, image) in std::mem::take(&mut self.next) {
+            if i >= self.active.len() {
+                self.active.resize(i + 1, Draw::default());
+                self.images.resize(i + 1, Vec::new());
+            }
+            let old = std::mem::replace(&mut self.active[i], draw);
+            self.images[i] = image;
+            self.retire(&mut fence, old, draw);
+        }
+        self.submit_retired(fence);
     }
 }
 
@@ -412,6 +450,8 @@ pub(crate) struct Picture {
     materials: Vec<u32>,
     surfaces: Vec<Surface>,
     owners: Vec<Option<TileKey>>,
+    /// The placement and brick of each page, by which a newer cover finds it.
+    ids: Vec<Option<(u64, [i32; 3])>>,
     detached: std::collections::BTreeSet<u64>,
     shadow_only: Arc<std::collections::BTreeSet<[i32; 3]>>,
     side: i32,
@@ -419,6 +459,40 @@ pub(crate) struct Picture {
     pub(super) details: Vec<DetailSet>,
     pub(super) retained: super::trim::Retained,
     bindings: super::trim::Bindings,
+    /// Empty draws of the materials an edit can first bring to a ground page.
+    warm: Vec<Entity>,
+}
+
+/// What a cover says of its pages besides their bytes.
+struct Tables {
+    materials: Vec<u32>,
+    details: Vec<DetailSet>,
+    casters: HashMap<usize, ShellCasters>,
+    owners: Vec<Option<TileKey>>,
+    shadow_only: Arc<std::collections::BTreeSet<[i32; 3]>>,
+}
+
+/// A page of a cover on its way: where it is drawn, and which shown page it follows.
+struct Page {
+    draw: Draw,
+    image: Vec<u8>,
+    from: Option<usize>,
+}
+
+/// A loaded cover being staged beside the shown one.
+pub(super) struct Replacement {
+    /// A new arena, for the first cover or one the shown arena has no room for.
+    fresh: Option<Box<Picture>>,
+    tables: Tables,
+    pages: Vec<(usize, Page)>,
+    /// The shown pages by placement and brick.
+    held: HashMap<(u64, [i32; 3]), usize>,
+}
+
+fn despawn(ecs: &mut Ecs, draws: &mut [Option<Entity>]) {
+    for id in draws.iter_mut().filter_map(Option::take) {
+        ecs.despawn(id);
+    }
 }
 
 pub(super) fn terrain_owner(tile: &Tile, side: i32) -> TileKey {
@@ -438,13 +512,13 @@ impl Picture {
         )
     }
 
-    fn upload(
+    fn tables(
         ecs: &mut Ecs,
         open: &OpenWorld,
         live: &Resident,
         cover: &crate::regional::voxels::Cover,
         world: &Projection,
-    ) -> Result<Self, Error> {
+    ) -> Result<Tables, Error> {
         let linked = live.borrow_linked();
         let snapshot = live.snapshot();
         let materials: Vec<_> = linked
@@ -469,14 +543,21 @@ impl Picture {
                 _ => Err(Error::Palette),
             })
             .collect::<Result<_, _>>()?;
-        let arena = Arena::new(ecs.resource(), ecs.resource(), world, BUDGET)?;
+        let device = ecs.resource::<RenderDevice>().clone();
+        let shown = open
+            .picture
+            .pages
+            .as_ref()
+            .filter(|p| p.on(&device))
+            .map_or(&[][..], |p| &p.details);
         let mut details = Vec::with_capacity(linked.owners.len());
         for (&id, (_, _, section)) in &linked.owners {
             details.push(DetailSet::bind(
-                &arena.device,
+                &device,
                 &snapshot,
                 &linked.data.sections[*section],
                 id,
+                DetailSet::index(shown, id).map(|i| &shown[i]),
             )?);
         }
 
@@ -525,7 +606,6 @@ impl Picture {
                 casters.insert(i, shell);
             }
         }
-        let surfaces = Surface::bind(ecs, &open.picture, &arena.banks)?;
         let side = open.index.header.tile_blocks as i32 / 16;
         let owners = (0..world.tile_count())
             .map(|i| {
@@ -538,22 +618,217 @@ impl Picture {
                 })
             })
             .collect();
+        Ok(Tables {
+            materials,
+            details,
+            casters,
+            owners,
+            shadow_only: cover.shadow_only.clone(),
+        })
+    }
+
+    pub(super) fn on(&self, device: &RenderDevice) -> bool {
+        self.arena.device.wgpu_device() == device.wgpu_device()
+    }
+
+    /// An arena with room for this cover and nothing in it.
+    fn empty(ecs: &mut Ecs, open: &OpenWorld, world: &Projection) -> Result<Self, Error> {
+        let arena = Arena::new(ecs.resource(), ecs.resource(), world, BUDGET)?;
+        let surfaces = Surface::bind(ecs, &open.picture, &arena.banks)?;
         Ok(Self {
-            side,
+            side: open.index.header.tile_blocks as i32 / 16,
             retired: Arc::new(AtomicBool::new(true)),
             arena,
             buckets: Buckets::default(),
-            casters,
-            materials,
+            casters: HashMap::new(),
+            materials: Vec::new(),
             surfaces,
-            owners,
+            owners: Vec::new(),
+            ids: Vec::new(),
             detached: Default::default(),
-            shadow_only: cover.shadow_only.clone(),
-            details,
+            shadow_only: Default::default(),
+            details: Vec::new(),
             retained: HashMap::new(),
             bindings: super::trim::Bindings::new(ecs),
-            draws: vec![[None; GROUPS]; world.tile_count()],
+            draws: Vec::new(),
+            warm: Vec::new(),
         })
+    }
+
+    /// Writes what a cover holds and this arena does not, as far as the upload
+    /// allowance of one frame goes. A page whose bytes it holds is taken over.
+    fn take_in(
+        &mut self,
+        next: &mut Replacement,
+        world: &Projection,
+        lit: &LitPages,
+        limit: u64,
+    ) -> Result<bool, Error> {
+        if next.pages.is_empty() {
+            // An edit half staged is dropped with the room it took.
+            self.arena.next.clear();
+            for bank in &mut self.arena.banks {
+                bank.reset();
+            }
+            next.held = (0..self.ids.len())
+                .filter(|&j| self.arena.active[j].end > 0)
+                .filter_map(|j| Some((self.ids[j]?, j)))
+                .collect();
+        }
+        let mut spent = 0;
+        for (i, bytes) in &lit[next.pages.len()..] {
+            let i = *i;
+            let mut page = Page {
+                draw: Draw::default(),
+                image: Vec::new(),
+                from: None,
+            };
+            if let Some(tile) = world.tile(i) {
+                let geometry = world.geometry(i).ok_or(Error::Unavailable)?;
+                let ground = matches!(tile.lighting, Lighting::Ground(_));
+                let size = words(geometry.0.palette().faces().len(), geometry.1.len(), ground);
+                page.from = next.held.get(&(tile.placement.id, tile.key)).copied();
+                let old = page.from.map(|j| self.arena.active[j]);
+                if size != 0 {
+                    let tables = &mut next.tables;
+                    let (draw, image) = Arena::pack(geometry, &tables.materials, tile, bytes)?;
+                    if !bytes.is_empty()
+                        && tile.placement.id != 0
+                        && let Some(at) = DetailSet::index(&tables.details, tile.placement.id)
+                    {
+                        tables.details[at].sample(tile.key, bytes, true);
+                    }
+                    if let Some(j) = page.from
+                        && self.arena.images[j] == image
+                    {
+                        page.draw = self.arena.active[j];
+                    } else {
+                        let cost = 4 * size as u64;
+                        if spent > 0 && cost > limit.saturating_sub(spent) {
+                            return Ok(false);
+                        }
+                        spent += cost;
+                        let banks = old.map_or(0..self.arena.banks.len(), |d| d.bank..d.bank + 1);
+                        page.draw = self.arena.place(banks, draw, &image, size)?;
+                    }
+                    page.image = image;
+                }
+            }
+            next.pages.push((i, page));
+        }
+        Ok(true)
+    }
+
+    /// Shows a staged cover in one step: pages it took over keep their draws,
+    /// changed ones are redrawn, and what it left behind is freed after the fence.
+    fn commit(
+        &mut self,
+        ecs: &mut Ecs,
+        live: &Resident,
+        next: Replacement,
+        meters: f64,
+        stream: &crate::regional::RegionalStream,
+        shown: &[DetailSet],
+    ) -> Result<(), Error> {
+        let Replacement {
+            mut tables, pages, ..
+        } = next;
+        live.with(|r| {
+            let lock = r.state.projection.lock().map_err(|_| Error::Unavailable)?;
+            let view = lock.as_ref().ok_or(Error::Unavailable)?;
+            for detail in &mut tables.details {
+                let id = detail.placement;
+                let old = DetailSet::index(&self.details, id)
+                    .map(|i| &self.details[i])
+                    .or_else(|| DetailSet::index(shown, id).map(|i| &shown[i]));
+                detail.initialize(&self.arena.queue, old);
+            }
+            // Nothing can refuse the cover past this write.
+            self.arena.flush()?;
+            let count = view.tile_count();
+            let mut active =
+                std::mem::replace(&mut self.arena.active, vec![Draw::default(); count]);
+            let mut draws = std::mem::replace(&mut self.draws, vec![[None; GROUPS]; count]);
+            let casters = std::mem::replace(&mut self.casters, tables.casters);
+            self.arena.images = vec![Vec::new(); count];
+            self.ids = vec![None; count];
+            let mut fence = None;
+            for (i, page) in pages {
+                if let Some(j) = page.from {
+                    let old = std::mem::take(&mut active[j]);
+                    self.arena.retire(&mut fence, old, page.draw);
+                    if page.draw.end > 0 && page.draw.bank == old.bank {
+                        self.draws[i] = std::mem::take(&mut draws[j]);
+                        if casters.contains_key(&j) {
+                            despawn(ecs, &mut self.draws[i][CASTERS + 1..]);
+                        }
+                    }
+                }
+                self.arena.active[i] = page.draw;
+                self.arena.images[i] = page.image;
+                self.ids[i] = view.tile(i).map(|t| (t.placement.id, t.key));
+            }
+            for (old, mut entities) in active.into_iter().zip(draws) {
+                self.arena.retire(&mut fence, old, Draw::default());
+                despawn(ecs, &mut entities);
+            }
+            self.arena.submit_retired(fence);
+            self.materials = tables.materials;
+            self.details = tables.details;
+            self.owners = tables.owners;
+            self.shadow_only = tables.shadow_only;
+            self.detached.clone_from(&live.snapshot().detached);
+            let committed = view.revision();
+            self.arena.revision = Some((committed.generation, committed.revision));
+            for detail in &self.details {
+                self.bindings
+                    .select(ecs, committed.generation, detail.placement, detail.active);
+            }
+            self.arena.resident = view.resident();
+            for i in 0..count {
+                let tile = view
+                    .tile(i)
+                    .filter(|t| t.demand == ashfox_voxel_core::Demand::Draw);
+                let Some(tile) = tile.filter(|_| self.arena.active[i].end > 0) else {
+                    despawn(ecs, &mut self.draws[i]);
+                    continue;
+                };
+                if self.casters.contains_key(&i) {
+                    despawn(ecs, &mut self.draws[i][CASTERS + 1..]);
+                }
+                let shown = if tile.placement.id == 0 {
+                    if self.shadow_only.contains(&tile.key) {
+                        despawn(ecs, &mut self.draws[i][..CASTERS]);
+                    }
+                    self.owners[i].is_some_and(|k| stream.is_shown(k))
+                } else {
+                    stream.shown().next().is_some()
+                };
+                self.show(ecs, tile, i, meters, shown)
+                    .expect("validated brick origin");
+            }
+            Ok(())
+        })
+    }
+
+    /// The first draw of a material builds its pipelines, and on macOS and the web that
+    /// holds the frame. The first cover draws these with no quads, so they are built while
+    /// the world loads and not after an edit.
+    fn warm(&mut self, ecs: &mut Ecs, picture: &super::spawn::WorldPicture) -> Result<(), Error> {
+        // Never written, so every range it is asked for holds no quads.
+        let empty = [Bank::new(&self.arena.device, 0..HEADER)];
+        for ground in Surface::bind(ecs, picture, &empty)? {
+            for material in ground.terrain {
+                self.warm.push(self.buckets.warm(ecs, material));
+            }
+            let [_, blocks] = ground.solids;
+            for material in blocks {
+                self.warm.push(self.buckets.warm(ecs, material));
+            }
+            let [_, pane] = ground.glass;
+            self.warm.push(self.buckets.warm(ecs, pane));
+        }
+        Ok(())
     }
 
     fn stage(&mut self, world: &Projection, pages: &LitPages, limit: u64) -> Result<bool, Error> {
@@ -570,10 +845,8 @@ impl Picture {
         for (i, bytes) in &pages[arena.next.len()..] {
             let i = *i;
             let old = arena.active.get(i).copied().unwrap_or_default();
-            let mut draw = Draw {
-                bank: old.bank,
-                ..Default::default()
-            };
+            let mut draw = Draw::default();
+            let mut image = Vec::new();
             if let Some(tile) = world.tile(i) {
                 let page = world.geometry(i).ok_or(Error::Unavailable)?;
                 let size = words(
@@ -587,30 +860,31 @@ impl Picture {
                 }
                 spent += cost;
                 if size != 0 {
-                    let at = arena.banks[draw.bank].take(size)?;
-                    draw.address = at as u32;
-                    draw.end = at + size;
-                    draw = arena.geometry(draw, page, &self.materials, tile, bytes)?;
+                    let (packed, bytes_at_zero) = Arena::pack(page, &self.materials, tile, bytes)?;
+                    // A drawn page stays in its bank, whose material its entities hold.
+                    let banks = if old.end > 0 {
+                        old.bank..old.bank + 1
+                    } else {
+                        0..arena.banks.len()
+                    };
+                    draw = arena.place(banks, packed, &bytes_at_zero, size)?;
+                    image = bytes_at_zero;
                     if !bytes.is_empty()
                         && tile.placement.id != 0
                         && let Some(index) = DetailSet::index(&self.details, tile.placement.id)
                     {
-                        self.details[index].sample(tile.key, bytes, arena.revision.is_none());
+                        self.details[index].sample(tile.key, bytes, false);
                     }
                 }
             }
-            arena.next.push((i, draw));
+            arena.next.push((i, draw, image));
         }
         Ok(true)
     }
 
-    fn publish(&mut self, view: &Projection, diff: Option<&WorldDiff>) -> Result<(), Error> {
+    fn publish(&mut self, view: &Projection, diff: &WorldDiff) -> Result<(), Error> {
         for detail in &mut self.details {
-            if let Some(diff) = diff {
-                detail.stage(&self.arena.queue, diff);
-            } else {
-                detail.initialize(&self.arena.queue);
-            }
+            detail.stage(&self.arena.queue, diff);
         }
         self.arena.flush()?;
         self.arena.exchange();
@@ -726,7 +1000,8 @@ impl Picture {
         }
     }
     pub(crate) fn close(self, commands: &mut Commands) {
-        for id in self.draws.into_iter().flatten().flatten() {
+        let drawn = self.draws.into_iter().flatten().flatten();
+        for id in drawn.chain(self.warm) {
             commands.entity(id).try_despawn();
         }
     }
@@ -750,20 +1025,17 @@ impl Picture {
         }
         let generation = view.revision().generation;
         let mut changed = Vec::new();
-        for &(i, _) in &self.arena.next {
+        for &(i, ..) in &self.arena.next {
             if let Some(shell) = self.casters.get(&i) {
                 let page = view.geometry(i).ok_or(Error::Unavailable)?;
                 changed.push((i, shell.rebuild(&mut ecs.resource_mut(), page, snapshot)));
             }
         }
-        self.publish(view, Some(diff))?;
+        let staged: Vec<usize> = self.arena.next.iter().map(|n| n.0).collect();
+        self.publish(view, diff)?;
         for (i, groups) in changed {
             self.casters.get_mut(&i).unwrap().groups = groups;
-            for entity in &mut self.draws[i][CASTERS + 1..] {
-                if let Some(id) = entity.take() {
-                    ecs.despawn(id);
-                }
-            }
+            despawn(ecs, &mut self.draws[i][CASTERS + 1..]);
         }
         for detail in &mut self.details {
             if let Some(slot) = detail.commit() {
@@ -773,18 +1045,17 @@ impl Picture {
         }
         self.owners.resize(self.arena.active.len(), None);
         self.draws.resize(self.arena.active.len(), [None; GROUPS]);
-        for at in 0..self.arena.next.len() {
-            let i = self.arena.next[at].0;
+        self.ids.resize(self.arena.active.len(), None);
+        for i in staged {
             let tile = view.tile(i);
+            self.ids[i] = tile.map(|t| (t.placement.id, t.key));
             if tile.is_some_and(|t| t.demand != ashfox_voxel_core::Demand::Draw) {
                 continue;
             }
             if tile.is_none_or(|t| t.placement.id == 0) {
                 self.owners[i] = tile.map(|t| terrain_owner(t, self.side));
                 if self.arena.active[i].end == 0 {
-                    for id in std::mem::take(&mut self.draws[i]).into_iter().flatten() {
-                        ecs.despawn(id);
-                    }
+                    despawn(ecs, &mut self.draws[i]);
                     continue;
                 }
             }
@@ -802,7 +1073,6 @@ impl Picture {
             )
             .expect("validated brick origin");
         }
-        self.arena.next.clear();
         Ok(())
     }
 
@@ -837,7 +1107,7 @@ impl Picture {
     }
 
     fn despawn(self, ecs: &mut Ecs) {
-        for id in self.draws.into_iter().flatten().flatten() {
+        for id in self.draws.into_iter().flatten().flatten().chain(self.warm) {
             ecs.despawn(id);
         }
     }
@@ -848,121 +1118,157 @@ impl Picture {
 }
 
 type LitPages = Vec<(usize, Vec<u8>)>;
-type ProjectionTask = bevy::tasks::Task<(Result<LitPages, Error>, Option<WorldDiff>)>;
+type Projected = Result<(u64, LitPages), Error>;
+type ProjectionTask = bevy::tasks::Task<(Projected, Option<WorldDiff>)>;
 struct Flight {
     live: Arc<Resident>,
-    revision: u64,
     diff: Option<WorldDiff>,
     task: Option<ProjectionTask>,
     pages: LitPages,
-    cold: Option<Picture>,
+    cold: Option<Replacement>,
+}
+
+/// The two commits as one: every changed cell of both, in commit order.
+pub(crate) fn merge(into: &mut Option<WorldDiff>, next: WorldDiff) {
+    let Some(diff) = into else {
+        *into = Some(next);
+        return;
+    };
+    diff.result = next.result;
+    diff.bricks.extend(next.bricks);
+    diff.cells.extend(next.cells);
+    diff.restored |= next.restored;
 }
 
 #[derive(Default)]
 pub(crate) struct Subscriber {
     flight: Option<Flight>,
-    superseded: bool,
+    /// The commits the shown cover has yet to draw, behind the one in flight.
+    queued: Option<WorldDiff>,
+    behind: bool,
 }
 impl Subscriber {
     pub(crate) fn edit(&mut self, live: Arc<Resident>, mut diff: WorldDiff) {
-        if self.flight.is_some() {
-            self.superseded = true;
-        } else {
-            diff.cues.clear();
-            self.start(live, diff.result, Some(diff));
+        if self.behind {
+            return;
         }
+        diff.cues.clear();
+        match &self.flight {
+            None => self.start(live, Some(diff)),
+            Some(_) => {
+                merge(&mut self.queued, diff);
+                if self
+                    .queued
+                    .as_ref()
+                    .is_some_and(|d| d.cells.len() > BUDGET.edits)
+                {
+                    self.lag();
+                }
+            }
+        }
+    }
+    /// The loaded cover cannot draw a commit, and only a newly loaded cover does.
+    fn lag(&mut self) {
+        *self = Self {
+            behind: true,
+            ..Default::default()
+        };
+    }
+    pub(crate) fn behind(&self) -> bool {
+        self.behind
+    }
+    fn draws(&self, live: &Arc<Resident>) -> bool {
+        self.flight
+            .as_ref()
+            .is_some_and(|f| Arc::ptr_eq(&f.live, live))
     }
     pub(crate) fn staging(&self) -> u64 {
         self.flight
             .as_ref()
             .map_or(0, |f| f.pages.iter().map(|(_, p)| p.len() as u64).sum())
     }
-    fn start(&mut self, live: Arc<Resident>, revision: u64, diff: Option<WorldDiff>) {
+    fn start(&mut self, live: Arc<Resident>, diff: Option<WorldDiff>) {
         let target = live.clone();
         let task = bevy::tasks::AsyncComputeTaskPool::get().spawn(async move {
-            let result = target.project(revision, diff.as_ref());
+            let result = target.project(diff.as_ref());
             (result, diff)
         });
         self.flight = Some(Flight {
             live,
-            revision,
             diff: None,
             task: Some(task),
             pages: Vec::new(),
             cold: None,
         });
     }
-    fn ready(&mut self, live: &Arc<Resident>, revision: u64) -> Result<bool, Error> {
+    fn ready(&mut self, live: &Arc<Resident>) -> Result<bool, Error> {
         use bevy::tasks::{block_on, poll_once};
-        if let Some(job) = &mut self.flight {
-            let current = Arc::ptr_eq(&job.live, live) && job.revision == revision;
-            if let Some(task) = &mut job.task {
-                let Some((result, diff)) = block_on(poll_once(task)) else {
+        if !self.draws(live) {
+            self.queued = None;
+            self.start(live.clone(), None);
+            return Ok(false);
+        }
+        let job = self.flight.as_mut().unwrap();
+        if let Some(task) = &mut job.task {
+            let Some((result, mut diff)) = block_on(poll_once(task)) else {
+                return Ok(false);
+            };
+            job.task = None;
+            match result {
+                Ok((_, pages)) => job.pages = pages,
+                // The root moved on before the task read it. Draw both at once.
+                Err(Error::Stale) if diff.is_some() && self.queued.is_some() => {
+                    merge(&mut diff, self.queued.take().unwrap());
+                    self.start(live.clone(), diff);
                     return Ok(false);
-                };
-                job.task = None;
-                if current {
-                    job.pages = result?;
+                }
+                // A refused edit keeps its diff, which says the loaded cover refused it.
+                Err(why) => {
                     job.diff = diff;
+                    return Err(why);
                 }
             }
-            if current {
-                return Ok(true);
-            }
+            job.diff = diff;
         }
-        // A superseded job advanced the CPU subscriber but not the draw.
-        self.superseded = false;
-        self.start(live.clone(), revision, None);
-        Ok(false)
+        Ok(true)
     }
 }
 enum Activation {
     Waiting,
     Edited,
-    Replace(Box<Picture>),
+    Replace(Box<Replacement>),
 }
+
+type Slot = fn(&mut super::spawn::WorldPicture) -> &mut Subscriber;
 
 fn advance_projection(
     ecs: &mut Ecs,
     open: &mut OpenWorld,
+    slot: Slot,
     live: &Arc<Resident>,
     cover: &crate::regional::voxels::Cover,
 ) -> Result<Activation, Error> {
-    let mut subscriber = std::mem::take(&mut open.picture.projection);
-    let revision = open.base.revision;
+    let mut subscriber = std::mem::take(slot(&mut open.picture));
     let result = (|| {
-        if !subscriber.ready(live, revision)? {
+        if !subscriber.ready(live)? {
             return Ok(Activation::Waiting);
         }
         let job = subscriber.flight.as_mut().unwrap();
         live.with(|r| {
-            let lock = r
-                .state
-                .projection
-                .try_lock()
-                .map_err(|_| Error::Unavailable)?;
+            // A busy lock is not a lost page. Only a poisoned one is.
+            let lock = r.state.projection.lock().map_err(|_| Error::Unavailable)?;
             let view = lock.as_ref().ok_or(Error::Unavailable)?;
-            if view.revision() != live.snapshot().revision() {
-                return Err(Error::Stale);
-            }
             let config = ecs.resource::<crate::regional::AshfoxRegionalConfig>();
             let limit = if config.still {
                 u64::MAX
             } else {
                 config.budget.upload_bytes
             };
-            let picture = if job.diff.is_some() {
-                open.picture.pages.as_mut().ok_or(Error::Stale)?
-            } else {
-                if job.cold.is_none() {
-                    job.cold = Some(Picture::upload(ecs, open, live, cover, view)?)
-                }
-                job.cold.as_mut().unwrap()
-            };
-            if !picture.stage(view, &job.pages, limit)? {
-                return Ok(Activation::Waiting);
-            }
             if let Some(diff) = &job.diff {
+                let picture = open.picture.pages.as_mut().ok_or(Error::Stale)?;
+                if !picture.stage(view, &job.pages, limit)? {
+                    return Ok(Activation::Waiting);
+                }
                 picture.activate(
                     ecs,
                     view,
@@ -973,25 +1279,121 @@ fn advance_projection(
                 )?;
                 return Ok(Activation::Edited);
             }
-            picture.publish(view, None)?;
-            picture.arena.next.clear();
-            if let Err(why) = picture.draw(
-                ecs,
-                &live.snapshot(),
-                &open.stream,
-                open.index.header.block_meters,
-                None,
-            ) {
-                job.cold.take().unwrap().despawn(ecs);
-                return Err(why);
+            if job.cold.is_none() {
+                let tables = Picture::tables(ecs, open, live, cover, view)?;
+                // The shown arena takes the cover, unless its device is gone.
+                let device = ecs.get_resource::<RenderDevice>();
+                let shown = open
+                    .picture
+                    .pages
+                    .as_ref()
+                    .is_some_and(|p| device.is_some_and(|d| p.on(d)));
+                let fresh = if shown {
+                    None
+                } else {
+                    Some(Box::new(Picture::empty(ecs, open, view)?))
+                };
+                job.cold = Some(Replacement {
+                    fresh,
+                    tables,
+                    pages: Vec::new(),
+                    held: HashMap::new(),
+                });
+            }
+            let next = job.cold.as_mut().unwrap();
+            let mut fresh = next.fresh.take();
+            let target = match fresh.as_deref_mut() {
+                Some(picture) => picture,
+                None => open.picture.pages.as_mut().ok_or(Error::Stale)?,
+            };
+            let staged = target.take_in(next, view, &job.pages, limit);
+            let full = matches!(staged, Err(Error::Capacity)) && fresh.is_none();
+            next.fresh = fresh;
+            if full {
+                // The shown arena has no room for what changed.
+                next.pages.clear();
+                next.fresh = Some(Box::new(Picture::empty(ecs, open, view)?));
+                return Ok(Activation::Waiting);
+            }
+            if !staged? {
+                return Ok(Activation::Waiting);
             }
             Ok(Activation::Replace(Box::new(job.cold.take().unwrap())))
         })
     })();
+    let result = match result {
+        // The loaded cover cannot draw this edit: past the reserve, beside a
+        // brick it does not hold, or after one it never drew.
+        Err(
+            Error::Capacity
+            | Error::Stale
+            | Error::MissingSky { .. }
+            | Error::Unavailable
+            | Error::BrickCapacity {
+                resource: PageResource::TransactionPages,
+                ..
+            },
+        ) if subscriber.flight.as_ref().is_some_and(|f| f.diff.is_some()) => {
+            subscriber.lag();
+            Ok(Activation::Waiting)
+        }
+        result => result,
+    };
     if matches!(result, Ok(Activation::Waiting)) {
-        open.picture.projection = subscriber
+        *slot(&mut open.picture) = subscriber
+    } else if matches!(result, Ok(Activation::Edited))
+        && let Some(next) = subscriber.queued.take()
+    {
+        subscriber.start(live.clone(), Some(next));
+        *slot(&mut open.picture) = subscriber
     }
     result
+}
+
+/// Makes a staged cover the shown one, in the shown arena or in its new one.
+/// Returns the revision it draws.
+fn show_cover(
+    ecs: &mut Ecs,
+    open: &mut OpenWorld,
+    live: &Resident,
+    mut next: Replacement,
+) -> Result<u64, Error> {
+    let meters = open.index.header.block_meters;
+    let fresh = next.fresh.take();
+    let first = open.picture.pages.is_none();
+    let done = Arc::new(AtomicBool::new(false));
+    let picture = match fresh {
+        Some(mut picture) => {
+            if first {
+                picture.warm(ecs, &open.picture)?;
+            }
+            let shown = open.picture.pages.as_ref().map_or(&[][..], |p| &p.details);
+            if let Err(why) = picture.commit(ecs, live, next, meters, &open.stream, shown) {
+                picture.despawn(ecs);
+                return Err(why);
+            }
+            if let Some(old) = open.picture.pages.replace(*picture) {
+                picture_retired(&old.arena.queue, &done);
+                old.despawn(ecs);
+            } else {
+                done.store(true, Ordering::Release);
+            }
+            open.picture.pages.as_mut().expect("just stored")
+        }
+        None => {
+            let picture = open.picture.pages.as_mut().ok_or(Error::Stale)?;
+            picture.commit(ecs, live, next, meters, &open.stream, &[])?;
+            picture_retired(&picture.arena.queue, &done);
+            picture
+        }
+    };
+    picture.retired = done;
+    Ok(picture.arena.revision.map_or(0, |r| r.1))
+}
+
+fn picture_retired(queue: &RenderQueue, done: &Arc<AtomicBool>) {
+    let done = done.clone();
+    queue.on_submitted_work_done(move || done.store(true, Ordering::Release));
 }
 
 pub(super) fn sync(ecs: &mut Ecs) {
@@ -1016,8 +1418,8 @@ pub(super) fn sync(ecs: &mut Ecs) {
                 let book = interests.lock().unwrap();
                 if book.epoch != cover.epoch
                     || revision.generation != open.base.generation
-                    || revision.revision != open.base.revision
                     || revision.digest != open.base.base_digest
+                    || !open.follow(&candidate)
                 {
                     continue;
                 }
@@ -1032,7 +1434,8 @@ pub(super) fn sync(ecs: &mut Ecs) {
                     open.incoming = Some((cover, candidate));
                     continue;
                 }
-                let mut next = match advance_projection(ecs, open, &candidate, &cover) {
+                let coming: Slot = |p| &mut p.coming;
+                let mut next = match advance_projection(ecs, open, coming, &candidate, &cover) {
                     Ok(Activation::Replace(next)) => *next,
                     Ok(_) => {
                         open.incoming = Some((cover, candidate));
@@ -1044,27 +1447,43 @@ pub(super) fn sync(ecs: &mut Ecs) {
                         continue;
                     }
                 };
-                if let Err(why) =
+                // Fragments bind to the details of the cover that is coming.
+                let picture = match next.fresh.as_deref_mut() {
+                    Some(picture) => picture,
+                    None => open.picture.pages.as_mut().expect("a shown picture"),
+                };
+                std::mem::swap(&mut picture.details, &mut next.tables.details);
+                let bound =
                     open.picture
                         .models
-                        .publish(ecs, &candidate, &mut next, &open.index.header)
-                {
-                    next.despawn(ecs);
+                        .publish(ecs, &candidate, picture, &open.index.header);
+                std::mem::swap(&mut picture.details, &mut next.tables.details);
+                if let Err(why) = bound {
                     drop(book);
                     open.reject(Some(cover), CoverFailure::voxel("fragment binding", why));
                     continue;
                 }
-                if let Some(old) = open.picture.pages.take() {
-                    let done = next.retired.clone();
-                    done.store(false, Ordering::Release);
-                    old.arena
-                        .queue
-                        .on_submitted_work_done(move || done.store(true, Ordering::Release));
-                    old.despawn(ecs);
-                }
-                open.picture.pages = Some(next);
+                let drawn = match show_cover(ecs, open, &candidate, next) {
+                    Ok(drawn) => drawn,
+                    Err(why) => {
+                        drop(book);
+                        open.reject(Some(cover), CoverFailure::voxel("voxel pages", why));
+                        continue;
+                    }
+                };
                 live.live.store(candidate);
                 open.cover = Some(cover);
+                open.picture.projection = Subscriber::default();
+                // What was committed while the cover uploaded follows as one delta.
+                let mut missed = None;
+                for diff in std::mem::take(&mut open.later) {
+                    if diff.base >= drawn {
+                        merge(&mut missed, diff);
+                    }
+                }
+                if let Some(diff) = missed {
+                    open.picture.projection.edit(live.live.load_full(), diff);
+                }
                 swapped = true;
             }
             let live = live.live.load();
@@ -1081,27 +1500,21 @@ pub(super) fn sync(ecs: &mut Ecs) {
                 let Some(cover) = open.cover.clone() else {
                     continue;
                 };
-                // Reuse the cover transition for a revision gap. The fragments
-                // must bind the replacement arena before either becomes visible.
-                if open.picture.pages.is_some()
-                    && (open.picture.projection.superseded
-                        || open.picture.projection.flight.is_none())
-                {
-                    open.picture.models.prepared = None;
-                    open.incoming = Some((cover, Arc::clone(&live)));
+                // A revision gap waits for the cover transition, and the old
+                // picture stays until that replaces it whole.
+                if open.picture.pages.is_some() && !open.picture.projection.draws(&live) {
+                    open.picture.projection.lag();
                     continue;
                 }
-                match advance_projection(ecs, open, &live, &cover) {
+                match advance_projection(ecs, open, |p| &mut p.projection, &live, &cover) {
                     Ok(Activation::Waiting) => continue,
                     Ok(Activation::Edited) => {}
-                    Ok(Activation::Replace(picture)) => {
-                        open.picture.pages = Some(*picture);
+                    Ok(Activation::Replace(next)) => {
+                        if let Err(why) = show_cover(ecs, open, &live, *next) {
+                            open.failure = Some(format!("voxel pages: {why:?}"));
+                            continue;
+                        }
                         swapped = true;
-                    }
-                    Err(Error::Capacity) if open.picture.pages.is_some() => {
-                        // The transaction reserve filled. Rebuild with the full
-                        // cover budget on the next tick.
-                        continue;
                     }
                     Err(why) => {
                         let owner = match why {

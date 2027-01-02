@@ -382,9 +382,11 @@ class RegionalStream<Loaded, Mounted> {
       const stage = this.staging;
       if (stage) {
         await stage.done;
-        if (this.pageError) return;
-        if (this.staging === stage) this.staging = undefined;
-        continue;
+        // A refused cover holds its own tiles back. The others still settle and report.
+        if (!this.pageError) {
+          if (this.staging === stage) this.staging = undefined;
+          continue;
+        }
       }
       if (this.work.size) await Promise.race(this.work.keys());
       else if (this.clock === before) return;

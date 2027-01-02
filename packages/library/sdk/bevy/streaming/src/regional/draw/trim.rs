@@ -127,7 +127,7 @@ pub(super) struct DetailSet {
     records: [Vec<[u8; 4]>; 2],
     samples: [Vec<u8>; 2],
     dirty: bool,
-    active: usize,
+    pub(super) active: usize,
 }
 impl DetailSet {
     pub(super) fn bind(
@@ -135,6 +135,7 @@ impl DetailSet {
         world: &Live,
         section: &Section,
         placement: u64,
+        shown: Option<&Self>,
     ) -> Result<Self, Error> {
         let mut anchors = Vec::new();
         let words = section.trim.sets as usize + 1;
@@ -162,15 +163,20 @@ impl DetailSet {
         if size > device.limits().max_storage_buffer_binding_size {
             return Err(Error::Capacity);
         }
-        let pages = std::array::from_fn(|_| VisibilityPage {
-            data: device.create_buffer_with_data(
-                &bevy::render::render_resource::BufferInitDescriptor {
-                    label: Some("regional trim visibility"),
-                    contents: initial.as_flattened(),
-                    usage: BufferUsages::STORAGE | BufferUsages::COPY_DST,
-                },
-            ),
-        });
+        // The buffers of a placement outlive its covers, and so does every material
+        // bound to them.
+        let pages = match shown.filter(|old| old.pages[0].data.size() == size) {
+            Some(old) => old.pages.clone(),
+            None => std::array::from_fn(|_| VisibilityPage {
+                data: device.create_buffer_with_data(
+                    &bevy::render::render_resource::BufferInitDescriptor {
+                        label: Some("regional trim visibility"),
+                        contents: initial.as_flattened(),
+                        usage: BufferUsages::STORAGE | BufferUsages::COPY_DST,
+                    },
+                ),
+            }),
+        };
         Ok(Self {
             placement,
             samples: std::array::from_fn(|_| vec![0; anchors.len()]),
@@ -222,9 +228,22 @@ impl DetailSet {
             *open = (*open).max(sky);
         }
     }
-    pub(super) fn initialize(&mut self, queue: &RenderQueue) {
+    /// Writes what the first sample found. Over the buffers of `shown`, only a
+    /// change is written, beside the bank that is drawn.
+    pub(super) fn initialize(&mut self, queue: &RenderQueue, shown: Option<&Self>) {
         self.resolve(0);
-        queue.write_buffer(&self.pages[0].data, 0, self.records[0].as_flattened());
+        let shown = shown.filter(|old| old.pages[0].data.id() == self.pages[0].data.id());
+        if let Some(old) = shown {
+            let same = self.records[0] == old.records[old.active];
+            self.active = old.active ^ usize::from(!same);
+            self.records[self.active] = self.records[0].clone();
+            self.samples[self.active] = self.samples[0].clone();
+            if same {
+                return;
+            }
+        }
+        let records = self.records[self.active].as_flattened();
+        queue.write_buffer(&self.pages[self.active].data, 0, records);
     }
     pub(super) fn stage(&mut self, queue: &RenderQueue, diff: &WorldDiff) {
         let mut changed = diff.anchors(&self.anchors).peekable();
@@ -290,7 +309,7 @@ impl Bindings {
 }
 fn switch<M: Material>(q: &mut BoundQuery<M>, ecs: &mut World, key: (u64, u64), slot: usize) {
     for (bound, mut material) in q.iter_mut(ecs) {
-        if (bound.generation, bound.owner) == key {
+        if (bound.generation, bound.owner) == key && material.0 != bound.pages[slot] {
             material.0 = bound.pages[slot].clone();
         }
     }

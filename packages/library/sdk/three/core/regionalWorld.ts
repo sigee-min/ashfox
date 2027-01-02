@@ -705,6 +705,7 @@ class RegionalWorld {
             this.models,
             (cover) => this.draw.publishFragments(cover),
             { voxelTime: this.clock, voxelWind: { value: this.wind } },
+            (meshes, current, signal) => this.linkSliced(meshes, current, signal),
             blocks.flat(),
           ),
         ),
@@ -842,14 +843,17 @@ class RegionalWorld {
     // Three compiles invisible meshes too. At entry reach() has already split
     // the occupied batches. Keep empty twins out of every pass, including post.
     const entry = holder === this.root && !this.entered;
-    const batch = entry ? this.occupiedMeshes() : holder;
+    const worn = entry ? this.occupiedMeshes() : holder;
+    const unworn = this.draw.relief.unworn(worn);
+    const batch = unworn.length ? new THREE.Group() : worn;
+    if (unworn.length) batch.children.push(worn, ...unworn);
     const camera = this.attachedCamera;
     this.link(holder, batch, camera);
     if (!this.entered && this.post) this.programs.prime(batch, camera);
     if (holder === this.root) {
       if (this.entered) this.draw.reach(resolveCameraWorldPosition(camera, this.cameraPosition));
       if (entry)
-        this.draw.withDoorRelief(batch, (doors) => this.programs.start(doors, camera, !!this.post));
+        this.draw.withDoorRelief(worn, (doors) => this.programs.start(doors, camera, !!this.post));
     }
     if (this.post && this.attachedCamera instanceof THREE.PerspectiveCamera) {
       const task = this.post.prewarm(
@@ -872,6 +876,30 @@ class RegionalWorld {
     this.programs.track(
       this.lighting.compilePointShadows(this.options.renderer, batch, this.attachedCamera),
     );
+  }
+
+  /** Each page wears its own materials, and three patches the sources of every one even
+   * when the program exists. So a cover links mesh by mesh within the upload allowance. */
+  private async linkSliced(
+    meshes: readonly THREE.Mesh[],
+    current: () => boolean,
+    signal: AbortSignal,
+  ) {
+    const links: Promise<void>[] = [];
+    for (let at = 0; at < meshes.length; at += 8) {
+      if (!current()) break;
+      await this.textures.uploads.write(signal, () => {
+        const batch = new THREE.Group();
+        batch.children.push(...meshes.slice(at, at + 8));
+        this.compile(batch);
+        // Sealed per slice: another mount seals the shared batch between frames.
+        const linked = this.programs.linked(current);
+        if (!linked) return;
+        void linked.catch(() => {});
+        links.push(linked);
+      });
+    }
+    await Promise.all(links);
   }
 
   private readonly reveals = new Set<Promise<void>>();
@@ -1218,7 +1246,6 @@ class RegionalWorld {
     this.retarget(STOCK_QUALITY[this.quality].reach);
     this.furnish();
     await this.stream.settle(this.rank, () => this.furnish());
-    if (this.stream.pageError) return this.stats();
     while (!this.disposed) {
       this.furnish();
       const loading = this.interiors.loading();

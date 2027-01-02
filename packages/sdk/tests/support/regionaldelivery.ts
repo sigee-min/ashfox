@@ -13,6 +13,7 @@ import * as rw from './regionalworld';
 import { loadVoxelModule } from '../../../asset-build/src/bundle/sdk';
 import assert from 'node:assert/strict';
 import { resolveObjectURL } from 'node:buffer';
+import { createHash } from 'node:crypto';
 import { Worker as Thread } from 'node:worker_threads';
 import * as THREE from 'three';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
@@ -23,6 +24,7 @@ import {
   createAshfoxRuntime,
 } from '../../../library/sdk/three/adapters/v185';
 import { bindKtx2Reader } from '../../../library/sdk/three/core/regionalTextures';
+import { VoxelRuntime } from '../../../library/sdk/three/core/voxel/runtime';
 import * as regional from '../../../engine-core/src/compiler/world/regional';
 import { waitForMeshoptEncoder } from '../../../engine-core/src/export/targets/gltf/mesh/meshopt';
 import * as delivery from '../../../engine-core/src/export/targets/gltf/world/regional';
@@ -88,7 +90,13 @@ const makeBase = () => {
   };
   for (const [path, source] of Object.entries(local)) put(path, source);
   const { read, resolve } = standardFixture(files);
-  return { files, local, read, resolve, scope: createRecordScope(files.keys(), read) };
+  return {
+    files,
+    local,
+    read,
+    resolve,
+    scope: createRecordScope(files.keys(), read),
+  };
 };
 let base: ReturnType<typeof makeBase> | undefined;
 const getBase = () => (base ??= makeBase());
@@ -180,6 +188,14 @@ export const poolOf = (jobs: number) => (context: delivery.RegionalContext) => {
 // Capture the SDK blob before its URL is revoked. Run it on a real thread with transferable pages.
 class HostedWorker extends Thread {
   addEventListener = this.on;
+  /** While set, jobs that draw a commit wait here. Installations pass. */
+  static held?: (() => void)[];
+  static installs = 0;
+  postMessage(job: { install?: object }) {
+    if (job.install) HostedWorker.installs++;
+    if (HostedWorker.held && !job.install) HostedWorker.held.push(() => super.postMessage(job));
+    else super.postMessage(job);
+  }
   onmessage?: (event: MessageEvent) => void;
   onerror?: (event: Event & { message: string }) => void;
   constructor(url: string) {
@@ -209,6 +225,8 @@ export const hosted = async (
   const location = globalThis.location;
   Reflect.set(globalThis, 'location', new URL('about:blank'));
   const previous = globalThis.Worker;
+  globalThis.requestAnimationFrame ??= (done) => Number(setTimeout(done, 4, 0));
+  globalThis.cancelAnimationFrame ??= clearTimeout;
   Reflect.set(globalThis, 'Worker', HostedWorker);
   try {
     await checkHostedWorld(root, banded);
@@ -229,6 +247,9 @@ const checkHostedWorld: typeof hosted = async (root, banded) => {
   };
   const texture = (): THREE.CompressedTexture => hold(new THREE.CompressedTexture([], 4, 4));
   bindKtx2Reader(() => ({ read: async () => texture(), dispose() {} }));
+  let fences: 'pass' | 'wait' | 'refuse' = 'pass';
+  let fence = { passed: true };
+  let lost = false;
   const gl = {
     getParameter: () => 16384,
     createBuffer: () => ({}),
@@ -237,17 +258,18 @@ const checkHostedWorld: typeof hosted = async (root, banded) => {
     bufferSubData() {},
     deleteBuffer() {},
     texSubImage2D() {},
-    isContextLost: () => false,
+    isContextLost: () => lost,
     getError: () => 0,
     NO_ERROR: 0,
-    fenceSync: () => ({}),
-    clientWaitSync: () => 1,
+    fenceSync: () => (fences === 'refuse' ? null : (fence = { passed: fences === 'pass' })),
+    clientWaitSync: (sync: typeof fence) => (sync.passed ? 1 : 0),
+    TIMEOUT_EXPIRED: 0,
     ALREADY_SIGNALED: 1,
     deleteSync() {},
     flush() {},
   };
   const renderer = {
-    initTexture() {},
+    initTexture: hold,
     getContext: () => gl,
     domElement: new EventTarget(),
     state: { bindTexture() {}, unbindTexture() {} },
@@ -275,8 +297,15 @@ const checkHostedWorld: typeof hosted = async (root, banded) => {
       );
     }) as typeof fetch;
     const runtime = createAshfoxRuntime({ scene, fetchFn });
-    const options = { renderer: renderer as THREE.WebGLRenderer, enableAtmosphere: false };
-    return runtime.loadWorld('current.json', { ...options, quality, signal: cancel?.signal });
+    const options = {
+      renderer: renderer as THREE.WebGLRenderer,
+      enableAtmosphere: false,
+    };
+    return runtime.loadWorld('current.json', {
+      ...options,
+      quality,
+      signal: cancel?.signal,
+    });
   };
   const world = await load();
   const initialLook = quality ?? world.world.quality.look;
@@ -324,7 +353,9 @@ const checkHostedWorld: typeof hosted = async (root, banded) => {
       [2, 4, 7.5, 9].map((y) => sample(y)?.medium?.id),
       ['lower', undefined, 'upper', 'fall'],
     );
-    assert.deepEqual(edit([{ ...air, cell: [0, 0, 0] }]), { failure: 'unavailable' });
+    assert.deepEqual(edit([{ ...air, cell: [0, 0, 0] }]), {
+      failure: 'unavailable',
+    });
     assert.deepEqual(world.save(), empty);
     apply([{ ...place[0], cell: [0, 1, 0] }]);
     assert.equal(sample(1.5)?.state, 'dry');
@@ -382,8 +413,8 @@ const checkHostedWorld: typeof hosted = async (root, banded) => {
   assert.equal(world.stats().residentBytes, resident);
   stop();
   if (banded) {
-    const panes = async (target: readonly [number, number, number] = [-1, y, 0]) => {
-      assert.equal((await world.streamAround(target)).voxelProjectionError, undefined);
+    const panes = async (target: readonly [number, number, number] | null = [-1, y, 0]) => {
+      if (target) assert.equal((await world.streamAround(target)).voxelProjectionError, undefined);
       let draws = 0;
       world.root.traverse((mesh) => {
         if (mesh instanceof THREE.Mesh && mesh.visible && mesh.material.name === 'voxel_pane')
@@ -401,6 +432,214 @@ const checkHostedWorld: typeof hosted = async (root, banded) => {
     assert.equal(await panes(), baseline);
     restore(glazed);
     assert.equal(await panes(), baseline + 1);
+    // An edit past the page reserve is drawn by one rebuild of the newest cut.
+    const many = (n: number, block: typeof glass, at: (i: number) => [number, number, number]) =>
+      Array.from({ length: n }, (_, i) => ({ ...block, cell: at(i) }));
+    const stack = many(36, glass, (i) => [-8, 72 + 16 * i, 8]);
+    for (const ends of [[32], [33], [33, 34, 35, 36]]) {
+      restore(empty);
+      ends.forEach((end, i) => apply(stack.slice(ends[i - 1] ?? 0, end)));
+      assert.equal(await panes(), baseline + ends.at(-1)!);
+    }
+    // A cover that is loading takes the commits made meanwhile, and still arrives.
+    restore(empty);
+    apply(stack.slice(0, 33));
+    let arrived = false;
+    const coming = world.streamAround([-1, y, 0]).finally(() => (arrived = true));
+    let made = 0;
+    for (; !arrived && made < 600; made++) {
+      apply([made % 2 ? { ...stack[34]!, ...air } : stack[34]!]);
+      await new Promise((done) => setTimeout(done));
+    }
+    await coming;
+    assert.ok(made < 600 && [33, 34].includes((await panes(null)) - baseline));
+    assert.equal(await panes(), baseline + 33 + (made % 2));
+    // A cover loading elsewhere leaves the shown one drawing its own edits.
+    restore(empty);
+    await panes();
+    let landed = false;
+    const away = world.streamAround([-1, y, 200]).finally(() => (landed = true));
+    let [last, drawn, ticks] = [0, 0, 0];
+    for (; !landed && ticks < 300; ticks++) {
+      apply([ticks % 2 ? { ...glass, ...air } : glass]);
+      await new Promise((done) => setTimeout(done, 4));
+      const now = await panes(null);
+      drawn += Number(now !== last);
+      last = now;
+    }
+    await away;
+    assert.ok(drawn * 8 > ticks, `${drawn} of ${ticks}`);
+    // A rebuilt cover keeps only pages of unchanged input, a refused one none, and the
+    // replaced pages are freed once the GPU passed the exchange.
+    const pages = (of = world) => {
+      const out: string[] = [];
+      of.root.traverse((m) => {
+        if (m instanceof THREE.Mesh && m.visible && m.material.name.startsWith('voxel_'))
+          out.push([...m.position.toArray(), m.material.name, m.geometry.drawRange.count].join());
+      });
+      return out.sort();
+    };
+    restore(empty);
+    await panes();
+    const before = pages();
+    apply([...stack.slice(0, 33), place[0]]);
+    fences = 'refuse';
+    assert.ok((await world.streamAround([-1, y, 0])).failed);
+    assert.deepEqual(pages(), before);
+    fences = 'wait';
+    await world.streamAround([-1, y, 0]);
+    const textures = held.size,
+      rebuilt = pages();
+    fences = 'pass';
+    fence.passed = true;
+    await new Promise((done) => setTimeout(done, 50));
+    assert.ok(held.size < textures, 'replaced pages were freed before the fence');
+    const fresh = await load();
+    assert.ok('revision' in fresh.restore(fresh.revision, world.save()));
+    await fresh.streamAround([-1, y, 0]);
+    assert.deepEqual(rebuilt, pages(fresh));
+    fresh.dispose();
+    const inputs = () => {
+      const out: string[] = [];
+      world.root.traverse((m) => {
+        if (!(m instanceof THREE.Mesh && m.visible && m.material.name.startsWith('voxel_'))) return;
+        const shader = { uniforms: {}, vertexShader: '', fragmentShader: '' };
+        m.material.onBeforeCompile(shader, renderer as THREE.WebGLRenderer);
+        const { voxelRows, voxelLight } = shader.uniforms as Record<string, THREE.Uniform>;
+        const hash = createHash('sha1');
+        for (const { value } of [voxelRows!, voxelLight!]) hash.update(value.image.data);
+        out.push([...m.position.toArray(), m.geometry.drawRange.count, hash.digest('hex')].join());
+      });
+      return out.sort();
+    };
+    const spatial = world.spatial as unknown as {
+      retained: Map<string, unknown>;
+      swap(keys: Set<string>, scope: AbortSignal): Promise<(accepted: boolean) => void>;
+    };
+    const beside = {
+      ...stack[0]!,
+      cell: [-7, 72, 8] as [number, number, number],
+    };
+    const gone = { ...beside, ...air };
+    // A new cover of the committed state, prepared as a change of regions prepares it.
+    const renew = () =>
+      spatial.swap(new Set(spatial.retained.keys()), new AbortController().signal);
+    const until = async (done: () => boolean) => {
+      const end = Date.now() + 15000;
+      while (!done()) {
+        assert.ok(Date.now() < end, 'stalled');
+        await new Promise(setImmediate);
+      }
+    };
+    // `early` commits precede the new cover. `ground` is committed after its installation, and
+    // the shown cover draws it while the new one is prepared. A `stream` commits on every step.
+    const rows: {
+      early?: Ops[];
+      ground?: true;
+      stream?: true;
+      fail?: 'replay' | 'fence';
+    }[] = [
+      // The shown cover redraws a kept page between its comparison and publication.
+      { early: [[beside], [gone]] },
+      { ground: true, stream: true },
+      { ground: true, fail: 'replay' },
+      { ground: true, fail: 'fence' },
+    ];
+    for (const [i, { early, ground, stream, fail }] of rows.entries()) {
+      HostedWorker.held = undefined;
+      restore(empty);
+      apply([stack[0]!]);
+      await world.streamAround([-1, y, 0]);
+      // Every page as a new cover builds it, so the next one keeps them.
+      if (early) (await renew())(true);
+      const base = inputs();
+      const held: (() => void)[] = (HostedWorker.held = []);
+      early?.forEach((ops) => apply(ops));
+      const installs = HostedWorker.installs;
+      let commit: ((accepted: boolean) => void) | undefined;
+      let failure: unknown;
+      void renew().then(
+        (publish) => (commit = publish),
+        (error) => (failure = error),
+      );
+      await until(() => HostedWorker.installs > installs);
+      if (ground) apply(place);
+      // A queue for the shown cover, which holds it once the new one is ready.
+      if (stream) apply([beside]);
+      // The shown cover draws the oldest commit it has not drawn.
+      await until(() => held.length > 0);
+      held.shift()!();
+      await until(() => inputs().join() !== base.join());
+      const drawn = inputs().filter((page) => !base.includes(page));
+      const edited = () =>
+        !ground ||
+        (drawn.every((page) => inputs().includes(page)) && world.heightAt(-1, 0)! > height);
+      let steps = 0;
+      const step = async () => {
+        assert.ok(++steps < 200, `scenario ${i}: the new cover never arrived`);
+        if (stream) apply([steps % 2 ? beside : gone]);
+        const upload = gl.texSubImage2D;
+        if (fail === 'replay')
+          gl.texSubImage2D = () => {
+            throw new Error('upload refused');
+          };
+        held.shift()!();
+        await until(() => !!commit || !!failure || held.length > 0);
+        gl.texSubImage2D = upload;
+      };
+      await until(() => !!commit || !!failure || held.length > 0);
+      while (!commit && !failure) await step();
+      if (fail === 'fence') {
+        apply([beside]);
+        fences = 'refuse';
+        assert.throws(() => commit!(true));
+        fences = 'pass';
+      } else if (commit) commit(true);
+      assert.equal(!!failure, fail === 'replay', `scenario ${i}`);
+      // No frame from the swap on goes back behind what the screen had.
+      assert.ok(edited(), `scenario ${i} swapped`);
+      if (!ground) assert.deepEqual(inputs(), base, `scenario ${i}`);
+      // A refused cover leaves the shown one drawing its queue.
+      if (fail === 'replay') apply([beside]);
+      // The replay ends with the shown cover drawing what a new cover of this state draws.
+      let idle = false;
+      void world.streamAround([-1, y, 0]).then(() => (idle = true));
+      await until(() => {
+        assert.ok(edited(), `scenario ${i} replaying`);
+        held.splice(0).forEach((run) => run());
+        return idle;
+      });
+      HostedWorker.held = undefined;
+      const replayed = inputs();
+      if (early) continue;
+      (await renew())(true);
+      assert.deepEqual(inputs(), replayed, `scenario ${i} settled`);
+    }
+    // A cancelled or shown cover takes no later commit from the one it was to replace.
+    const proto = VoxelRuntime.prototype as unknown as {
+      open(previous?: { followers: Set<object> }): unknown;
+      follow(...commit: unknown[]): void;
+    };
+    const { open, follow } = proto;
+    let leader: { followers: Set<object> } | undefined,
+      passed = 0;
+    proto.open = function (previous) {
+      leader = previous ?? leader;
+      return open.call(this, previous);
+    };
+    proto.follow = function (...commit) {
+      passed++;
+      follow.apply(this, commit);
+    };
+    for (const [i, accepted] of [false, false, false, true].entries()) {
+      const publish = await renew();
+      passed = 0;
+      apply([i % 2 ? gone : beside]);
+      assert.equal(passed, 1, `cover ${i}`);
+      publish(accepted);
+      assert.equal(leader!.followers.size, 0, `cover ${i}`);
+    }
+    Object.assign(proto, { open, follow });
     restore(changed);
     world.setTimeStage('night');
     const lamp = world.getActiveNightLights().find((l) => l.id.includes('lamps'))!;
@@ -509,6 +748,10 @@ const checkHostedWorld: typeof hosted = async (root, banded) => {
   const [west, , north] = playableBounds!.min;
   const out = world.findPath([west - 8, north - 8], [west - 24, north - 8]);
   assert.equal(out.status, 'no-path', 'a tile beyond the bounds answers a query');
+  // Replaced pages that still wait for their fence leave with the world.
+  fences = 'wait';
+  void world.streamAround([100000, 100000, 100000]).catch(() => {});
+  while (fence.passed) await new Promise(setImmediate);
   world.dispose();
   assert.equal(world.stats().residentBytes, 0);
   assert.equal(held.size, 0, 'a released tile or its world holds on');

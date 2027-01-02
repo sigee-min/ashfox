@@ -339,6 +339,17 @@ impl Buckets {
         )
     }
 
+    /// A draw of no quads that every view and light keeps.
+    pub fn warm<M: Material>(&mut self, world: &mut World, material: Handle<M>) -> Entity {
+        let parts = (
+            self.select(world, 1),
+            MeshMaterial3d(material),
+            bevy::mesh::MeshTag::new(0),
+            bevy::camera::visibility::NoFrustumCulling,
+            Transform::default(),
+        );
+        world.spawn(parts).id()
+    }
     /// Create a culled draw for a nonempty material group.
     pub fn spawn<M: Material>(
         &mut self,
@@ -413,10 +424,14 @@ impl Buckets {
         let count = draw.counts[group];
         let bucket = self.select(world, draw.mesh_quads(group));
         let mut row = world.entity_mut(entity);
-        if let Some(mut plane) = row.get_mut::<FacePlane>() {
+        if let Some(mut plane) = row.get_mut::<FacePlane>()
+            && plane.reach != draw.reach(group)
+        {
             plane.reach = draw.reach(group);
         }
-        *row.get_mut::<bevy::mesh::MeshTag>().unwrap() = draw.tag(group);
+        row.get_mut::<bevy::mesh::MeshTag>()
+            .unwrap()
+            .set_if_neq(draw.tag(group));
         if let Some(bounds) = draw.bounds(group) {
             row.get_mut::<Aabb>().unwrap().set_if_neq(bounds);
         }
