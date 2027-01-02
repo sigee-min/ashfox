@@ -170,7 +170,7 @@ cargo check --no-default-features --locked
 cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo tree --no-default-features -e features | grep -E 'bevy_render|bevy_pbr|bevy_gltf|meshopt' # empty
 cargo run --example headless
-ASHFOX_REAL_EXPORT_DIR=/path/to/pack cargo test -p ashfox-bevy-foundation --features client --test glb real_cli_export_glb --locked -- --ignored --nocapture
+ASHFOX_REAL_EXPORT_DIR=/path/to/pack cargo test -p ashfox-bevy-foundation --features client --test foundation glb::real_cli_export_glb --locked -- --ignored --nocapture
 ASHFOX_REAL_EXPORT_DIR=/path/to/pack cargo test --features client --test conformance client_gltf_label_helper_and_exit_cleanup --locked -- --nocapture
 ASHFOX_REAL_EXPORT_DIR=/path/to/pack ASHFOX_CAPTURE_DIR=/tmp/ashfox-std-3444 \
   cargo run --features client --example world

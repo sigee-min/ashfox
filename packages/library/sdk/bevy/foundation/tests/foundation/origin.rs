@@ -1,12 +1,10 @@
 //! Headless public-API regression tests for floating-origin atomic rejection.
 
+use super::Log;
 use ashfox_bevy_foundation::origin::{OriginRejectionEvent as Rj, OriginShiftEvent as Sh};
 use ashfox_bevy_foundation::*;
-use bevy::ecs::{hierarchy::ChildOf, observer::On, resource::Resource, system::ResMut};
+use bevy::ecs::{hierarchy::ChildOf, observer::On, system::ResMut};
 use bevy::{MinimalPlugins, app::App, math::*, transform::components::Transform};
-
-#[derive(Resource)]
-struct Log<T>(Vec<T>);
 
 #[test]
 fn rejects_overflow_and_non_finite_without_partial_commit() {
