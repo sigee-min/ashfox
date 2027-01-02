@@ -424,6 +424,64 @@ function voxelInputs(
       );
   };
 }
+type VoxelShader = Pick<
+  THREE.WebGLProgramParametersWithUniforms,
+  'uniforms' | 'vertexShader' | 'fragmentShader'
+>;
+function excludeFixture(
+  shader: VoxelShader,
+  distanceMask: NonNullable<ReturnType<typeof voxelShadowMask>>,
+) {
+  shader.vertexShader = '#define VOXEL_FIXTURE\n' + shader.vertexShader;
+  shader.uniforms.voxelExcluded = distanceMask.mask;
+  shader.uniforms.voxelSource = distanceMask.fixture;
+  shader.fragmentShader =
+    `
+            in vec3 voxelLocal;
+            flat in vec3 voxelOutward;
+            uniform highp uvec4 voxelExcluded[32];
+            flat in int voxelFixture;
+            uniform int voxelSource;
+          ` +
+    shader.fragmentShader.replace(
+      /void main\s*\(\s*\)\s*\{/,
+      (m) =>
+        m +
+        `
+            if(voxelFixture>0 && voxelFixture==voxelSource)discard;
+            ivec3 c=ivec3(floor(voxelLocal-voxelOutward*.0001));
+            if(voxelFixture<0 && all(greaterThanEqual(c,ivec3(0)))&&all(lessThan(c,ivec3(16)))){
+              int i=c.x+16*c.z+256*c.y;
+              if((voxelExcluded[i>>7][(i>>5)&3] & (1u<<uint(i&31)))!=0u)discard;
+            }
+          `,
+    );
+}
+/** The fragment chunks a lit page replaces. */
+function voxelFragment(terrain: boolean, plants: boolean): [string, string][] {
+  const visibility = terrain ? '1.' : '(voxelTint.a<=0.?1.:voxelContact())';
+  const chunks: [string, string][] = [
+    [
+      '#include <color_fragment>',
+      `
+          #include <color_fragment>
+          diffuseColor.rgb*=voxelTint.rgb*${visibility};
+        `,
+    ],
+    [
+      '#include <lights_fragment_begin>',
+      `
+          // Leaves reflect no sky, as in the meshes of the same crowns.
+          if(voxelTint.a>1.5){material.specularColor=material.specularColorBlended=vec3(0.);material.specularF90=0.;}
+          #include <lights_fragment_begin>
+        `,
+    ],
+  ];
+  // The page shader has already tested the crossed pixels. Three's
+  // material-wide test would run again after ground relief and detail.
+  if (plants) chunks.push(['#include <alphatest_fragment>', '']);
+  return chunks;
+}
 function voxelPageProgram(
   material: THREE.Material,
   tables: VoxelTables,
@@ -439,7 +497,7 @@ function voxelPageProgram(
   const voxelUvScale = { value: getArraySurface(material)?.uvScale ?? 1 };
   const bridge = threeAdapter().materialHooks;
   const lighting = (terrain ? '' : '#define ASHFOX_VOXEL_SHELL\n') + voxelLighting;
-  const visibility = terrain ? '1.' : '(voxelTint.a<=0.?1.:voxelContact())';
+  const fragment = voxelFragment(terrain, plants);
   const vertex = voxelInputs(
     tables,
     surface,
@@ -463,59 +521,15 @@ function voxelPageProgram(
         if (shadow && cut) patchArrayCutout(shader, cut);
         // Plants are outside every shadow draw range.
         vertex(shader, terrain, shadow ? '' : plantDefine);
-        if (distanceMask) {
-          shader.vertexShader = '#define VOXEL_FIXTURE\n' + shader.vertexShader;
-          shader.uniforms.voxelExcluded = distanceMask.mask;
-          shader.uniforms.voxelSource = distanceMask.fixture;
-          shader.fragmentShader =
-            `
-            in vec3 voxelLocal;
-            flat in vec3 voxelOutward;
-            uniform highp uvec4 voxelExcluded[32];
-            flat in int voxelFixture;
-            uniform int voxelSource;
-          ` +
-            shader.fragmentShader.replace(
-              /void main\s*\(\s*\)\s*\{/,
-              (m) =>
-                m +
-                `
-            if(voxelFixture>0 && voxelFixture==voxelSource)discard;
-            ivec3 c=ivec3(floor(voxelLocal-voxelOutward*.0001));
-            if(voxelFixture<0 && all(greaterThanEqual(c,ivec3(0)))&&all(lessThan(c,ivec3(16)))){
-              int i=c.x+16*c.z+256*c.y;
-              if((voxelExcluded[i>>7][(i>>5)&3] & (1u<<uint(i&31)))!=0u)discard;
-            }
-          `,
-            );
-        }
+        if (distanceMask) excludeFixture(shader, distanceMask);
         if (shadow) return;
-        // The page shader has already tested the crossed pixels. Three's
-        // material-wide test would run again after ground relief and detail.
-        if (plants)
-          shader.fragmentShader = shader.fragmentShader.replace(
-            '#include <alphatest_fragment>',
-            '',
-          );
         shader.fragmentShader =
           plantDefine +
           lighting +
-          shader.fragmentShader
-            .replace(
-              '#include <color_fragment>',
-              `
-          #include <color_fragment>
-          diffuseColor.rgb*=voxelTint.rgb*${visibility};
-        `,
-            )
-            .replace(
-              '#include <lights_fragment_begin>',
-              `
-          // Leaves reflect no sky, as in the meshes of the same crowns.
-          if(voxelTint.a>1.5){material.specularColor=material.specularColorBlended=vec3(0.);material.specularF90=0.;}
-          #include <lights_fragment_begin>
-        `,
-            );
+          fragment.reduce(
+            (text, [chunk, body]) => text.replace(chunk, body),
+            shader.fragmentShader,
+          );
       },
     });
   }

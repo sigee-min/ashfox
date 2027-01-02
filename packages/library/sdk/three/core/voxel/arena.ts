@@ -243,6 +243,42 @@ class VoxelBank {
 // A page replacement changes the brick. Authored trim extending beyond it is
 // published separately by the exact carrier row that changed.
 const brickCasterBounds = new THREE.Box3(new THREE.Vector3(), new THREE.Vector3(16, 16, 16));
+/**
+ * Writes the quad ranges one draw leaves out: the spans no eye sees here, the near sprigs of a
+ * distant page and the panes before its trim. Returns the quads skipped before the panes.
+ */
+function voxelSkips(
+  gaps: Int32Array,
+  ends: Uint32Array,
+  base: number,
+  end: number,
+  visible: number,
+  sprigs: number,
+  near: number,
+  panes: number,
+) {
+  const last = ends[end - 1]!;
+  let skipped = 0,
+    cursor = 0;
+  for (let i = base; i < end; i++) {
+    const start = i ? ends[i - 1]! : 0;
+    // Sprigs face every eye, wherever the span before them faces.
+    const length = ends[i]! - start - (i === 17 ? sprigs : 0);
+    if (!length || visible & (1 << (i % 6))) continue;
+    gaps[cursor++] = start;
+    gaps[cursor++] = length;
+    skipped += length;
+  }
+  if (near) {
+    gaps[cursor++] = last - near;
+    gaps[cursor++] = near;
+  }
+  if (panes) {
+    gaps[cursor++] = last;
+    gaps[cursor] = panes;
+  }
+  return skipped + near;
+}
 /** Sprigs reach out of their cells, and the wind moves their tips. */
 const sprigCasterBounds = brickCasterBounds.clone().expandByScalar(0.5);
 const voxelInverse = new THREE.Matrix4();
@@ -484,30 +520,13 @@ class VoxelSlot {
       const first = base ? ends[base - 1]! : 0;
       const end = surface === 0 ? 6 : 18;
       const last = ends[end - 1]!;
-      let limit = last,
-        skipped = 0,
-        cursor = 0;
-      for (let i = base; i < end; i++) {
-        const start = i ? ends[i - 1]! : 0;
-        // Sprigs face every eye, wherever the span before them faces.
-        const length = ends[i]! - start - (i === 17 ? this.live.sprigs : 0);
-        if (!length || visible & (1 << (i % 6))) continue;
-        gaps[cursor++] = start;
-        gaps[cursor++] = length;
-        skipped += length;
-      }
-      const { near } = this.live;
-      if (surface === 2 && near && !this.nearby(camera, object.matrixWorld)) {
-        gaps[cursor++] = last - near;
-        gaps[cursor++] = near;
-        skipped += near;
-      }
+      const { near, sprigs, trim } = this.live;
+      const distant = surface === 2 && near && !this.nearby(camera, object.matrixWorld) ? near : 0;
       // Solid trim follows the packed quads, after panes.
-      if (surface !== 0 && this.live.trim?.opaque) {
-        gaps[cursor++] = last;
-        gaps[cursor] = ends[18]! - last;
-        limit += count - ends[18]!;
-      }
+      const solid = surface !== 0 && trim?.opaque;
+      const panes = solid ? ends[18]! - last : 0;
+      const skipped = voxelSkips(gaps, ends, base, end, visible, sprigs, distant, panes);
+      const limit = solid ? last + count - ends[18]! : last;
       geometry.setDrawRange(first * 6, (limit - first - skipped) * 6);
     };
   }
