@@ -129,7 +129,7 @@ function setStillCamera(csm: ThreeCsm, camera: THREE.Camera, lastProjection: THR
   // footprint. Updating the bound shaders without fade would rewrite their defines and program keys.
   const { fade } = csm;
   csm.fade = false;
-  (csm as unknown as { _updateShadowBounds(): void })._updateShadowBounds();
+  (csm as ThreeCsm & { _updateShadowBounds(): void })._updateShadowBounds();
   csm.fade = fade;
   lastProjection.copy(camera.projectionMatrix);
 }
