@@ -350,7 +350,15 @@ export const declaredBoxes: ShapeBuilder = (desc, _parsed, facing, _glow, trimTi
     ),
   );
 
-export const post = [{ from: [6.5, 0, 6.5], to: [9.5, 16, 9.5] }] as const;
+/** A 3-unit rod through the cell along the state's block axis; upright without one. */
+export const postBox = (axis: string | undefined): LocalBoxSpec => {
+  const along = axis === 'x' ? 0 : axis === 'z' ? 2 : 1;
+  const from: [number, number, number] = [6.5, 6.5, 6.5];
+  const to: [number, number, number] = [9.5, 9.5, 9.5];
+  from[along] = 0;
+  to[along] = 16;
+  return { from, to };
+};
 
 export const panel = [{ from: [0, 0, 14], to: [16, 16, 16] }] as const;
 
