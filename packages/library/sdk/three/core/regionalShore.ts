@@ -53,6 +53,7 @@ function shoreColumns(mesh: THREE.Mesh, tile: ShoreTile, block: number, side: nu
 export function createShoreUniforms() {
   const empty = new THREE.DataTexture(new Uint8Array(4), 1, 1);
   empty.needsUpdate = true;
+  const dry = new THREE.Vector4(0, 1, 0, 0);
   let clock: AshfoxShoreMap['clock'] | undefined;
   const uniforms = {
     uAshfoxShoreMap: { value: empty },
@@ -62,7 +63,7 @@ export function createShoreUniforms() {
         return clock?.value ?? 0;
       },
     },
-    uAshfoxShoreGrid: { value: new THREE.Vector4(0, 1, 0, 0) },
+    uAshfoxShoreGrid: { value: dry.clone() },
   };
   return {
     uniforms,
@@ -71,6 +72,11 @@ export function createShoreUniforms() {
       uniforms.uAshfoxShoreWaves.value = map.waves;
       uniforms.uAshfoxShoreMap.value = map.texture;
       uniforms.uAshfoxShoreGrid.value.copy(map.grid);
+    },
+    /** The world that gave the map is gone. */
+    clear() {
+      uniforms.uAshfoxShoreMap.value = empty;
+      uniforms.uAshfoxShoreGrid.value.copy(dry);
     },
     dispose: () => empty.dispose(),
   };

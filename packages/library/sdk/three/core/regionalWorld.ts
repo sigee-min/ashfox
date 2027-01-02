@@ -92,6 +92,7 @@ import {
 import { syncWorldRayState } from './worldRayState';
 import { updateWorldPomQuality } from './worldPomTier';
 import type {
+  AshfoxShoreMap,
   AshfoxWorldAtmosphere,
   AshfoxWorldStateMeta,
   AshfoxWorldTimeStage,
@@ -125,14 +126,14 @@ export class RegionalPresentation {
   readonly pending = new Map<string, AbortController>();
   readonly frames = new Map<
     AshfoxRegionalWorldHandle,
-    (dt: number, camera?: THREE.Camera) => void
+    { update: (dt: number, camera?: THREE.Camera) => void; shore: AshfoxShoreMap }
   >();
   selected?: string;
   update(dt: number, camera?: THREE.Camera) {
     const active = this.current;
-    if (active) this.frames.get(active)?.(dt, camera);
+    if (active) this.frames.get(active)?.update(dt, camera);
     for (const world of this.worlds.values())
-      if (world !== active) this.frames.get(world)?.(dt, camera);
+      if (world !== active) this.frames.get(world)?.update(dt, camera);
   }
   preparing?: Promise<void>;
   sky?: AshfoxWorldAtmosphere;
@@ -143,6 +144,11 @@ export class RegionalPresentation {
   }
   get current() {
     return this.selected === undefined ? undefined : this.worlds.get(this.selected);
+  }
+  /** The first placement lights the scene that its programs link for. A later one stays
+   * hidden until it enters, because the lights shown already hold the whole budget. */
+  leads(key: string) {
+    return !this.worlds.size && this.pending.keys().next().value === key;
   }
   balanceLights() {
     for (const world of this.worlds.values()) {
@@ -158,7 +164,7 @@ export class RegionalPresentation {
     if (this.selected === key) return true;
     this.selected = key;
     this.balanceLights();
-    this.raiseSky(world.root);
+    this.raiseSky(world);
     return true;
   }
   /** Loads into a placement's slot. The request that asked last wins, and the cover
@@ -195,7 +201,7 @@ export class RegionalPresentation {
       };
       worlds.set(key, world);
       this.selected ??= key;
-      if (this.current === world) this.raiseSky(world.root);
+      if (this.current === world) this.raiseSky(world);
       previous?.dispose();
       this.balanceLights();
       return world;
@@ -205,10 +211,11 @@ export class RegionalPresentation {
     }
   }
   /** The running sky follows the query root, also past the release of its last one. */
-  private raiseSky(root: THREE.Object3D) {
-    if (root === this.skyRoot || !this.sky) return;
-    this.skyRoot = root;
-    this.sky.attach(root);
+  private raiseSky(world: AshfoxRegionalWorldHandle) {
+    if (world.root === this.skyRoot || !this.sky) return;
+    this.skyRoot = world.root;
+    this.sky.attach(world.root);
+    this.sky.setShoreMap(this.frames.get(world)!.shore);
   }
   /** One sky serves every placement, so it ends only when none is shown or loading. */
   retireSky() {
@@ -404,7 +411,7 @@ export function regionalPlacementKey(placement: RegionalGridPlacement, name: str
   return key;
 }
 
-/** Puts a hidden root on its grid placement before anything reads its frame. */
+/** Puts a root on its grid placement before anything reads its frame. */
 function seatRegionalRoot(
   root: THREE.Group,
   name: string,
@@ -416,7 +423,6 @@ function seatRegionalRoot(
     root.rotation.y = (placement.turns * Math.PI) / 2;
     root.updateMatrixWorld();
   }
-  root.visible = false;
   root.name = name;
 }
 
@@ -527,6 +533,7 @@ class RegionalWorld {
     this.extent = extentOf(source.index);
     const { bm, heightMin, heightMax, min, max } = this.extent;
     seatRegionalRoot(this.root, `world_${world.id}`, options.placement, bm);
+    this.root.visible = options.presentation.leads(options.placementKey);
     const { timeStages, weatherPresets } = world.worldState;
     const snow = world.artDirection.palette[world.worldState.snowMaterial]!;
     this.worldState = {
@@ -917,7 +924,10 @@ class RegionalWorld {
         options.presentation.releaseSky = this.releaseSky;
         this.releaseSky = undefined;
       }
-      options.presentation.frames.set(handle, (dt, camera) => this.frame(dt, camera, false));
+      options.presentation.frames.set(handle, {
+        update: (dt, camera) => this.frame(dt, camera, false),
+        shore: this.shore.map,
+      });
       return handle;
     } catch (error) {
       await this.preparation?.catch(() => undefined);
@@ -1412,7 +1422,7 @@ class RegionalWorld {
     this.syncFixtures();
     this.bricks.sync(this.stream.shown());
     this.water.syncBinding();
-    if (this.shore.sync(this.draw.banks) && this.options.presentation.current === this.handle)
+    if (this.shore.sync(this.draw.banks) && this.options.presentation.skyRoot === this.root)
       this.atmosphere?.setShoreMap(this.shore.map);
     this.syncWaterAtmo();
     this.weather.markOcclusionDirty();

@@ -692,6 +692,7 @@ export function createAshfoxWorldAtmosphere(
     releaseRoot: (root) => {
       canopy.release(root);
       materials.releaseRoot(root);
+      if (root === worldRoot) shore.clear();
     },
     detach() {
       enabled = false;

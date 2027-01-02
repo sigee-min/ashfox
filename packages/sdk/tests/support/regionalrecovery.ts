@@ -120,13 +120,6 @@ export const regionalRecovery = async (): Promise<unknown> =>
         ok(!peer.root.parent && reload.root.parent && w.root.parent,'independent reload');
         rt.releaseWorld(placement.key);
         ok(!reload.root.parent && w.root.visible,'release');
-        // One sky serves both placements, also when the query region goes while the other loads.
-        const scene = new THREE.Scene(), lit = createAshfoxRuntime({ scene, renderer, fetchFn });
-        const load = (key) => lit.loadWorld('current.json', { placement:{ ...placement, key }, camera:cam, transcoder, quality:'mobile' });
-        await load('first'); const successor = load('second'); lit.releaseWorld('first');
-        eq(await successor, lit.queryWorld, 'successor takes over');
-        ok(scene.getObjectByName('ashfoxWorldAtmosphere'), 'sky outlives the query region');
-        lit.dispose(); ok(!scene.getObjectByName('ashfoxWorldAtmosphere'), 'last release ends the sky');
         const pick = () => w.pickBlock([48.5,30,60.5],[0,-40,0])?.blockId;
         const block = pick(), revision = w.revision.revision;
         ok(block, 'committed ground');

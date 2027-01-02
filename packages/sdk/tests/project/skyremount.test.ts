@@ -122,7 +122,14 @@ const run = async (): Promise<void> => {
         };
         const unopened = await rtA.loadWorld('current.json', { camera: cA, quality: 'high', transcoder, lighting: { maxLights: 2 } });
         const links = skyCompiles;
+        // One sky serves both placements, also when the query region goes while the other loads.
+        const load = rtA.loadWorld('current.json', { placement: { key: 'next', blocks: [8, 0, 0], turns: 1 }, camera: cA, quality: 'high', transcoder, lighting: { maxLights: 2 } });
         unopened.dispose();
+        const successor = await load;
+        eq(successor, rtA.queryWorld, 'successor takes over');
+        ok(sA.getObjectByName('ashfoxWorldAtmosphere'), 'sky outlives the query region');
+        successor.dispose();
+        ok(!sA.getObjectByName('ashfoxWorldAtmosphere'), 'last release ends the sky');
         eq(skyCompiles, links, 'closing before the first frame submits no sky programs');
         skyCompiles = 0;
         // The pictures of the cycles show the sky, not the light it bakes.
