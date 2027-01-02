@@ -1,3 +1,5 @@
+import * as os from 'node:os';
+import * as path from 'node:path';
 import { isMainThread, parentPort } from 'node:worker_threads';
 import { startPoolWorker } from '@ashfox/asset-build';
 import { waitForMeshoptEncoder } from '@ashfox/engine-core';
@@ -6,6 +8,13 @@ import { handleCliFailure } from './diagnostics';
 import { executeWorker, isPoolWorker } from './workerEntry';
 
 export { describeLanguage, type LanguageDescription } from '@ashfox/engine-core';
+
+const resolveWorkerEnv = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv | undefined => {
+  if (env.NODE_COMPILE_CACHE || env.NODE_DISABLE_COMPILE_CACHE || env.NODE_V8_COVERAGE) {
+    return undefined;
+  }
+  return { ...env, NODE_COMPILE_CACHE: path.join(os.tmpdir(), 'ashfox-compile-cache') };
+};
 
 const run = (): void => {
   const controller = new AbortController();
@@ -23,6 +32,7 @@ const run = (): void => {
     process.on('SIGTERM', cancel);
     const args = process.argv.slice(2);
     const command = args[0] ?? 'help';
+    const workerEnv = resolveWorkerEnv(process.env);
     void waitForMeshoptEncoder()
       .then(() =>
         dispatchCliCommand({
@@ -30,6 +40,7 @@ const run = (): void => {
           args,
           executable: __filename,
           signal: controller.signal,
+          ...(workerEnv ? { workerEnv } : {}),
         }),
       )
       .catch((error) => handleCliFailure(command, args, error))

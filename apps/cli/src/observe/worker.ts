@@ -18,10 +18,11 @@ const runObservationJob = async <T>(
   signal: AbortSignal,
   action: ObservationAction,
   sourceFile?: string,
+  workerEnv?: NodeJS.ProcessEnv,
 ): Promise<T> => {
   assertObservationActive(signal);
   const observe: ObservationJob = { snapshot: sealed, action };
-  const result = await runJob<T>(file, { observe }, signal).finally(() => {
+  const result = await runJob<T>(file, { observe }, signal, workerEnv).finally(() => {
     assertObservationActive(signal);
   });
   if (sourceFile && readObservationFileSnapshot(sourceFile).hash !== sealed.hash)
@@ -35,14 +36,16 @@ export const prepareWorker = (
   signal: AbortSignal,
   options?: PrepareOptions,
   sourceFile?: string,
+  workerEnv?: NodeJS.ProcessEnv,
 ): Promise<Prepared> =>
-  runObservationJob(file, sealed, signal, { kind: 'prepare', options }, sourceFile);
+  runObservationJob(file, sealed, signal, { kind: 'prepare', options }, sourceFile, workerEnv);
 
 export const checkWorker = (
   file: string,
   input: SourceInput,
   signal: AbortSignal,
   settings: AshfoxSettingsOverride | undefined,
+  workerEnv?: NodeJS.ProcessEnv,
 ): Promise<ObservationCheckResult> => {
   assertObservationActive(signal);
   return runObservationJob(
@@ -51,6 +54,7 @@ export const checkWorker = (
     signal,
     { kind: 'check', settings },
     input.file,
+    workerEnv,
   );
 };
 

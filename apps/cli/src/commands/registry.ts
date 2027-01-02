@@ -17,6 +17,7 @@ interface CliCommandContext {
   readonly args: readonly string[];
   readonly executable: string;
   readonly signal: AbortSignal;
+  readonly workerEnv?: NodeJS.ProcessEnv;
 }
 
 type CliCommandHandler = (context: CliCommandContext) => Promise<void> | void;
@@ -26,8 +27,10 @@ const CLI_COMMANDS: Readonly<Record<CliVerb, CliCommandHandler>> = Object.freeze
   'install-direct': runUpgrade,
   init: ({ args }) => runInitCommand(args),
   doctor: ({ args }) => runDoctorCommand(args),
-  check: ({ args, executable, signal }) => runCheckCommand(args, executable, signal),
-  render: ({ args, executable, signal }) => runMediaCommand(args, executable, signal),
+  check: ({ args, executable, signal, workerEnv }) =>
+    runCheckCommand(args, executable, signal, workerEnv),
+  render: ({ args, executable, signal, workerEnv }) =>
+    runMediaCommand(args, executable, signal, workerEnv),
   sound: ({ args, signal }) => runSoundCommand(args, signal),
   bake: ({ args, signal }) => runBakeCommand(args, signal),
   build: ({ args, executable, signal }) => runBuildCommand(args, executable, signal),

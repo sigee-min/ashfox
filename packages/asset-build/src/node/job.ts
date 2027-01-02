@@ -113,6 +113,7 @@ export const runJob = <T>(
   file: string | URL,
   workerData: unknown,
   signal?: AbortSignal,
+  env?: NodeJS.ProcessEnv,
 ): Promise<T> =>
   new Promise((resolve, reject) => {
     if (signal?.aborted) {
@@ -121,6 +122,7 @@ export const runJob = <T>(
     }
     const worker = new Worker(file, {
       workerData,
+      ...(env ? { env } : {}),
       resourceLimits: { maxOldGenerationSizeMb: 512 },
     });
     attachWorkerLifecycle(worker, resolve, reject, signal);
