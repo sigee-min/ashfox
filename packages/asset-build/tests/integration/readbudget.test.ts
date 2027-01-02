@@ -81,5 +81,45 @@ withTempDir('ashfox-read-budget-', (temp) => {
     (err: unknown) => err instanceof BuildFailure && err.code === 'source.budget',
   );
 
+  // 4. Source compiler identity tracks runtime JS, JSON, and voxel WASM across fresh processes.
+  const repo = path.resolve(__dirname, '../../../..'),
+    reg = path.join(repo, 'scripts/tests/tsRegister.js'),
+    [coA, coB] = [path.join(temp, 'co-a'), path.join(temp, 'co-b')],
+    links =
+      'node_modules packages/audio-core/src packages/engine-core/src packages/library/sdk/language packages/library/sdk/content',
+    copies =
+      'packages/asset-build/src packages/internal-contracts/src packages/library/sdk/spec packages/library/sdk/voxel-core/generated docs/public.json';
+  for (const dir of [coA, coB]) {
+    for (const r of links.split(' ')) {
+      fs.mkdirSync(path.dirname(path.join(dir, r)), { recursive: true });
+      fs.symlinkSync(path.join(repo, r), path.join(dir, r), 'junction');
+    }
+    for (const r of copies.split(' '))
+      fs.cpSync(path.join(repo, r), path.join(dir, r), { recursive: true });
+  }
+  const probe = (co: string, w = false): string => {
+    const code = `const d=require(${JSON.stringify(path.join(co, 'packages/asset-build/src/node/diskCache.ts'))}),c=d.createDiskCache(${JSON.stringify(co)},'t',{cacheDir:${JSON.stringify(path.join(temp, 'id-cache'))}}),k='p-'+c.fingerprint;${w ? `d.writeCacheJson(c,k,{ok:true});process.stdout.write('W')` : `process.stdout.write(d.readCacheJson(c,k,(v)=>typeof v==='object'&&v!==null)?'H':'M')`}`;
+    const r = spawnSync(process.execPath, ['-r', reg, '-e', code], { encoding: 'utf8' });
+    return r.status === 0 ? r.stdout : `ERR:${r.status}:${r.stderr.trim().slice(0, 120)}`;
+  };
+  assert.deepEqual([probe(coA, true), probe(coA), probe(coB)], ['W', 'H', 'H']);
+  const wasm = 'packages/library/sdk/voxel-core/generated/ashfox-voxel.wasm';
+  for (const [rel, op, want] of [
+    [wasm, 'edit', 'M'],
+    ['packages/internal-contracts/src/crc32.js', 'edit', 'M'],
+    ['packages/library/sdk/spec/regionalVectors.json', 'edit', 'M'],
+    ['docs/public.json', 'edit', 'M'],
+    ['packages/internal-contracts/src/_added.js', 'add', 'M'],
+    [wasm, 'unlink', 'ERR:'],
+    ['docs/public.json', 'unlink', 'ERR:'],
+  ] as const) {
+    const t = path.join(coA, rel),
+      orig = op === 'add' ? null : fs.readFileSync(t);
+    if (op === 'unlink') fs.unlinkSync(t);
+    else fs.writeFileSync(t, orig ? Buffer.concat([orig, Buffer.from('\n')]) : 'module.exports=1;');
+    const got = probe(coA);
+    assert.ok(want === 'ERR:' ? got.startsWith(want) : got === want, `${op} ${rel}: got ${got}`);
+    orig ? fs.writeFileSync(t, orig) : fs.unlinkSync(t);
+  }
   console.log('read budgets: bounded reader, diskCache, and stdlib boundary checks ok');
 });

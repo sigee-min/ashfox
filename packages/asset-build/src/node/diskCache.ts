@@ -18,6 +18,7 @@ import './nodeHash';
 import { noLinks } from './paths';
 
 import { BuildFailure, type Artifact, type DiskCacheContext } from '../bundle/contract';
+import { VOXEL_MODULE_PATH } from '../bundle/voxelModule';
 import { CACHE_SCHEMA_VERSION, type BlobLayout, type BinaryGuard } from './cacheSchema';
 import type { Guard } from './cacheShape';
 const BINARY_MAGIC = Buffer.from('ASHFCAC1', 'ascii');
@@ -56,20 +57,23 @@ export interface NodeBuildOptions {
   readonly offloadSingleTask?: boolean;
 }
 
-const collectTsFiles = (directory: string, out: string[]): void => {
-  if (!fs.existsSync(directory)) return;
+const COMPILER_SOURCE_EXT_RE = /\.(ts|js|json|wasm)$/u;
+
+const collectCompilerFiles = (directory: string, out: string[]): void => {
   const entries = fs
     .readdirSync(directory, { withFileTypes: true })
     .sort((a, b) => compareText(a.name, b.name));
   for (const entry of entries) {
     const full = path.join(directory, entry.name);
-    if (entry.isDirectory()) collectTsFiles(full, out);
-    else if (entry.name.endsWith('.ts') && !entry.name.endsWith('.d.ts')) out.push(full);
+    if (entry.isDirectory()) collectCompilerFiles(full, out);
+    else if (COMPILER_SOURCE_EXT_RE.test(entry.name) && !entry.name.endsWith('.d.ts'))
+      out.push(full);
   }
 };
 
 const hashCompilerSources = (assetBuildNodeDir: string): string => {
   const packagesRoot = path.resolve(assetBuildNodeDir, '../../..');
+  const repoRoot = path.resolve(packagesRoot, '..');
   const roots = [
     path.join(packagesRoot, 'asset-build/src'),
     path.join(packagesRoot, 'audio-core/src'),
@@ -79,12 +83,16 @@ const hashCompilerSources = (assetBuildNodeDir: string): string => {
     ...['spec', 'language', 'content'].map((part) => path.join(packagesRoot, 'library/sdk', part)),
   ];
   const files: string[] = [];
-  for (const root of roots) collectTsFiles(root, files);
+  for (const root of roots) collectCompilerFiles(root, files);
+  files.push(VOXEL_MODULE_PATH, path.join(repoRoot, 'docs/public.json'));
   const hash = crypto.createHash('sha256');
   for (const file of files) {
-    hash.update(path.relative(packagesRoot, file));
+    const content = fs.readFileSync(file);
+    hash.update(path.relative(repoRoot, file).replaceAll(path.sep, '/'));
     hash.update('\0');
-    hash.update(fs.readFileSync(file));
+    hash.update(String(content.byteLength));
+    hash.update('\0');
+    hash.update(content);
     hash.update('\0');
   }
   return hash.digest('hex');
