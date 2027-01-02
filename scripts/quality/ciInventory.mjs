@@ -162,6 +162,42 @@ function refresh(runs) {
   execFileSync('npx', ['prettier', ...style, '--write', file], { cwd: ROOT, stdio: 'inherit' });
 }
 
+/** Only the shard with the native file runs this step, so its success proves the suites ran. */
+export const NATIVE_STEP = 'Install pinned native wire toolchains for the assigned shard';
+
+/** Whether the record is a green run of this repository that ran every suite on the pushed tree. */
+export const isTestedRun = ({ run, behindBy, jobs }, { repo, tree, changed, checks }) =>
+  !changed.some((file) => file.startsWith('.github/')) &&
+  run.event === 'pull_request' &&
+  run.conclusion === 'success' &&
+  run.path === '.github/workflows/ci.yml' &&
+  run.head_repository.full_name === repo &&
+  run.head_commit.tree_id === tree &&
+  // The head holds the previous main, so the merge that GitHub ran is this same tree.
+  behindBy === 0 &&
+  checks.every((name) => jobs.some((job) => job.name === name && job.conclusion === 'success')) &&
+  jobs.some((job) =>
+    job.steps.some((step) => step.name === NATIVE_STEP && step.conclusion === 'success'),
+  );
+
+/** The run whose test result a main push takes over; the tested-tree action records it. */
+function takenRun(env, checks) {
+  try {
+    const record = JSON.parse(readFileSync(path.join(env.RUNNER_TEMP, 'tested-run.json'), 'utf8'));
+    const git = (...args) => execFileSync('git', args, { cwd: ROOT, encoding: 'utf8' }).trim();
+    const { ASHFOX_CI_BASE_SHA: base, ASHFOX_CI_HEAD_SHA: head } = env;
+    const pushed = {
+      repo: env.GITHUB_REPOSITORY,
+      tree: git('rev-parse', head + '^{tree}'),
+      changed: git('diff', '--no-renames', '--name-only', base, head, '--').split('\n'),
+      checks,
+    };
+    return isTestedRun(record, pushed) ? record.run : undefined;
+  } catch (error) {
+    console.log('No usable record of a tested run:', error.message);
+  }
+}
+
 export function currentShard() {
   if (process.argv[2] !== '--shard') throw new Error('Expected --shard');
   const tier = tierOf(process.env.GITHUB_EVENT_NAME);
@@ -175,11 +211,12 @@ else if (import.meta.main) {
   if (process.argv[2]) outputs = requirements(currentShard().job);
   else {
     const workflow = readFileSync('.github/workflows/ci.yml', 'utf8');
-    assertCheckRecords(workflow);
+    const taken = takenRun(process.env, assertCheckRecords(workflow));
+    if (taken) console.log('Tests of this tree passed in ' + taken.html_url);
     const selected = affected(changes(process.env));
     console.log('Affected workspaces', ...selected);
     outputs = {
-      suites: needsSuites(selected),
+      suites: !taken && needsSuites(selected),
       cache_families: JSON.stringify(assertWorkflowGuards(workflow), (_, value) =>
         value instanceof RegExp ? value.source : value,
       ),
