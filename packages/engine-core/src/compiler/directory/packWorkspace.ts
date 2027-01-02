@@ -34,6 +34,7 @@ import type { ModelCompileProduct } from './models';
 import { createPropLoader, type PropModule } from './propModels';
 import { compileDirectoryStructure } from './structure';
 import {
+  collectHookModuleClosure,
   createStructureCache,
   declaredFiles,
   readTopKind,
@@ -47,6 +48,8 @@ export interface WorkspaceModuleSource {
   readonly packModules?: WorldPackModules;
   /** Already solved within this immutable workspace and settings. */
   readonly preparedStructures?: (path: string) => CompiledObject | undefined;
+  /** Keeps a compiled structure under everything its compile reads. */
+  readonly solved?: (inputs: () => unknown, compile: () => CompiledObject) => CompiledObject;
   readonly configuration: string;
   readonly assetModules?: PreparedAssetModules;
   readonly files: readonly DirectoryFile[];
@@ -152,7 +155,8 @@ const compilerOf = (
       const products = loadModel(path);
       if (products.length === 0) throw new Error(`Missing model source: ${path}`);
       return { kind: 'model', product: products[0]! };
-    } else {
+    }
+    const compile = (): CompiledObject => {
       const { structure, variants, modelSources } = compileDirectoryStructure(
         filesByPath,
         path,
@@ -178,7 +182,18 @@ const compilerOf = (
         audit,
       };
       return { kind: 'structure', product, modelSources };
-    }
+    };
+    if (!source.solved) return compile();
+    // The declarations, the block settings and every module the file reaches, each by its text.
+    const inputs = () => [
+      source.configuration,
+      blocks,
+      key,
+      [...collectHookModuleClosure([path], filesByPath, packages)]
+        .sort()
+        .map((file) => [file, filesByPath.get(file)?.source ?? null]),
+    ];
+    return source.solved(inputs, compile);
   });
   return { packages, cache, ...store };
 };

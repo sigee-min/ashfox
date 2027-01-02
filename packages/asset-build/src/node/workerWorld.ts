@@ -21,6 +21,7 @@ import {
 } from '@ashfox/engine-core/exports/regional';
 import { BuildFailure } from '../bundle/contract';
 import { checkWorld, publishWorld } from './regionalBuild';
+import { regionalCache } from './regionalCache';
 import { sharedReader } from './sharedInput';
 import { resolveWorkerCount } from './workerPool';
 import type {
@@ -34,7 +35,11 @@ import type {
 // The pack reader owns diagnostic order and locations, even when a sibling
 // has already solved a referenced structure.
 const openStructures = sharedReader((source: StructureWorkspace) =>
-  openWorkspace({ ...source, evaluateStructureAudit: evaluateStructureQuality }),
+  openWorkspace({
+    ...source,
+    evaluateStructureAudit: evaluateStructureQuality,
+    solved: regionalCache(source.cache).solved,
+  }),
 );
 export const prepareStructures = (task: PrepareStructures): PreparedStructures => {
   const { compile } = openStructures(task.workspace);
@@ -74,6 +79,7 @@ export const runBuildWorldTask = async (
     {
       settings: task.settings,
       preparedStructures: (path) => preparedStructure(task.structures?.get(path)),
+      solved: regionalCache(cache, signal).solved,
       configuration: task.configuration,
       files: task.files,
       assetModules: task.assetModules,

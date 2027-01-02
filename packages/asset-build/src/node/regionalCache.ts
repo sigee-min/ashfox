@@ -1,5 +1,5 @@
 /** Verified results of regional encoders. Only immutable work crosses generations. */
-import { deserialize, serialize } from 'node:v8';
+import { deserialize, serialize, Serializer } from 'node:v8';
 import {
   contextReach,
   leafReach,
@@ -35,7 +35,20 @@ const regionalDigest = (value: unknown) =>
   );
 
 const counter = () => ({ hits: 0, misses: 0, rebuiltBytes: 0, elapsedMs: 0 });
-export const regionalCounters = () => ({ tile: counter(), archetype: counter(), layer: counter() });
+export const regionalCounters = () => ({
+  structure: counter(),
+  tile: counter(),
+  archetype: counter(),
+  layer: counter(),
+});
+
+/** Every array with a buffer of its own, so that a kept grid does not hold its whole entry. */
+const apart = (value: unknown): Buffer => {
+  const writer = new Serializer();
+  writer.writeHeader();
+  writer.writeValue(value);
+  return writer.releaseBuffer();
+};
 
 export const regionalCache = (disk: DiskCacheContext, signal?: AbortSignal) => {
   const stats = regionalCounters();
@@ -63,13 +76,19 @@ export const regionalCache = (disk: DiskCacheContext, signal?: AbortSignal) => {
     return found ?? undefined;
   };
   /** Counts a built result, keeps it and says the digest of its bytes. */
-  const keep = <T>(kind: Kind, inputs: unknown, value: T, size: number): string | undefined => {
+  const keep = <T>(
+    kind: Kind,
+    inputs: unknown,
+    value: T,
+    size: number,
+    pack: (value: T) => Buffer = serialize,
+  ): string | undefined => {
     signal?.throwIfAborted();
     stats[kind].misses++;
     stats[kind].rebuiltBytes += size;
     if (!disk.enabled) return undefined;
     const key = keyOf(kind, inputs);
-    const bytes = serialize(value);
+    const bytes = pack(value);
     const bytesDigest = digest(bytes);
     writeCacheBinary(disk, key, digest(key + bytesDigest), [bytes]);
     return bytesDigest;
@@ -91,9 +110,22 @@ export const regionalCache = (disk: DiskCacheContext, signal?: AbortSignal) => {
       stats[kind].elapsedMs += performance.now() - started;
     }
   };
+  /** A compiled structure; a fresh one is read back, so that both runs see the same value. */
+  const solved = <T>(inputs: () => unknown, compile: () => T): T => {
+    if (!disk.enabled) return compile();
+    const named = inputs();
+    const kept = recall<T>('structure', named);
+    if (kept) return kept.value;
+    const started = performance.now();
+    let bytes: Buffer | undefined;
+    const value = compile();
+    keep('structure', named, value, 0, (fresh) => (bytes = apart(fresh)));
+    stats.structure.elapsedMs += performance.now() - started;
+    return deserialize(bytes!) as T;
+  };
   // A disabled cache still counts what it builds, and names nothing.
   const identify = disk.enabled ? regionalDigest : () => '';
-  return { stats, reuse, recall, keep, identify };
+  return { stats, reuse, recall, keep, solved, identify };
 };
 
 export type RegionalCache = ReturnType<typeof regionalCache>;

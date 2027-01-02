@@ -143,19 +143,20 @@ interface Publication {
   readonly cache: DiskCacheContext;
   readonly jobs: number;
   readonly signal?: AbortSignal;
+  /** What this build has counted so far, where its structures were already read through it. */
+  readonly work?: ReturnType<typeof regionalCache>;
   /** Runs once every file is made, before the generation is named. */
   readonly check?: (warnings: Warnings) => void;
 }
 
 const prepareWorld = async (
   world: RegionalWorld,
-  { delivered, cache, signal }: Publication,
+  { delivered, cache, signal, work = regionalCache(cache, signal) }: Publication,
   jobs: ReturnType<typeof regionalJobs>,
 ) => {
   await waitForMeshoptEncoder();
   assertNotAborted(signal);
   const { input, plan, surfaces, scene, revision, objectOf, modelAt } = world.layOut();
-  const work = regionalCache(cache, signal);
 
   const modelOf = (
     built: Map<string, ReturnType<typeof regionalModel>>,
@@ -299,14 +300,15 @@ export const regionalSourceOf = (
 
 const snapshotWorld = (
   snapshot: Snapshot,
-  settings?: NodeBuildOptions['settings'],
-  signal?: AbortSignal,
+  settings: NodeBuildOptions['settings'],
+  signal: AbortSignal | undefined,
+  { solved }: ReturnType<typeof regionalCache>,
 ) => {
   const entryPath = path.relative(snapshot.root, snapshot.input).split(path.sep).join('/');
   return {
     entryPath,
     world: openRegionalWorld(
-      { ...regionalSourceOf(snapshot, entryPath, settings), signal },
+      { ...regionalSourceOf(snapshot, entryPath, settings), signal, solved },
       worldContent(),
     ),
   };
@@ -320,11 +322,12 @@ export const buildRegionalWorld = async (
   /** Refuses the build for what its plan warns of, before the generation is named. */
   accept?: (warnings: Warnings) => void,
 ): Promise<RegionalBuildResult> => {
-  const { entryPath, world } = snapshotWorld(snapshot, options?.settings, signal);
+  const cache = createDiskCache(snapshot.root, toolchain, options);
+  const work = regionalCache(cache, signal);
+  const { entryPath, world } = snapshotWorld(snapshot, options?.settings, signal, work);
   const { name } = world;
   const output = `${snapshot.config.build.directory}/worlds/${name}`;
   const root = contained(snapshot.root, output);
-  const cache = createDiskCache(snapshot.root, toolchain, options);
   // Declared entries are delivered products, so they decide which gates run.
   const entries = workspaceEntryDeclarations(snapshot.config)
     .map((entry) => entry.path)
@@ -364,6 +367,7 @@ export const buildRegionalWorld = async (
   const published = await publishWorld(root, world, {
     delivered: new Set(entries),
     cache,
+    work,
     jobs: resolveWorkerCount(Number.MAX_SAFE_INTEGER),
     signal,
     // As a bundle does, a generation is not named for sources that changed while it was built.

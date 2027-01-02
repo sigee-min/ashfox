@@ -1,7 +1,15 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
-import { buildRegionalWorld } from '../../../asset-build/src/node/regionalBuild';
+import { buildRegionalWorld, regionalSourceOf } from '../../../asset-build/src/node/regionalBuild';
+import { openWorkspace } from '../../src/compiler/directory/packWorkspace';
 import { readSnapshot } from '../../../asset-build/src/node/snapshot';
 import { publishRegional } from '../../../asset-build/src/bundle/regional/publish';
 import * as delivery from '../../src/export/targets/gltf/world/regional';
@@ -217,6 +225,68 @@ const reaches = () =>
     );
   });
 
+/** A compiled structure is kept until something its compile reads changes. */
+const solves = () =>
+  withDelivery(async (dir) => {
+    const root = realpathSync(dir);
+    mkdirSync(join(root, 'a'));
+    const write = (name: string, text: string) =>
+      writeFileSync(join(root, `a/${name}.ashfox`), text);
+    const names = ['a', 'b', 'm1', 'm2', 'm3'];
+    const modules = names.map((name) => ({ subpath: `./${name}`, path: `${name}.ashfox` }));
+    writeFileSync(join(root, '.ashfoxworkspace'), regionalWorkspaceConfig(modules, []));
+    const prefab = (module: string, imports: string, body: string) =>
+      write(
+        module,
+        `ashfox 1 module ${module} { ${imports}
+          export prefab Post { ${body} } }`,
+      );
+    const shared = (block: string) =>
+      prefab(
+        'm3',
+        `import "std/structure/block/solids" as solids; palette { top = solids.block_${block}; }`,
+        'set { at = (0b, 0b, 0b); block = top; }',
+      );
+    const house = (name: string, imports: string, places: string, height = 2) =>
+      write(
+        name,
+        `ashfox 1 structure ${name} { import "std/structure/block/solids" as solids; ${imports}
+          size = (3b, 5b, 3b); palette { wall = solids.block_oak_planks; }
+          box { from = (0b, 0b, 0b); to = (2b, ${height}b, 2b); block = wall; } ${places} }`,
+      );
+    const both = ['m1', 'm2'].map((m) => `import "./${m}.ashfox" as ${m};`).join(' ');
+    const places = ['m1', 'm2']
+      .map((m, at) => `place ${m}.Post { at = (${2 * at}b, 4b, 0b); rotate = 0; }`)
+      .join(' ');
+    for (const m of ['m1', 'm2'])
+      prefab(m, 'import "./m3.ashfox" as s;', 'place s.Post { at = (0b, 0b, 0b); rotate = 0; }');
+    shared('bricks');
+    house('a', both, places);
+    house('b', '', '');
+    const cache = createDiskCache(root, 'test', { cacheDir: join(root, 'kept') });
+    const compiled = () => {
+      const { solved, stats } = regionalCache(cache);
+      const snapshot = readSnapshot(join(root, '.ashfoxworkspace'));
+      const source = regionalSourceOf(snapshot, 'a/a.ashfox');
+      const { gridOf } = openWorkspace({ ...source, solved });
+      for (const name of ['a', 'b']) gridOf(`a/${name}.ashfox`);
+      return [stats.structure.misses, stats.structure.hits];
+    };
+    assert.deepEqual(compiled(), [2, 0]);
+    assert.deepEqual(compiled(), [0, 2]);
+    shared('stone_bricks');
+    assert.deepEqual(compiled(), [1, 1], 'a module behind two imports');
+    house('b', '', '', 3);
+    assert.deepEqual(compiled(), [1, 1], 'a parameter');
+    house('a', both, places, 3);
+    assert.deepEqual(compiled(), [1, 1], 'its own size');
+    for (const name of readdirSync(cache.directory)) {
+      const file = join(cache.directory, name);
+      writeFileSync(file, readFileSync(file).subarray(0, statSync(file).size - 1));
+    }
+    assert.deepEqual(compiled(), [2, 0], 'cut entries');
+  });
+
 registerTest(
   withDelivery(async (root) => {
     // The same fireplace is installed in the hall and available for new placements.
@@ -228,5 +298,6 @@ registerTest(
   })
     .then(ownWater)
     .then(reaches)
+    .then(solves)
     .then(() => workspace('reuse')),
 );

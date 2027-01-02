@@ -99,6 +99,7 @@ export type NonWorldWorkerTaskInput =
 
 /** What the structures of one world are solved in. */
 export interface StructureWorkspace extends SnapshotTaskBase {
+  readonly cache: DiskCacheContext;
   readonly settings?: AshfoxSettingsOverride;
 }
 export interface PrepareStructures {
