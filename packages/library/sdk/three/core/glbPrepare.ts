@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { WEATHER_TUNING } from '../../spec/ambient';
 import { applyWorldInitialLod0 } from './helpers';
 import { threeAdapter } from './adapter';
 import { VFX_RUNTIME_BLEND, type VfxRuntimeBlendMode } from '../../spec/vfx';
@@ -70,7 +71,18 @@ function prepareNode(obj: THREE.Object3D): void {
   if (mesh.isMesh && mesh.material) {
     if (Array.isArray(mesh.material)) {
       for (let i = 0; i < mesh.material.length; i += 1) prepareMaterial(mesh.material[i]!);
-    } else prepareMaterial(mesh.material);
+    } else {
+      prepareMaterial(mesh.material);
+      if (mesh.material.userData.ashfoxFlora?.windSway) {
+        // Wind displacement is in metres, quantized geometry is in local units.
+        const scale = mesh.getWorldScale(new THREE.Vector3());
+        const pad = WEATHER_TUNING.floraMaxAmp / Math.min(scale.x, scale.y, scale.z);
+        mesh.geometry.computeBoundingBox();
+        mesh.geometry.boundingBox!.expandByScalar(pad);
+        mesh.geometry.computeBoundingSphere();
+        mesh.geometry.boundingSphere!.radius += pad;
+      }
+    }
   }
   if ((obj as THREE.InstancedMesh).isInstancedMesh) {
     const inst = obj as THREE.InstancedMesh;

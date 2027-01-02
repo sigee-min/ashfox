@@ -268,17 +268,25 @@ export function visitTierRoots(
 
 export function visitTemplateMeshes(
   root: THREE.Object3D,
-  visit: (mesh: THREE.Mesh, offset: THREE.Matrix4) => void,
+  visit: (mesh: THREE.Mesh, offset: THREE.Matrix4, parent?: THREE.Object3D) => void,
+  chunk?: THREE.Group,
 ): void {
   root.updateMatrixWorld(true);
   const toRoot = root.matrixWorld.clone().invert();
-  const source = (obj: THREE.Object3D) => {
+  const source = (obj: THREE.Object3D, parent?: THREE.Object3D) => {
     const mesh = obj as THREE.Mesh;
-    if (mesh.isMesh) visit(mesh, toRoot.clone().multiply(mesh.matrixWorld));
+    if (mesh.isMesh) visit(mesh, toRoot.clone().multiply(mesh.matrixWorld), parent);
   };
   walkTemplateTiers(root, (obj, tier) => {
-    if (!obj.visible) return false;
-    if (tier === null) source(obj);
+    if (chunk && tier !== null && obj.parent && readAshfoxLodMeta(obj.parent)) {
+      chunk.userData.ashfoxLod = readAshfoxLodMeta(obj.parent);
+      const level = new THREE.Group();
+      level.userData = { ...obj.userData };
+      chunk.add(level);
+      source(obj, level);
+      for (const child of obj.children) child.traverseVisible((mesh) => source(mesh, level));
+    } else if (!obj.visible) return false;
+    else if (tier === null) source(obj);
     else if (tier === 0) obj.traverseVisible(source);
     return true;
   });

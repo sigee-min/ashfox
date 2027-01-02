@@ -1002,6 +1002,11 @@ fn client_gltf_label_helper_and_exit_cleanup() {
                 let data: serde_json::Value = serde_json::from_str(&extras.value).unwrap();
                 matches!(data["ashfoxTier"].as_u64(), Some(1 | 2))
             });
+            if let Some(range) = w.get::<bevy::camera::visibility::VisibilityRange>(mesh) {
+                assert!(visible.get());
+                assert_eq!(range.start_margin.start > 0., coarse.is_some());
+                continue;
+            }
             assert_eq!(visible.get(), coarse.is_none(), "planned={planned} {mesh}");
             if let Some(root) = coarse {
                 assert!(w.get::<bevy::light::NotShadowCaster>(root).is_some());

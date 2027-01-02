@@ -189,7 +189,6 @@ pub(crate) fn layered_material(
         extension: AshfoxWetExtension {
             params,
             physical: arrays.physical,
-            rooms: None,
             layer_base: Some(arrays.base.clone()),
             layer_mr: Some(arrays.mr.clone()),
             layer_normal: Some(arrays.normal.clone()),

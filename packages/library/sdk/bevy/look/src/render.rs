@@ -34,7 +34,7 @@ use bevy::app::{App, Plugin, Update};
 use bevy::asset::{AssetApp, AssetId, Assets, Handle};
 use bevy::camera::{
     Camera, ClearColorConfig, Exposure,
-    visibility::{Visibility, VisibilitySystems, VisibleEntities},
+    visibility::{Visibility, VisibilityRange, VisibilitySystems, VisibleEntities},
 };
 use bevy::color::{Color, LinearRgba};
 use bevy::core_pipeline::prepass::{DeferredPrepass, DepthPrepass};
@@ -181,7 +181,7 @@ enum Surface<'a> {
     Water(Option<usize>),
     Glass,
     Layered(&'a AshfoxLayerArrays, bevy::math::Vec4),
-    WetSolid(Option<EmissionOnly>),
+    WetSolid(Option<EmissionOnly>, bevy::math::Vec4),
     Standard,
 }
 
@@ -245,12 +245,16 @@ impl MaterialExtras {
             arrays.filter(|_| matches!(self.ashfox_array, Some(ArrayBinding::Archetype)))
         {
             Surface::Layered(arrays, self.flora.params())
+        } else if matches!(self.ashfox_role, Some(PlantRole::LeafBlock))
+            && self.ashfox_array.is_none()
+        {
+            Surface::WetSolid(None, self.flora.params())
         } else if !vegetation
             && self.ashfox_role.is_none()
             && self.ashfox_array.is_none()
             && matches!(alpha, AlphaMode::Opaque | AlphaMode::Mask(_))
         {
-            Surface::WetSolid(self.ashfox_emission_only)
+            Surface::WetSolid(self.ashfox_emission_only, bevy::math::Vec4::ZERO)
         } else {
             Surface::Standard
         }
@@ -300,24 +304,33 @@ impl AshfoxLookDiagnostics {
 
 const NO_SHADOW_ROLES: &[&str] = &["water", "flora_ground", "sky", "vfx", "canopy_mist"];
 
-fn parse_node_extras_flags(
-    extras: Option<&GltfExtras>,
-) -> (Option<u64>, Option<bool>, Option<String>) {
-    let Some(raw) = extras.map(|e| e.value.as_str()) else {
-        return (None, None, None);
-    };
-    let Ok(v) = serde_json::from_str::<serde_json::Value>(raw) else {
-        return (None, None, None);
-    };
-    let tier = v.get("ashfoxTier").and_then(serde_json::Value::as_u64);
-    let cast = v
-        .get("ashfoxCastShadow")
-        .and_then(serde_json::Value::as_bool);
-    let role = v
-        .get("ashfoxRole")
-        .and_then(serde_json::Value::as_str)
-        .map(ToOwned::to_owned);
-    (tier, cast, role)
+#[derive(Default, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SceneFlags {
+    ashfox_tier: Option<usize>,
+    ashfox_cast_shadow: Option<bool>,
+    ashfox_role: Option<String>,
+    ashfox_lod: Option<SceneLod>,
+}
+
+#[derive(Clone, Copy, serde::Deserialize)]
+struct SceneLod {
+    distances: [f32; 3],
+}
+
+impl SceneLod {
+    fn range(self, tier: usize) -> VisibilityRange {
+        let margin = |i| match self.distances.get(i).copied() {
+            Some(0.) => 0.0..0.0,
+            Some(d) => d * 0.95..d * 1.05,
+            None => f32::MAX..f32::MAX,
+        };
+        VisibilityRange {
+            start_margin: margin(tier),
+            end_margin: margin(tier + 1),
+            use_aabb: false,
+        }
+    }
 }
 
 /// Measurable counters proving handle reuse, change-only updates, and cleanup.
@@ -605,6 +618,7 @@ impl AshfoxMaterialCache {
         plan: &AshfoxLookPlan,
         wet: AshfoxWetnessState,
         emission: Option<EmissionOnly>,
+        flora: bevy::math::Vec4,
         stats: &mut AshfoxLookRenderStats,
         build: impl FnOnce() -> Option<StandardMaterial>,
     ) -> Option<Handle<AshfoxWetMaterial>> {
@@ -615,7 +629,11 @@ impl AshfoxMaterialCache {
         let mut base = build()?;
         base.emissive_exposure_weight = 1.;
         calibrate_standard_material(&mut base);
-        let mut layers = crate::wet_material::AshfoxLayerParams::default();
+        let mut layers = crate::wet_material::AshfoxLayerParams {
+            flora,
+            ..Default::default()
+        };
+        layers.flora.x *= plan.wind;
         if let Some(only) = emission {
             // A switch can cut these faces from the depth and shadow passes as well.
             if base.alpha_mode == AlphaMode::Opaque {
@@ -629,6 +647,7 @@ impl AshfoxMaterialCache {
             base,
             extension: AshfoxWetExtension {
                 params,
+                sway_amplitude: flora.x,
                 layers,
                 ..Default::default()
             },
@@ -1448,13 +1467,18 @@ fn sync_wet_materials(
             let gain = plan.emissive.stage_gain;
             let (end, image) = rooms.fields.binding(ck.key());
             // Dereferencing AssetMut mutably queues a full material rebuild, including layer tables.
+            let sway = current.sway_amplitude * plan.wind;
             if current.params != params
+                || (current.sway_amplitude > 0. && current.layers.flora.x != sway)
                 || current.layers.glow_gain != gain
                 || current.layers.room_end != end
                 || current.rooms != image
             {
                 let extension = &mut mat.extension;
                 extension.params = params;
+                if extension.sway_amplitude > 0. {
+                    extension.layers.flora.x = sway;
+                }
                 extension.layers.glow_gain = gain;
                 extension.layers.room_end = end;
                 extension.rooms = image;
@@ -1482,6 +1506,8 @@ fn on_world_instance_ready(
         Option<&AshfoxGltfMaterialSource>,
         Option<&MeshMaterial3d<StandardMaterial>>,
         Option<&GltfMaterialExtras>,
+        Option<&bevy::camera::primitives::Aabb>,
+        Option<&bevy::transform::components::Transform>,
     )>,
     gltf_materials: Res<Assets<GltfMaterial>>,
     mut std_materials: ResMut<Assets<StandardMaterial>>,
@@ -1505,14 +1531,41 @@ fn on_world_instance_ready(
         || plan.map(AshfoxWetnessState::from_plan).unwrap_or_default(),
         |w| *w,
     );
-    let mut stack = vec![(ready.entity, None, false, false)];
-    while let Some((entity, parent_cast, parent_no_role, parent_vegetation)) = stack.pop() {
-        let Ok((children, node_extra_opt, gltf_src_opt, mat_comp_opt, mat_extra_opt)) =
-            nodes.get(entity)
+    let mut stack = vec![(ready.entity, None, false, false, None, None, Vec3::ONE)];
+    while let Some((
+        entity,
+        parent_cast,
+        parent_no_role,
+        parent_vegetation,
+        parent_lod,
+        parent_tier,
+        parent_scale,
+    )) = stack.pop()
+    {
+        let Ok((
+            children,
+            node_extra_opt,
+            gltf_src_opt,
+            mat_comp_opt,
+            mat_extra_opt,
+            aabb,
+            transform,
+        )) = nodes.get(entity)
         else {
             continue;
         };
-        let (own_tier, own_cast, own_role) = parse_node_extras_flags(node_extra_opt);
+        let SceneFlags {
+            ashfox_tier: own_tier,
+            ashfox_cast_shadow: own_cast,
+            ashfox_role: own_role,
+            ashfox_lod,
+        } = node_extra_opt
+            .and_then(|e| serde_json::from_str(&e.value).ok())
+            .unwrap_or_default();
+        // Structure metadata belongs to the common parent. Actors put it on tier zero.
+        let lod = parent_lod.or(ashfox_lod.filter(|_| own_tier.is_none()));
+        let tier = own_tier.or(parent_tier);
+        let scale = parent_scale * transform.map_or(Vec3::ONE, |t| t.scale.abs());
         let eff_cast = own_cast.or(parent_cast);
         let eff_no_role = parent_no_role
             || own_role
@@ -1523,7 +1576,7 @@ fn on_world_instance_ready(
                 own_role.as_deref(),
                 Some("leaf_block" | "flora_ground" | "scatter_solid")
             );
-        if own_tier.is_some_and(|t| t >= 1) {
+        if lod.is_none() && own_tier.is_some_and(|t| t >= 1) {
             commands
                 .entity(entity)
                 .insert((Visibility::Hidden, NotShadowCaster));
@@ -1532,8 +1585,13 @@ fn on_world_instance_ready(
         }
         if let Some(children) = children {
             for &child in children.iter() {
-                stack.push((child, eff_cast, eff_no_role, vegetation));
+                stack.push((child, eff_cast, eff_no_role, vegetation, lod, tier, scale));
             }
+        }
+        if let (Some(lod), Some(tier)) = (lod, tier)
+            && (gltf_src_opt.is_some() || mat_comp_opt.is_some())
+        {
+            commands.entity(entity).insert(lod.range(tier));
         }
         let Some(plan) = plan else { continue };
         let gain = plan.emissive.stage_gain;
@@ -1670,13 +1728,24 @@ fn on_world_instance_ready(
                         ));
                 }
             }
-            Surface::WetSolid(emission) => {
+            Surface::WetSolid(emission, flora) => {
+                if flora.x > 0.
+                    && let Some(bounds) = aabb
+                {
+                    let mut padded = *bounds;
+                    // The shader displaces in world space after glTF dequantization.
+                    padded.half_extents += bevy::math::Vec3A::from(
+                        Vec3::splat(flora.x) / scale.max(Vec3::splat(f32::EPSILON)),
+                    );
+                    commands.entity(entity).insert(padded);
+                }
                 if let Some(h) = cache.get_or_insert_wet(
                     ck,
                     &mut wet_materials,
                     plan,
                     wet,
                     emission,
+                    flora,
                     &mut stats,
                     build,
                 ) {

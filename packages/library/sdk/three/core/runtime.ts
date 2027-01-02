@@ -8,6 +8,7 @@ import { registerFeedback } from './gameplay/feedback';
 import { bindModelStates, actorEngines, createActorInstance } from './actor';
 import { threeAdapter, type AshfoxGltfLoaderLike } from './adapter';
 import { cloneAshfoxScene, createInstancedGroup, createTemplateCache } from './assets';
+import { bindChunkFloraMeshes, releaseFloraDepthMaterials } from './worldFlora';
 import { createCrowdGroup } from './crowd';
 import { verifyGameBytes, applySpawnTransform, CAM_SCRATCH, resolveWorldPos } from './helpers';
 import { createHotReloadHandle } from './hotReload';
@@ -268,6 +269,7 @@ export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {
   const releaseSkyBake = registerSkyBakeOwner(opts.renderer);
   const playback = createServices(opts, getManifest, templates, fetchFn);
   const actors = new Set<AshfoxActor>();
+  const floraClock = { value: 0 };
   const instancedGroups = new Set<AshfoxInstancedGroup>();
   const crowds = new Set<AshfoxCrowdHandle>();
   const worlds = new Set<AshfoxRegionalWorldHandle>();
@@ -343,22 +345,20 @@ export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {
       templates.release(template);
       throw new Error('Ashfox runtime disposed');
     }
-    const raw = createInstancedGroup(
+    const group = createInstancedGroup(
       id,
       template,
       Math.max(0, Math.floor(count)),
       instOpts?.parent ?? opts.scene,
     );
-    let groupDisposed = false;
-    const group: AshfoxInstancedGroup = {
-      ...raw,
-      dispose() {
-        if (groupDisposed) return;
-        groupDisposed = true;
-        instancedGroups.delete(group);
-        raw.dispose();
-        templates.release(template);
-      },
+    const dispose = group.dispose;
+    const foliage = new Map<THREE.Material, THREE.Material>();
+    bindChunkFloraMeshes(group.root, floraClock, foliage, undefined, undefined, group.meshes);
+    group.dispose = () => {
+      if (!instancedGroups.delete(group)) return;
+      foliage.forEach((material) => material.dispose());
+      dispose();
+      templates.release(template);
     };
     instancedGroups.add(group);
     return group;
@@ -466,6 +466,7 @@ export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {
     ...handlers,
     ...services.feedback.impacts.register(loadImpacts),
     update(dt, cameraOrPos) {
+      floraClock.value += dt;
       const camPos = cameraOrPos ? resolveWorldPos(cameraOrPos, CAM_SCRATCH) : undefined;
       services.feedback.update(dt);
       for (const actor of actors) actor.update(dt, camPos);
@@ -488,7 +489,7 @@ export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {
       for (const a of [...actors]) a.dispose();
       actors.clear();
       for (const g of [...instancedGroups]) g.dispose();
-      instancedGroups.clear();
+      releaseFloraDepthMaterials(floraClock);
       for (const c of [...crowds]) c.dispose();
       crowds.clear();
       services.dispose();

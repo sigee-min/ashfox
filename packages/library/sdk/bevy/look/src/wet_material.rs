@@ -140,6 +140,8 @@ pub struct AshfoxWetExtension {
     /// Visible regional water pages shared with the ground.
     #[texture(116, filterable = false, visibility(fragment))]
     pub shore: Option<Handle<Image>>,
+    /// Unscaled wind amplitude for standalone foliage.
+    pub sway_amplitude: f32,
     /// Four logical slice addresses per uniform row.
     #[uniform(112)]
     pub physical: crate::layers::LayerMap,
@@ -438,6 +440,8 @@ fn sample_layer(in: VertexOutput) -> LayerSample {
 
 const WET_PREPASS_SOURCE: &str = r#"
 import bevy_pbr::prepass::io::VertexOutput;
+@if(VISIBILITY_RANGE_DITHER)
+import bevy_pbr::render::pbr_functions::visibility_range_dither;
 import bevy_pbr::render::{
     mesh_functions::get_tag, mesh_view_bindings::view,
     pbr_fragment::pbr_input_from_standard_material,
@@ -463,6 +467,8 @@ fn depth_alpha(in: VertexOutput) -> f32 {
 }
 
 fn cut(input: VertexOutput) {
+    @if(VISIBILITY_RANGE_DITHER)
+    visibility_range_dither(input.position, input.visibility_range_dither);
     var in = input;
     // A channel entry sits in vertex alpha; the cutoff must not read it as coverage.
     @if(ASHFOX_CHANNEL_ENTRIES && VERTEX_COLORS) { in.color.a = 1.0; }{BEFORE_SAMPLE}
@@ -503,6 +509,8 @@ fn fragment(in: VertexOutput) {
 pub type AshfoxWetMaterial = ExtendedMaterial<StandardMaterial, AshfoxWetExtension>;
 
 const WET_EXT_HEADER: &str = r#"
+@if(VISIBILITY_RANGE_DITHER)
+import bevy_pbr::render::pbr_functions::visibility_range_dither;
 import bevy_pbr::render::{
     forward_io::{VertexOutput, FragmentOutput},
     mesh_functions::get_tag,
@@ -577,6 +585,8 @@ fn fragment(
     vertex_output: VertexOutput,
     @builtin(front_facing) is_front: bool,
 ) -> FragmentOutput {
+    @if(VISIBILITY_RANGE_DITHER)
+    visibility_range_dither(vertex_output.position, vertex_output.visibility_range_dither);
     var in = vertex_output;
     @if(ASHFOX_CHANNEL_ENTRIES && VERTEX_COLORS) let channel_entry = u32(in.color.a * 255.0 + 0.5);
     @if(ASHFOX_CHANNEL_ENTRIES && VERTEX_COLORS) { in.color.a = 1.0; }{BEFORE_SAMPLE}
@@ -875,6 +885,7 @@ fn vertex(input: Vertex) -> VertexOutput {
     out.uv_b = v.uv_b;
     @if(!PREPASS_PIPELINE || NORMAL_PREPASS_OR_DEFERRED_PREPASS) {
         out.world_normal = mesh_functions::mesh_normal_local_to_world(v.normal, id);
+        @if(VERTEX_TANGENTS)
         out.world_tangent = mesh_functions::mesh_tangent_local_to_world(model, v.tangent, id);
     }
     @if(PREPASS_PIPELINE && MOTION_VECTOR_PREPASS)
