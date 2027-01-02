@@ -91,7 +91,15 @@ interface FoliageEmitCtx {
   readonly to: [number, number, number];
   readonly tiers: Map<string, number[]>;
   readonly uv1ByKey: Map<string, number[]>;
+  // The cell whose folds each quad belongs to or stands behind.
+  readonly cells: Map<string, number[]>;
 }
+
+const pushCell = ({ cells, grid }: FoliageEmitCtx, tile: string, [x, y, z]: Vec3) => {
+  let list = cells.get(tile);
+  if (!list) cells.set(tile, (list = []));
+  list.push((y * grid.size[2] + z) * grid.size[0] + x);
+};
 
 const emitFoliageFace = (
   ctx: FoliageEmitCtx,
@@ -156,6 +164,7 @@ function emitSprigs(ctx: FoliageEmitCtx, pos: Vec3, tile: string, solid: number,
     },
     () => {
       draft.indices.pushQuadIndices(draft.positions.length / 3 - 4, false);
+      pushCell(ctx, tile, pos);
     },
   );
   tiers.push(...levels);
@@ -179,12 +188,17 @@ function emitBacking(
     bit,
     axes: [axis, u, v],
   } = CUBE_FACE_FRAMES[dir];
-  const adjacent = (mask | solid) & bit ? undefined : crownExposure(ctx, [x + dx, y + dy, z + dz]);
+  const next = [x + dx, y + dy, z + dz] as const;
+  const adjacent = (mask | solid) & bit ? undefined : crownExposure(ctx, next);
   const strips = adjacent ? adjacent.mask & ~mask : 0;
   if (adjacent && !strips) return;
   writeSliceBounds(axis, pos[axis], pos[u], pos[v], 1, 1, ctx.hw, ctx.hd, ctx.from, ctx.to);
   const turn = leafTurn(ctx.grid.seed, x, y, z, dir);
-  const emit = () => emitFoliageFace(ctx, dir, closedLeafTile(tile), x, y, z, turn);
+  const closed = closedLeafTile(tile);
+  const emit = () => {
+    emitFoliageFace(ctx, dir, closed, x, y, z, turn);
+    pushCell(ctx, closed, adjacent ? next : pos);
+  };
   for (const side of DIRS6) {
     const {
       bit,
@@ -249,6 +263,7 @@ const packFoliageDrafts = (
   ctx: FoliageEmitCtx,
   atlas: ReturnType<typeof buildPackedStructureAtlases>,
   keep: number[],
+  cells: number[],
 ): StructureBakedBatch => {
   const positions: number[] = [];
   const normals: number[] = [];
@@ -266,6 +281,7 @@ const packFoliageDrafts = (
       frondCount = keep.length;
     }
     if (draft.indices.length === 0) continue;
+    for (const cell of ctx.cells.get(draft.tileId)!) cells.push(cell);
     const key = tileLayerKey('cutout', draft.tileId);
     const rect = atlas.rects.get(key)!;
     textureId = rect.textureId;
@@ -376,6 +392,7 @@ export const emitVoxelFoliageBatch = (
     to: [0, 0, 0],
     tiers: new Map(),
     uv1ByKey: new Map(),
+    cells: new Map(),
   };
   emitCrown(ctx);
   if (!ctx.store.batches.size) return;
@@ -385,46 +402,58 @@ export const emitVoxelFoliageBatch = (
   }));
   const atlas = buildPackedStructureAtlases(requests, catalog, blockSettings, 'struct_leaf_atlas');
   const tiers: number[] = [];
-  const near = packFoliageDrafts(ctx, atlas, tiers);
+  const cells: number[] = [];
+  const near = packFoliageDrafts(ctx, atlas, tiers, cells);
 
   return {
     near,
-    middle: crownSubset(near, tiers, 1),
-    far: crownSubset(near, tiers, 2),
+    middle: crownSubset(near, tiers, cells, 1),
+    far: crownSubset(near, tiers, cells, 2),
     textures: atlas.textures,
   };
 };
 
 // Folded wings are contiguous quads. Copy the surviving vertices unchanged,
-// including the rooted wind weights, before the shared closed shell.
+// including the rooted wind weights, before the shared closed shell. Where a
+// fold is gone the shell shows, so it takes over the mean light of those folds.
 function crownSubset(
   near: StructureBakedBatch,
   tiers: readonly number[],
+  cells: readonly number[],
   level: 1 | 2,
 ): StructureBakedBatch {
-  const wings = tiers.flatMap((tier, i) => (tier >= level ? [i] : []));
+  const wings: number[] = [];
+  const bared = new Map<number, [light: number, vertices: number]>();
+  for (const [i, tier] of tiers.entries()) {
+    if (tier >= level) {
+      wings.push(i);
+      continue;
+    }
+    let sum = bared.get(cells[i]!);
+    if (!sum) bared.set(cells[i]!, (sum = [0, 0]));
+    for (let j = 0; j < 12; j += 3) sum[0] += near.colors[i * 12 + j]!;
+    sum[1] += 4;
+  }
   const frondCount = wings.length;
   for (let i = tiers.length; i < near.indices.length / 6; i++) wings.push(i);
-  const select = (source: readonly number[], stride: number, gain = 1) => {
-    const values: number[] = [];
-    for (const i of wings) {
-      const scale = i < tiers.length ? 1 : gain;
-      for (let j = 0; j < stride; j++) values.push(source[i * stride + j]! * scale);
-    }
-    return values;
-  };
+  const select = (source: readonly number[], stride: number) =>
+    wings.flatMap((i) => source.slice(i * stride, (i + 1) * stride));
+  const colors = select(near.colors, 12);
+  for (let i = frondCount; i < wings.length; i++) {
+    const light = bared.get(cells[wings[i]!]!);
+    if (light) colors.fill(light[0] / light[1], i * 12, (i + 1) * 12);
+  }
   const indices: number[] = [];
   for (let i = 0; i < wings.length; i++) {
     const a = i * 4;
     indices.push(a, a + 1, a + 2, a, a + 2, a + 3);
   }
-  // As the exterior thins, the visible backing represents sunlit foliage.
   return {
     ...near,
     frondCount,
     positions: select(near.positions, 12),
     normals: select(near.normals, 12),
-    colors: select(near.colors, 12, level === 1 ? 10 : 14),
+    colors,
     uvs: select(near.uvs, 8),
     uv1: select(near.uv1!, 8),
     indices,
