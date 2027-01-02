@@ -43,6 +43,12 @@ registerTest(
       axis_x = [0b, 0b]; axis_z = [6b, -6b]; floor = [2b, 3b]; }`),
     );
     const { files } = await worldGenerationFiles(slopeHalls(), { jobs: 1 });
+    const four = await worldGenerationFiles(slopeHalls(), { jobs: 4 });
+    assert.deepEqual(
+      four.files.map(({ path, bytes }) => [path, Buffer.from(bytes)]),
+      files.map(({ path, bytes }) => [path, Buffer.from(bytes)]),
+      'one small world emits equal bytes with 1 and 4 jobs',
+    );
     const read = (name: string) => Buffer.from(files.find((f) => f.path.endsWith(name))!.bytes);
     const { header, tiles } = readRegionalIndex(read(REGIONAL_INDEX_FILE).toString());
     const tile = [...tiles.values()].find((t) => !t.level && t.x === 0 && t.z === -1)!;

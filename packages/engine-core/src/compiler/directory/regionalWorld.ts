@@ -158,6 +158,8 @@ export const readRegionalWorld = (source: RegionalWorldSource) => {
     intent,
     packs: loaded,
     objectOf: (path): ObjectSource => {
+      const file = path.split('#')[0]!;
+      if (readTopKind(file, read(file) ?? '', cache.topKinds) === 'structure') return gridOf(path);
       const object = compile(path);
       if (object.kind === 'structure') return object.product.grid;
       const { model, hooks } = object.product;

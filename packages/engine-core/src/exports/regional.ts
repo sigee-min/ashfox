@@ -16,12 +16,14 @@ export { resolveRegionalViews } from '../export/regionalViews';
 export {
   checkRegionalStructures,
   contextReach,
+  encodeStructureArchetype,
   layerMips,
   leafReach,
   runRegionalJob,
   structureArchetype,
   writeRegional,
   type BuiltTile,
+  type EncodedStructureArchetype,
   type KeptLeaf,
   type RegionalContext,
   type RegionalEncoder,
@@ -31,6 +33,7 @@ export {
   type RegionalPool,
   type RegionalReport,
   type RegionalWrite,
+  type StructureArchetypeRequest,
 } from '../export/targets/gltf/world/regional';
 export { waitForMeshoptEncoder } from '../export/targets/gltf/mesh/meshopt';
 export {

@@ -51,8 +51,12 @@ export const openRegionalWorld = (source: RegionalWorldSource, content: WorldCon
       return { file: found.file, object, actions };
     };
     const revision = world.dependencies.digest;
+    const sourceOf = (id: string) => {
+      const found = sources.get(id);
+      return found ? { file: found.file, isStructure: 'voxels' in found.object } : undefined;
+    };
     /** `modelAt` compiles the file of a model that stands in a structure. */
-    return { input, plan, surfaces, scene, revision, objectOf, modelAt: compile };
+    return { input, plan, surfaces, scene, revision, objectOf, sourceOf, modelAt: compile };
   };
   const { name } = world.intent;
   return {

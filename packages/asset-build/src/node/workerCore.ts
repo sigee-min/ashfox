@@ -42,6 +42,7 @@ import './nodeHash';
 import type { GroundReply, GroundTask } from '../bundle/regional/gate';
 import type { TerrainEncodeRequest, TerrainEncodeResponse } from './terrainEncodeWorker';
 import type { SharedInput } from './sharedInput';
+import type { EncodedStructureArchetype } from '@ashfox/engine-core/exports/regional';
 import type { RegionalTileReply, RegionalTileTask } from './regionalTileTask';
 
 export type TargetExportSpec = DeliveryTarget & Readonly<{ directory: string }>;
@@ -111,6 +112,30 @@ export interface PrepareStructures {
 export interface PreparedStructures {
   readonly kind: 'prepare-structures';
   readonly bytes: number;
+}
+export interface EncodeStructureArchetypeTask {
+  readonly kind: 'encode-structure-archetype';
+  readonly id: string;
+  readonly file: string;
+  readonly delivered: boolean;
+  readonly layers: readonly number[];
+  readonly editable: boolean;
+  readonly clustered: boolean;
+  readonly definitions: readonly (readonly [
+    string,
+    { readonly id: string; readonly state: number },
+  ])[];
+  readonly cache: DiskCacheContext;
+}
+export interface EncodeStructureArchetypeReply {
+  readonly kind: 'encode-structure-archetype';
+  readonly encoded: EncodedStructureArchetype;
+  readonly stats: {
+    readonly hits: number;
+    readonly misses: number;
+    readonly rebuiltBytes: number;
+    readonly elapsedMs: number;
+  };
 }
 export interface BuildWorldTaskInput extends TargetTaskBase {
   readonly packModules: ReturnType<BuildModuleGraph['packs']>;
@@ -228,7 +253,12 @@ export const projectCheckReply = (
 export const soundBuild = { 'build-sound': runBuildSoundTask };
 
 export type WorkerTaskInput =
-  EntryWorkerTaskInput | RegionalTileTask | GroundTask | TerrainEncodeRequest | PrepareStructures;
+  | EntryWorkerTaskInput
+  | RegionalTileTask
+  | GroundTask
+  | TerrainEncodeRequest
+  | PrepareStructures
+  | EncodeStructureArchetypeTask;
 type Reply<T extends WorkerTaskInput> = T extends PrepareStructures
   ? PreparedStructures
   : T extends TerrainEncodeRequest
@@ -237,7 +267,9 @@ type Reply<T extends WorkerTaskInput> = T extends PrepareStructures
       ? GroundReply
       : T extends RegionalTileTask
         ? RegionalTileReply
-        : NonWorldWorkerTaskResult;
+        : T extends EncodeStructureArchetypeTask
+          ? EncodeStructureArchetypeReply
+          : NonWorldWorkerTaskResult;
 type Handler<T extends WorkerTaskInput> = (
   task: T,
   signal?: AbortSignal,
@@ -323,6 +355,10 @@ function* replyByteViews(value: Reply<WorkerTaskInput>): IterableIterator<Uint8A
       return;
     case 'encode-layer':
       yield value.bytes;
+      return;
+    case 'encode-structure-archetype':
+      for (const part of value.encoded.fragments) yield part.bytes;
+      if (value.encoded.voxels) yield* value.encoded.voxels.slices;
       return;
     case 'build-regional-tile':
       // Only the receiving walk retains the tile. Pool jobs have no edit history.

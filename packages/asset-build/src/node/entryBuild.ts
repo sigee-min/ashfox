@@ -345,54 +345,53 @@ const stageStructures = async (
     const workspace = shareInput(source);
     for (const path of unsolved) paths.set(path, workspace);
   }
-  const products = new Map<string, string>();
-  const tasks: PrepareStructures[] = [];
+  const ordered: [string, string][] = [];
   const workers = resolveWorkerCount(paths.size);
-  // Free the compiler isolates before the world opens its tile pool. A
-  // short final batch stays on the same workers as the preceding solves.
-  const pool = createWorkerPool(executor.workerModulePath, 1, signal, workers, workers > 1);
+  // Free the compiler isolates before the world opens its tile pool.
+  const pool = createWorkerPool(executor.workerModulePath, workers, signal, workers, workers > 1);
   const budget = 512 * 1024 * 1024;
   let held = 0;
   // Cold reserve per product covers the observed 35-structure census
   // (about 12 MiB heap and 5 MiB typed storage per structure).
   let peak = 18 * 1024 * 1024;
-  const flush = async () => {
-    const replies = await pool.run(tasks, (task) => executor.executeWorkerTask(task), signal);
-    assertNotAborted(signal);
-    for (const [i, reply] of replies.entries()) {
-      const task = tasks[i]!;
-      products.set(task.path, task.destination);
-      peak = Math.max(peak, reply.bytes);
-    }
-    tasks.length = 0;
-    held = 0;
-  };
+  const inFlight = new Set<Promise<void>>();
   try {
     for (const [path, workspace] of paths) {
       assertNotAborted(signal);
-      const task: PrepareStructures = {
-        kind: 'prepare-structures',
-        path,
-        destination: join(root, String(products.size + tasks.length)),
-        workspace,
-      };
+      const destination = join(root, String(ordered.length));
+      ordered.push([path, destination]);
+      const task: PrepareStructures = { kind: 'prepare-structures', path, destination, workspace };
       const input = workspace.bytes.byteLength;
       // Snapshot, decoded geometry and texture data, and the serialization buffer.
-      if (tasks.length && (tasks.length === workers || held + input + 3 * peak > budget))
-        await flush();
-      if (input + 3 * peak > budget)
+      while (inFlight.size > 0 && (inFlight.size >= workers || held + input + 3 * peak > budget)) {
+        await Promise.race(inFlight);
+        assertNotAborted(signal);
+      }
+      const reserve = input + 3 * peak;
+      if (reserve > budget)
         throw new BuildFailure(
           'output.budget',
           'Structure worker input exceeds the build budget',
           3,
         );
-      tasks.push(task);
-      held += input + 3 * peak;
+      held += reserve;
+      const run = pool
+        .run([task], (one) => executor.executeWorkerTask(one), signal)
+        .then(([reply]) => {
+          peak = Math.max(peak, reply!.bytes);
+        })
+        .finally(() => {
+          held -= reserve;
+          inFlight.delete(run);
+        });
+      inFlight.add(run);
     }
-    if (tasks.length) await flush();
-    return products;
+    await Promise.all(inFlight);
+    assertNotAborted(signal);
+    return new Map(ordered);
   } finally {
     await pool.close();
+    await Promise.allSettled(inFlight);
   }
 };
 
