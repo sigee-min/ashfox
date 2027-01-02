@@ -826,6 +826,18 @@ class RegionalWorld {
     return batch;
   }
 
+  /** Producer hooks go on before the link. A later hook makes the first frame link again. */
+  private link(
+    holder: THREE.Object3D,
+    batch: THREE.Object3D,
+    camera: THREE.Camera,
+    direct = false,
+  ) {
+    this.producers?.hookGi(holder);
+    if (direct) this.programs.surface(batch, camera);
+    this.programs.start(batch, camera, !!this.post);
+  }
+
   /** Starts the programs of new objects before the frame that first draws them. */
   private compile(holder: THREE.Object3D): void {
     if (!this.attachedCamera || this.programs.disposed) return;
@@ -834,8 +846,7 @@ class RegionalWorld {
     const entry = holder === this.root && !this.entered;
     const batch = entry ? this.occupiedMeshes() : holder;
     const camera = this.attachedCamera;
-    this.producers?.hookGi(holder);
-    this.programs.start(batch, camera, !!this.post);
+    this.link(holder, batch, camera);
     if (!this.entered && this.post) this.programs.prime(batch, camera);
     if (holder === this.root) {
       if (this.entered) this.draw.reach(resolveCameraWorldPosition(camera, this.cameraPosition));
@@ -1232,9 +1243,8 @@ class RegionalWorld {
       // Settlement can resize a batch or bring its other relief material into view.
       const batch = this.occupiedMeshes();
       // A host can also draw the settled scene directly to its canvas.
-      this.programs.surface(batch, camera);
+      this.link(batch, batch, camera, true);
       if (this.sky) this.programs.surface(this.sky, camera);
-      this.programs.start(batch, camera, true);
       this.programs.track(this.lighting.compilePointShadows(this.options.renderer, batch, camera));
       await this.programs.linked();
       return this.stats();

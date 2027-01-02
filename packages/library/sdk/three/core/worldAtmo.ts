@@ -124,18 +124,13 @@ function setStillCamera(csm: ThreeCsm, camera: THREE.Camera, lastProjection: THR
   const projectionChanged = !lastProjection.equals(camera.projectionMatrix);
   csm.camera = camera;
   if (!projectionChanged) return;
+  csm.updateFrustums();
   // Three's CSM constructs its frusta before fade is enabled. Match that initial capture
-  // footprint while updating the already-bound shaders with the new projection uniforms.
-  const fade = csm.fade;
+  // footprint. Updating the bound shaders without fade would rewrite their defines and program keys.
+  const { fade } = csm;
   csm.fade = false;
-  csm.updateFrustums();
-  const bounds = csm.lights.map(({ shadow: { camera: c } }) => [c.left, c.right, c.top, c.bottom]);
+  (csm as unknown as { _updateShadowBounds(): void })._updateShadowBounds();
   csm.fade = fade;
-  csm.updateFrustums();
-  csm.lights.forEach(({ shadow: { camera: c } }, i) => {
-    [c.left, c.right, c.top, c.bottom] = bounds[i]!;
-    c.updateProjectionMatrix();
-  });
   lastProjection.copy(camera.projectionMatrix);
 }
 
