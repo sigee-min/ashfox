@@ -41,7 +41,7 @@ const assertBundleParity = (actual: CompiledBundle, expected: CompiledBundle): v
 const cacheFiles = (dir: string): string[] =>
   fs
     .readdirSync(dir)
-    .filter((n) => /\.(bin|json)$/u.test(n))
+    .filter((n) => /\.ashfox-(bin|json)$/u.test(n))
     .sort()
     .map((n) => path.join(dir, n));
 
@@ -102,9 +102,49 @@ withTempDir('ashfox-cache-meta-', async (temp) => {
     }
   });
 
+  // Checkouts that share one directory reuse each other's entries and remove only their own files.
+  {
+    const shared = path.join(temp, 'shared-cache');
+    const env = { sdk: options.sdk, settings: options.settings };
+    process.env.ASHFOX_CACHE_DIR = shared;
+    const other = fixture(path.join(temp, 'elsewhere', 'checkout'), 'build');
+    const builds = await Promise.all(
+      [snapshot, other].map((s) => compileNodeBundle(s, TOOLCHAIN, undefined, env)),
+    );
+    assertBundleParity(builds[1]!, baseline);
+    const kept = cacheFiles(shared);
+    const bytes = () => kept.map((file) => digest(fs.readFileSync(file)));
+    const before = bytes();
+    const diverged = fixture(path.join(temp, 'diverged'), 'check');
+    await compileNodeBundle(diverged, TOOLCHAIN, undefined, env);
+    assert.deepEqual(bytes(), before, 'another workspace replaces no entry');
+    const all = cacheFiles(shared);
+    const third = fixture(path.join(temp, 'third'), 'build');
+    assertBundleParity(await compileNodeBundle(third, TOOLCHAIN, undefined, env), baseline);
+    await compileNodeBundle(snapshot, TOOLCHAIN, undefined, env);
+    assert.deepEqual(cacheFiles(shared), all, 'a warm build in any checkout writes no entry');
+    assert.equal(fs.existsSync(path.join(third.root, '.ashfox-cache')), false);
+
+    const named = ['notes.json', '.ashfox-tmp-1-live.part', '.ashfox-tmp-1-dead.part'].map((name) =>
+      path.join(shared, name),
+    );
+    for (const file of named) fs.writeFileSync(file, '{}');
+    fs.utimesSync(named[2]!, 0, 0);
+    process.env.ASHFOX_CACHE_BUDGET_MB = '0';
+    await compileNodeBundle(snapshot, TOOLCHAIN, undefined, env);
+    delete process.env.ASHFOX_CACHE_BUDGET_MB;
+    assert.deepEqual(named.map(fs.existsSync), [true, true, false]);
+    assert.deepEqual(cacheFiles(shared), []);
+
+    process.env.ASHFOX_CACHE_DIR = 'relative';
+    await assert.rejects(checkNodeSnapshot(diverged), { code: 'cache.directory' });
+    await checkNodeSnapshot(diverged, undefined, { noCache: true });
+    delete process.env.ASHFOX_CACHE_DIR;
+  }
+
   // 2. Corrupted cache files fail closed and rebuild cleanly with full parity.
   for (const file of files)
-    fs.writeFileSync(file, file.endsWith('.json') ? '{"corrupt":1}' : 'BAD');
+    fs.writeFileSync(file, file.endsWith('.ashfox-json') ? '{"corrupt":1}' : 'BAD');
   const recovered = await compileNodeBundle(snapshot, TOOLCHAIN, undefined, options);
   assertBundleParity(recovered, baseline);
 
@@ -175,7 +215,7 @@ withTempDir('ashfox-cache-meta-', async (temp) => {
   const legacyKey = `buildid-${digest(structSnap.configuration)}-${filesDigest}-${fixedCache.fingerprint}`;
   fs.writeFileSync(unrelatedPath, JSON.stringify({ keep: true }));
   fs.writeFileSync(
-    path.join(planDir, `${legacyKey}.json`),
+    path.join(planDir, `${legacyKey}.ashfox-json`),
     JSON.stringify({
       sourceHash: `sha256:${'0'.repeat(64)}`,
       buildKey: `sha256:${'1'.repeat(64)}`,
@@ -254,7 +294,7 @@ withTempDir('ashfox-cache-meta-', async (temp) => {
       ['mod-v5', '{"ok":false}'],
       ['mod-v5', 'BAD'],
     ]) {
-      fs.writeFileSync(path.join(planDir, `${version}-${set}-fixed-fp.json`), entry!);
+      fs.writeFileSync(path.join(planDir, `${version}-${set}-fixed-fp.ashfox-json`), entry!);
       assert.deepEqual(await verdict(() => planWorkspaceExecution(snap, fixedCache)), expected);
     }
   }

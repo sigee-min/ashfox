@@ -55,8 +55,8 @@ export const resolveBuildOptions = (
 };
 
 /**
- * Immutable per-file results, indexed by content key. The index is rebuilt from the current
- * snapshot's keys only, so it stays bounded by the workspace instead of growing per edit.
+ * Immutable per-file results, one entry for each content, so that workspaces which share a cache
+ * directory add to it without replacing each other's.
  */
 export const indexFiles = <T>(
   files: readonly DirectoryFile[],
@@ -65,22 +65,17 @@ export const indexFiles = <T>(
   valid: Guard<Record<string, T>>,
   compute: (file: DirectoryFile) => T | undefined,
 ): ReadonlyMap<string, T> => {
-  const indexKey = `${name}-${cache?.fingerprint}`;
-  const cached = (cache && readCacheJson(cache, indexKey, valid)) ?? {};
-  const nextIndex: Record<string, T> = {};
   const values = new Map<string, T>();
-  let dirty = false;
   for (const file of files) {
     const fileKey = cache?.enabled ? digest(`${file.path}\u0000${file.source}`) : file.path;
-    const hit = Object.hasOwn(cached, fileKey) ? cached[fileKey] : undefined;
+    const key = `${name}-${fileKey}-${cache?.fingerprint}`;
+    const kept = cache && readCacheJson(cache, key, valid);
+    const hit = kept && Object.hasOwn(kept, fileKey) ? kept[fileKey] : undefined;
     const value = hit ?? compute(file);
     if (value === undefined) continue;
-    dirty ||= hit === undefined;
-    nextIndex[fileKey] = value;
+    if (hit === undefined && cache) writeCacheJson(cache, key, { [fileKey]: value });
     values.set(file.path, value);
   }
-  dirty ||= Object.keys(cached).length !== values.size;
-  if (dirty && cache) writeCacheJson(cache, indexKey, nextIndex);
   return values;
 };
 

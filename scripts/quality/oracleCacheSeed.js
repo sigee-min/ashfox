@@ -23,7 +23,7 @@ const isProductInput = (file) =>
     file,
   );
 
-const CACHE_ENTRY_RE = /\.(json|bin)$/u;
+const CACHE_ENTRY_RE = /\.ashfox-(json|bin)$/u;
 const PRODUCT_KIND_DOMAIN = Object.freeze({
   model: 'models',
   sprite: 'sprites',
@@ -43,7 +43,7 @@ const linkOrCopy = (src, dest) => {
 
 /** Classifies a cache entry file to its owning showcase domain, or `'shared'` for metadata. */
 const classifyCacheDomain = (cacheDir, fileName) => {
-  if (!fileName.endsWith('.bin')) return 'shared';
+  if (!fileName.endsWith('.ashfox-bin')) return 'shared';
   const meta = readBinaryEnvelope(path.join(cacheDir, fileName))?.meta;
   if (!meta || typeof meta !== 'object' || Array.isArray(meta)) return null;
   if (typeof meta.productKind === 'string' && PRODUCT_KIND_DOMAIN[meta.productKind]) {
@@ -90,7 +90,7 @@ const hydrateDomainCaches = (domainCacheRoot, cacheDir, domains) => {
     for (const [fileName, size] of [...listCacheEntries(dir)].sort()) {
       if (size > remaining || fs.existsSync(path.join(cacheDir, fileName))) continue;
       if (
-        fileName.endsWith('.bin')
+        fileName.endsWith('.ashfox-bin')
           ? !classifyCacheDomain(dir, fileName)
           : size > cacheEntryLimitBytes('json')
       )

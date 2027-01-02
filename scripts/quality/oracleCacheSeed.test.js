@@ -61,14 +61,14 @@ try {
   diskCache.writeCacheBinary(cache, 'stale-new', { ok: true, byteCount: 64 }, [new Uint8Array(64)]);
   // Warm mtime throttling: the hit was used seconds ago, so reading it leaves its mtime alone,
   // while one stale entry is newer than every touched entry. Mtimes cannot pick the seed.
-  setMtime(path.join(dir, 'hit.json'), 10_000);
-  setMtime(path.join(dir, 'stale-old.json'), 3_600_000);
+  setMtime(path.join(dir, 'hit.ashfox-json'), 10_000);
+  setMtime(path.join(dir, 'stale-old.ashfox-json'), 3_600_000);
   const restored = listCacheEntries(dir);
   assert.deepEqual([...restored.keys()].sort(), [
-    'hit.json',
-    'rewrite.json',
-    'stale-new.bin',
-    'stale-old.json',
+    'hit.ashfox-json',
+    'rewrite.ashfox-json',
+    'stale-new.ashfox-bin',
+    'stale-old.ashfox-json',
   ]);
 
   const logDir = startTouchLog(env);
@@ -77,17 +77,17 @@ try {
   diskCache.writeCacheJson(cache, 'rewrite', rewritten);
   diskCache.writeCacheBinary(cache, 'fresh', { ok: true, byteCount: 32 }, [new Uint8Array(32)]);
   delete process.env[env];
-  assert.ok(fs.statSync(path.join(dir, 'hit.json')).mtimeMs < Date.now() - 5_000);
+  assert.ok(fs.statSync(path.join(dir, 'hit.ashfox-json')).mtimeMs < Date.now() - 5_000);
 
   // A concurrent worker thread logs to its own file; entries of other caches are ignored.
   fs.writeFileSync(
     path.join(logDir, 'touch-1-7.log'),
-    `${path.join(dir, 'hit.json')}\n${path.join(scratch, 'other', 'x.json')}\n`,
+    `${path.join(dir, 'hit.ashfox-json')}\n${path.join(scratch, 'other', 'x.ashfox-json')}\n`,
   );
   assert.deepEqual([...readTouchedEntries(logDir, dir)].sort(), [
-    'fresh.bin',
-    'hit.json',
-    'rewrite.json',
+    'fresh.ashfox-bin',
+    'hit.ashfox-json',
+    'rewrite.ashfox-json',
   ]);
 
   // Main push trims to exactly the touched entries, whatever their mtimes.
@@ -96,7 +96,11 @@ try {
     finishSeed({ cacheDir: dir, logDir, restored, budgetBytes: 768 * MIB, trim: true, log: out }),
     true,
   );
-  assert.deepEqual(fs.readdirSync(dir).sort(), ['fresh.bin', 'hit.json', 'rewrite.json']);
+  assert.deepEqual(fs.readdirSync(dir).sort(), [
+    'fresh.ashfox-bin',
+    'hit.ashfox-json',
+    'rewrite.ashfox-json',
+  ]);
   assert.match(out.lines.log[1], /cache seed 3 entries .*restore 4 entries/u);
   assert.match(out.lines.log[1], /2 hits, 1 written, 0 evicted; 2 stale .*exact warm no$/u);
   assert.equal(fs.existsSync(logDir), false);
@@ -147,10 +151,10 @@ assert.deepEqual(
   classifySeed({
     restored: new Map(),
     after: new Map(),
-    touched: new Set(['missing.bin']),
+    touched: new Set(['missing.ashfox-bin']),
     budgetBytes: 8,
   }).problems,
-  ['1 touched entries were evicted (missing.bin)'],
+  ['1 touched entries were evicted (missing.ashfox-bin)'],
 );
 
 // Per-domain cache classification, staging, and hydration roundtrip (#1081).
@@ -200,12 +204,12 @@ try {
   });
   const dir = cache.directory;
   const meta = { ok: true, byteCount: 8 };
-  const target = path.join(dir, 'entry.bin');
+  const target = path.join(dir, 'entry.ashfox-bin');
   const restore = (bytes) =>
     withEnv('ASHFOX_CACHE_BUDGET_MB', String(bytes / MIB), () =>
       hydrateDomainCaches(bounds, path.join(bounds, 'restored'), ['packs']),
     );
-  assert.equal(classifyCacheDomain(dir, 'entry.bin'), null);
+  assert.equal(classifyCacheDomain(dir, 'entry.ashfox-bin'), null);
   assert.equal(restore(100).size, 0);
   diskCache.writeCacheBinary(cache, 'entry', meta, [new Uint8Array(8)]);
   const raw = fs.readFileSync(target);
@@ -218,13 +222,13 @@ try {
   for (const bytes of invalid) {
     fs.writeFileSync(target, bytes);
     assert.equal(diskCache.readCacheBinary(cache, 'entry', validateOggEntry), null);
-    assert.equal(classifyCacheDomain(dir, 'entry.bin'), null);
+    assert.equal(classifyCacheDomain(dir, 'entry.ashfox-bin'), null);
     assert.equal(restore(100).size, 0);
   }
   fs.writeFileSync(target, raw);
   assert.equal(restore(raw.length - 1).size, 0);
   diskCache.writeCacheBinary(cache, 'second', meta, [new Uint8Array(8)]);
-  assert.deepEqual(restore(raw.length), new Map([['entry.bin', raw.length]]));
+  assert.deepEqual(restore(raw.length), new Map([['entry.ashfox-bin', raw.length]]));
   const restored = { ...cache, directory: path.join(bounds, 'restored') };
   assert.deepEqual(diskCache.readCacheBinary(restored, 'entry', validateOggEntry)?.meta, meta);
   assert.equal(diskCache.readCacheBinary(restored, 'second', validateOggEntry), null);

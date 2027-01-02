@@ -161,6 +161,27 @@ SIGINT or SIGTERM cancels ongoing work and preserves the previous selected build
 A final synchronous publication can already have completed when cancellation
 arrives. The CLI never rolls back a completed successful publication.
 
+## Build cache
+
+`check` and `build` keep compiled results in `.ashfox-cache` inside the workspace. Several checkouts
+can share one directory instead. Name it by an absolute path in every shell that builds:
+
+```sh
+export ASHFOX_CACHE_DIR="$HOME/.cache/ashfox"
+export ASHFOX_CACHE_BUDGET_MB=4096
+```
+
+An existing checkout needs nothing else; its old `.ashfox-cache` can be deleted. A `cacheDir` passed
+in code wins over `ASHFOX_CACHE_DIR`, which wins over the workspace directory. An empty variable
+counts as unset. A relative path or a path through a symbolic link stops the build. `--no-cache`,
+`noCache` and `ASHFOX_NO_CACHE=1` win over all of them: nothing is read, created or removed.
+
+Entries are named by their inputs and the compiler that made them, not by the checkout, so share only
+between checkouts you trust. When the directory outgrows `ASHFOX_CACHE_BUDGET_MB` (768 by default),
+the entries used longest ago go first. One set of the showcase is about 388 MB, and each different
+compiler version keeps its own set: allow about 4096 for ten checkouts. Only the cache's own
+`*.ashfox-json` and `*.ashfox-bin` files and its abandoned temporary files are ever removed.
+
 ## Render media views
 
 For 3D worlds, choose a camera with `--camera portrait_subject`. Repeat `--camera-set key=value` for `fov`, `focus` or `ev`. See [observation](observe.md) for camera examples.
