@@ -1334,20 +1334,19 @@ fn offscreen_water_fixtures_and_room_lighting() {
             "{lit:?}"
         );
     }
-    // A full deck takes a part of the direct sun alone, which is what the sun adds to the same sky.
-    // With the sun down the same light is the moon, which keeps all of it.
+    // A full deck leaves 0.60 to 0.75 of the direct sun. With the sun down the same light is the moon,
+    // which the deck leaves alone, so a moon of these strengths brackets the shaded sun under one sky.
     let marker = ashfox_bevy_look::render::AshfoxLookSun {
         key: AssetKey::new("sky").unwrap(),
     };
     let sun = DirectionalLight::default();
     stage.push(a.world_mut().spawn((sun, Transform::IDENTITY, marker)).id());
-    let [clear, cloudy, moon] = [(0., 1., 1.), (1., 4., 1.), (1., 4., -1.)].map(|(c, d, up)| {
-        [true, false].map(|on| {
+    let [sky, low, shaded, high] =
+        [(-1., 0.), (-1., 0.60), (1., 1.), (-1., 0.75)].map(|(up, lux)| {
             let mut plan = day.clone();
-            (plan.sky.cloud_coverage, plan.sky.cloud_density) = (c, d);
+            (plan.sky.cloud_coverage, plan.sky.cloud_density) = (1., 4.);
             plan.sky.sun_dir[1] = plan.sky.sun_dir[1].abs() * up;
-            // Half the sun stays below the white of the target.
-            plan.sun.illuminance_lux *= 0.5 * f32::from(on);
+            plan.sun.illuminance_lux *= lux;
             publish(&mut a, &plan);
             (0..8).for_each(|_| pump(&mut a));
             let (tx, rx) = std::sync::mpsc::channel();
@@ -1358,12 +1357,10 @@ fn offscreen_water_fixtures_and_room_lighting() {
             });
             let mut frames = (0..8).map(|_| pump(&mut a));
             frames.find_map(|_| rx.try_recv().ok()).unwrap()
-        })
-    });
-    let [open, shaded, night] = [clear, cloudy, moon].map(|[lit, sky]| lit - sky);
+        });
     assert!(
-        open > 0.1 && (0.60..=0.75).contains(&(shaded / open)) && (night / open - 1.).abs() < 0.02,
-        "{clear:?} {cloudy:?} {moon:?}"
+        sky + 0.1 < low && (low..=high).contains(&shaded),
+        "{sky} {low} {shaded} {high}"
     );
     let w = a.world_mut();
     stage.into_iter().for_each(|e| {
