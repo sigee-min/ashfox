@@ -14,8 +14,9 @@ import { digest } from '../shared/digest';
 import { readCacheBinary, writeCacheBinary } from './diskCache';
 
 /** V8 may encode equal arrays differently after warmup. Hash their values and
- * the exact bytes of typed views, independently of backing allocation. */
-const regionalDigest = (value: unknown) =>
+ * the exact bytes of typed views, independently of backing allocation. The entries
+ * of a map or set are hashed one by one: together they outgrow the longest string. */
+const regionalDigest = (value: unknown): string =>
   digest(
     JSON.stringify(value, (_, item: unknown) => {
       if (typeof item === 'bigint') return ['BigInt', String(item)];
@@ -23,7 +24,8 @@ const regionalDigest = (value: unknown) =>
         const bytes = new Uint8Array(item.buffer, item.byteOffset, item.byteLength);
         return [item.constructor.name, digest(bytes)];
       }
-      if (item instanceof Map || item instanceof Set) return [item.constructor.name, ...item];
+      if (item instanceof Map || item instanceof Set)
+        return [item.constructor.name, ...Array.from(item, regionalDigest)];
       // Emitter ownership and geometry provenance can be symbol properties.
       if (item && typeof item === 'object') {
         const keys = Object.getOwnPropertySymbols(item);
