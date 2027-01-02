@@ -160,9 +160,12 @@ withTempDir('ashfox-cache-meta-', async (temp) => {
     const { write } = process.stderr;
     let told = '';
     process.stderr.write = (chunk) => !!(told += chunk);
-    pruneDiskCache(shared);
-    process.stderr.write = write;
-    delete process.env.ASHFOX_CACHE_BUDGET_MB;
+    try {
+      pruneDiskCache(shared);
+    } finally {
+      process.stderr.write = write;
+      delete process.env.ASHFOX_CACHE_BUDGET_MB;
+    }
     assert.match(told, /^ashfox: .*over the budget of 0 MB;.*\n$/u);
     assert.deepEqual(fs.readdirSync(shared.directory).sort(), [
       live,
