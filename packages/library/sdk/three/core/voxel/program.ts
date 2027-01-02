@@ -7,6 +7,7 @@ import { pointSources } from '../regionalCasters';
 import { threeAdapter } from '../adapter';
 import { getArraySurface, getArrayCutout, patchArrayCutout } from '../arraySurface';
 import { bindGbufferProgram } from '../postGbuffer';
+import { LEAF_BLOCK_WIND } from '../worldLeafBlock';
 import { clusterIds } from '../post/motion';
 
 interface VoxelSource {
@@ -27,21 +28,42 @@ interface VoxelTables {
   voxelSupport?: { value: THREE.DataTexture };
   voxelRows: { value: THREE.DataTexture };
   voxelLight: { value: THREE.DataTexture };
+  /** Every sprig of a crown, two texels each. */
+  voxelSprigs: { value: THREE.DataTexture | null };
 }
 const voxelDeclarations = `
 #define ASHFOX_VOXEL_CORNERS
 uniform float voxelUvScale;
-#ifdef ASHFOX_PLANTS
+#if defined(ASHFOX_PLANTS) || defined(ASHFOX_SPRIGS)
 uniform float voxelTime;
+uniform vec3 voxelWind;
+#endif
+#ifdef ASHFOX_PLANTS
 uniform vec3 voxelPage;
 uniform float voxelKept;
-uniform vec3 voxelWind;
 out float voxelRise;
 flat out float voxelGround;
 // The eye in brick space and the block top the plant stands on.
 flat out vec4 voxelStand;
 #endif
-uniform ivec2 voxelGaps[7];
+#ifdef ASHFOX_SPRIGS
+uniform highp usampler2D voxelSprigs;
+uvec4 sprigTexel(int i){return texelFetch(voxelSprigs,ivec2(i&63,i>>6),0);}
+// Signed 10-bit parts of a block from the cell centre, turned in quarters.
+vec3 sprigPoint(uint n,uint yaw){
+  vec3 p=vec3(ivec3(uvec3(n<<22u,n<<12u,n<<2u))>>22)/511.;
+  for(uint i=0u;i<yaw;i++)p=vec3(-p.z,p.y,p.x);
+  return p;
+}
+vec3 sprigNormal(uint n,uint yaw){
+  vec2 e=vec2(ivec2(uvec2(n<<24u,n<<16u))>>24)/127.;
+  vec3 v=vec3(e.x,1.-abs(e.x)-abs(e.y),e.y);
+  if(v.y<0.)v.xz=(1.-abs(v.zx))*vec2(v.x<0.?-1.:1.,v.z<0.?-1.:1.);
+  for(uint i=0u;i<yaw;i++)v=vec3(-v.z,v.y,v.x);
+  return normalize(v);
+}
+#endif
+uniform ivec2 voxelGaps[8];
 #ifdef VOXEL_TRIM
 uniform highp sampler2D voxelTrim;
 uniform int voxelCount;
@@ -70,6 +92,7 @@ flat out int voxelFixture;
 out vec3 voxelLocal;
 flat out vec3 voxelOutward;
 flat out vec3 voxelAxis;
+// A negative sky for trim, one for a block, two for a sprig and the wall behind it.
 out vec4 voxelTint;
 `;
 const voxelVertex = `
@@ -77,7 +100,7 @@ const voxelVertex = `
 voxelFixture=-1;
 #endif
 int quad=gl_VertexID>>2;
-for(int i=0;i<7;i++){
+for(int i=0;i<8;i++){
   ivec2 gap=voxelGaps[i];
   if(gap.y==0 || quad<gap.x)break;
   quad+=gap.y;
@@ -121,7 +144,20 @@ if(quad>=voxelCount){
 int firstQuadRow=int(texelFetch(voxelRows,ivec2(0),0).g);
 uvec2 record=voxelRecord(quad,firstQuadRow);
 uint edgeBits=record.x, cuts=record.y;
-bool edge=(edgeBits>>30u)==3u;
+#ifdef ASHFOX_SPRIGS
+bool sprig=(edgeBits>>29u)==7u;
+vec3 sprigCell=vec3(uvec3(edgeBits,edgeBits>>8u,edgeBits>>4u)&15u);
+if(sprig){
+  // It stands for one whole side of its cell, which gives its material and light.
+  uint side=cuts&7u, high=side&1u;
+  uvec3 at=uvec3(sprigCell)<<6u;
+  at[side>>1u]+=63u*high;
+  record=uvec2(at.x|at.y<<10u|at.z<<20u|(side>>1u)<<30u,(cuts&0xffe00000u)|high<<20u|64575u);
+}
+#else
+const bool sprig=false;
+#endif
+bool edge=!sprig && (edgeBits>>30u)==3u;
 if(edge){
   quad-=int(edgeBits&8191u);
   record=voxelRecord(quad,firstQuadRow);
@@ -195,7 +231,7 @@ if((face.y&64u)!=0u){
   voxelLocal=position;
 }
 #endif
-if((face.y&1u)!=0u){
+if(!sprig && (face.y&1u)!=0u){
   uv=vec2(-uv.y,uv.x);
   st=vec2(limits.y-st.y,st.x);
   limits=limits.yx;
@@ -204,6 +240,47 @@ if((face.y&1u)!=0u){
 // A partial box owns a cell edge only on a complete, grid-aligned side.
 voxelAxis=all(equal((low|high)&63,ivec3(0)))?tangentU:vec3(0.);
 tangent=vec4(tangentU,-1.);
+float lit=1., leaf=1.;
+#ifdef ASHFOX_SPRIGS
+if(sprig || (face.y&32u)!=0u){
+  leaf=2.;
+  vec4 shade=uintBitsToFloat(sprigTexel(0)), wind=uintBitsToFloat(sprigTexel(1));
+  mat3 basis=mat3(modelMatrix);
+  float scale=dot(basis[0],basis[0]);
+  vec3 centre=sprig?sprigCell+.5:position;
+  // The ID and distance passes declare no camera position.
+  vec3 view=-viewMatrix[3].xyz*mat3(viewMatrix)-(modelMatrix*vec4(centre,1.)).xyz;
+  float nearby=1.-smoothstep(shade.z,shade.w,length(view));
+  if(!sprig)lit=mix(shade.y,shade.x,nearby);
+  else{
+    uint yaw=(edgeBits>>24u)&3u;
+    int at=2*int((edgeBits>>12u)&2047u), wing=int((edgeBits>>23u)&1u);
+    uvec4 a=sprigTexel(at), b=sprigTexel(at+1);
+    uint points[6]=uint[6](a.x,a.y,a.z,a.w,b.x,b.y);
+    vec3 root=sprigPoint(points[wing],yaw);
+    vec3 across=sprigPoint(points[wing+1],yaw)-root, up=sprigPoint(points[wing+3],yaw)-root;
+    // One winding faces every eye, so no pass draws or lights a back side.
+    bool parallel=projectionMatrix[2][3]==0.;
+    vec3 eye=parallel?vec3(viewMatrix[0].z,viewMatrix[1].z,viewMatrix[2].z)*basis:view*basis/scale-root;
+    int k=dot(cross(across,up),eye)<0.?(4-corner)&3:corner;
+    int column=wing+int(k==1||k==2), tip=int(k>1);
+    vec3 offset=sprigPoint(points[column+3*tip],yaw);
+    if(((edgeBits>>26u)&3u)==0u)offset*=nearby;
+    position=centre+offset;
+    position+=ashfoxLeafBlockDisp((modelMatrix*vec4(position,1.)).xyz,.65*float(tip),voxelTime,
+      wind.x*length(voxelWind.xz)/length(vec2(.9,.35)),wind.y)*basis/scale;
+    voxelLocal=centre;
+    voxelAxis=vec3(0.);
+    normal=sprigNormal(tip==0?b.z:b.z>>16u,yaw);
+    across=normalize(across-normal*dot(across,normal));
+    tangent=vec4(across,dot(cross(normal,across),up)<0.?1.:-1.);
+    st=vec2(float(column)*.5,1.-float(tip))*.99+.005;
+    uv=st;
+    limits=vec2(1.);
+    lit=float((tip==0?b.w:b.w>>8u)&255u)/255.;
+  }
+}
+#endif
 _pom_bounds=vec4(uv-st,uv-st+limits);
 uv/=voxelUvScale;
 _pom_bounds/=voxelUvScale;
@@ -219,7 +296,7 @@ if(VOXEL_TERRAIN){
   color*=1.-.2*mix(floor(a.z/64.),floor(b.z/64.),voxelWeight)*(1.-uv1.y*float((face.y>>6u)&1u));
   _light_st.xy=mod(vec2(a.z,b.z),64.);
 }
-voxelTint=vec4(vec3(uvec3(face.z,face.z>>8u,face.z>>16u)&255u)/255.,1.);
+voxelTint=vec4(vec3(uvec3(face.z,face.z>>8u,face.z>>16u)&255u)/255.*lit,leaf);
 #ifdef ASHFOX_PLANTS
 if((face.y&64u)!=0u){
   voxelAxis=vec3(0.);
@@ -322,6 +399,7 @@ function voxelInputs(
   terrain: boolean,
   trim: boolean,
   plantDefine: string,
+  sprigDefine: string,
   voxelUvScale: { value: number },
 ) {
   return function vertex(
@@ -333,6 +411,7 @@ function voxelInputs(
     shader.vertexShader =
       (trim && !corners ? '#define VOXEL_TRIM\n' : '') +
       (plants && plants + threeAdapter().shaders.cards) +
+      (sprigDefine && sprigDefine + LEAF_BLOCK_WIND) +
       voxelDeclarations +
       shader.vertexShader.replace(
         /void main\s*\(\s*\)\s*\{/,
@@ -345,6 +424,64 @@ function voxelInputs(
       );
   };
 }
+type VoxelShader = Pick<
+  THREE.WebGLProgramParametersWithUniforms,
+  'uniforms' | 'vertexShader' | 'fragmentShader'
+>;
+function excludeFixture(
+  shader: VoxelShader,
+  distanceMask: NonNullable<ReturnType<typeof voxelShadowMask>>,
+) {
+  shader.vertexShader = '#define VOXEL_FIXTURE\n' + shader.vertexShader;
+  shader.uniforms.voxelExcluded = distanceMask.mask;
+  shader.uniforms.voxelSource = distanceMask.fixture;
+  shader.fragmentShader =
+    `
+            in vec3 voxelLocal;
+            flat in vec3 voxelOutward;
+            uniform highp uvec4 voxelExcluded[32];
+            flat in int voxelFixture;
+            uniform int voxelSource;
+          ` +
+    shader.fragmentShader.replace(
+      /void main\s*\(\s*\)\s*\{/,
+      (m) =>
+        m +
+        `
+            if(voxelFixture>0 && voxelFixture==voxelSource)discard;
+            ivec3 c=ivec3(floor(voxelLocal-voxelOutward*.0001));
+            if(voxelFixture<0 && all(greaterThanEqual(c,ivec3(0)))&&all(lessThan(c,ivec3(16)))){
+              int i=c.x+16*c.z+256*c.y;
+              if((voxelExcluded[i>>7][(i>>5)&3] & (1u<<uint(i&31)))!=0u)discard;
+            }
+          `,
+    );
+}
+/** The fragment chunks a lit page replaces. */
+function voxelFragment(terrain: boolean, plants: boolean): [string, string][] {
+  const visibility = terrain ? '1.' : '(voxelTint.a<=0.?1.:voxelContact())';
+  const chunks: [string, string][] = [
+    [
+      '#include <color_fragment>',
+      `
+          #include <color_fragment>
+          diffuseColor.rgb*=voxelTint.rgb*${visibility};
+        `,
+    ],
+    [
+      '#include <lights_fragment_begin>',
+      `
+          // Leaves reflect no sky, as in the meshes of the same crowns.
+          if(voxelTint.a>1.5){material.specularColor=material.specularColorBlended=vec3(0.);material.specularF90=0.;}
+          #include <lights_fragment_begin>
+        `,
+    ],
+  ];
+  // The page shader has already tested the crossed pixels. Three's
+  // material-wide test would run again after ground relief and detail.
+  if (plants) chunks.push(['#include <alphatest_fragment>', '']);
+  return chunks;
+}
 function voxelPageProgram(
   material: THREE.Material,
   tables: VoxelTables,
@@ -353,13 +490,23 @@ function voxelPageProgram(
   trim: boolean,
 ) {
   const plants = terrain && material.alphaTest > 0;
+  const sprigDefine = surface === 1 && material.alphaTest > 0 ? '#define ASHFOX_SPRIGS\n' : '';
   const plantDefine = plants ? '#define ASHFOX_PLANTS\n' : '';
-  const key = '|voxel:' + surface + Number(terrain) + ':' + Number(trim) + Number(plants);
+  const key =
+    '|voxel:' + surface + Number(terrain) + ':' + Number(trim) + Number(plants) + sprigDefine;
   const voxelUvScale = { value: getArraySurface(material)?.uvScale ?? 1 };
   const bridge = threeAdapter().materialHooks;
   const lighting = (terrain ? '' : '#define ASHFOX_VOXEL_SHELL\n') + voxelLighting;
-  const visibility = terrain ? '1.' : '(voxelTint.a<=0.?1.:voxelContact())';
-  const vertex = voxelInputs(tables, surface, terrain, trim, plantDefine, voxelUvScale);
+  const fragment = voxelFragment(terrain, plants);
+  const vertex = voxelInputs(
+    tables,
+    surface,
+    terrain,
+    trim,
+    plantDefine,
+    sprigDefine,
+    voxelUvScale,
+  );
   function install(
     target: THREE.Material,
     shadow: boolean,
@@ -374,49 +521,14 @@ function voxelPageProgram(
         if (shadow && cut) patchArrayCutout(shader, cut);
         // Plants are outside every shadow draw range.
         vertex(shader, terrain, shadow ? '' : plantDefine);
-        if (distanceMask) {
-          shader.vertexShader = '#define VOXEL_FIXTURE\n' + shader.vertexShader;
-          shader.uniforms.voxelExcluded = distanceMask.mask;
-          shader.uniforms.voxelSource = distanceMask.fixture;
-          shader.fragmentShader =
-            `
-            in vec3 voxelLocal;
-            flat in vec3 voxelOutward;
-            uniform highp uvec4 voxelExcluded[32];
-            flat in int voxelFixture;
-            uniform int voxelSource;
-          ` +
-            shader.fragmentShader.replace(
-              /void main\s*\(\s*\)\s*\{/,
-              (m) =>
-                m +
-                `
-            if(voxelFixture>0 && voxelFixture==voxelSource)discard;
-            ivec3 c=ivec3(floor(voxelLocal-voxelOutward*.0001));
-            if(voxelFixture<0 && all(greaterThanEqual(c,ivec3(0)))&&all(lessThan(c,ivec3(16)))){
-              int i=c.x+16*c.z+256*c.y;
-              if((voxelExcluded[i>>7][(i>>5)&3] & (1u<<uint(i&31)))!=0u)discard;
-            }
-          `,
-            );
-        }
+        if (distanceMask) excludeFixture(shader, distanceMask);
         if (shadow) return;
-        // The page shader has already tested the crossed pixels. Three's
-        // material-wide test would run again after ground relief and detail.
-        if (plants)
-          shader.fragmentShader = shader.fragmentShader.replace(
-            '#include <alphatest_fragment>',
-            '',
-          );
         shader.fragmentShader =
           plantDefine +
           lighting +
-          shader.fragmentShader.replace(
-            '#include <color_fragment>',
-            `
-          #include <color_fragment>
-          diffuseColor.rgb*=voxelTint.rgb*${visibility};
-        `,
+          fragment.reduce(
+            (text, [chunk, body]) => text.replace(chunk, body),
+            shader.fragmentShader,
           );
       },
     });

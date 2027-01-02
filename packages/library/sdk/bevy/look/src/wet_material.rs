@@ -226,7 +226,8 @@ impl MaterialExtension for AshfoxWetExtension {
         let defs = &mut descriptor.vertex.shader_defs;
         let discard = fragment.shader_defs.contains(&"MAY_DISCARD".into());
         if !defs.contains(&"PREPASS_PIPELINE".into()) {
-            if key.bind_group_data.cutout && discard {
+            // Opaque leaves pass light on as well: a crown's closed wall has no cutout.
+            if key.bind_group_data.cutout {
                 fragment
                     .shader_defs
                     .push("STANDARD_MATERIAL_DIFFUSE_TRANSMISSION".into());
@@ -594,6 +595,7 @@ fn fragment(
     var sky = 1.;
     let room = room_at(in.world_position.xyz, in.world_normal);
     var covered_fixture = false;
+    var leaf = false;
     @if(ASHFOX_TRIM && VERTEX_UVS_B) {
         sky = in.uv_b.y;
     }
@@ -603,7 +605,10 @@ fn fragment(
             in.uv_b.x = voxel_fixture(room,in.world_position.xyz,in.world_normal);
         }
         let visibility = voxel_visibility(get_tag(in.instance_index), in.color.rgb, u32(round(in.uv_b.y)), fixture_layer);
-        in.color = vec4<f32>(vec3<f32>(visibility.x), in.color.a);
+        // A sprig and the wall behind it dim their light by what the face number lacks.
+        let lit = 1. - abs(in.uv_b.y - round(in.uv_b.y)) / 0.49;
+        in.color = vec4<f32>(vec3<f32>(visibility.x * lit), in.color.a);
+        leaf = lit < 0.99;
         sky = visibility.z;
         covered_fixture = visibility.w > 0.;
         here.surface_wetness *= visibility.y;
@@ -611,6 +616,8 @@ fn fragment(
         here.rain_intensity *= visibility.y;
     }
     var pbr_input = pbr_input_from_standard_material(in, is_front);
+    // Leaves reflect no sky, as in the meshes of the same crowns.
+    if leaf { pbr_input.material.reflectance = vec3<f32>(0.); }
     // A named channel replaces the authored albedo, and what it gives off, with its row colour.
     @if(ASHFOX_CHANNELS) {
         let row = i32((get_tag(in.instance_index) >> 20u) & 0x7ffu);

@@ -334,7 +334,7 @@ fn main() -> Result<(), Error> {
         assert_eq!(cleared.cell(Cell(0, [0; 3]))?, 2);
         assert_eq!(cleared.delta().count(), 0);
 
-        // Pair the mask with a solid tile. Only another crown backs it here.
+        // Pair the mask with a solid tile. A joined crown stands on recessed walls of it.
         let mut paired = bytes.clone();
         paired[5] += 1;
         paired.splice(
@@ -349,14 +349,60 @@ fn main() -> Result<(), Error> {
         let leaf = Block::resolved("oak", &leaves, 4, 0, air, [63; 2], surface)?;
         let rows = [plants[0], leaf];
         let w = World::open(expected, &rows, &field, budget)?;
-        for (above, opaque, total) in [(1, 4, 10), (2, 2, 6)] {
+        for (above, opaque, total) in [(1, 4, 76), (2, 10, 146)] {
             let live = edit_cell(&w, cell, 0, above)?.snapshot;
             let view = Projection::subscribe(&live, budget)?;
             let (page, quads, ends) = view.geometry(0).unwrap();
             assert_eq!((ends[5], quads.len()), (opaque, total));
             for q in &quads[..opaque as usize] {
                 let face = page.palette().faces()[(q[1] >> 21) as usize];
-                assert_eq!(face.uv == Face::CROSSED, above == 1);
+                let wall = [Face::CROSSED, Face::BACKING][above as usize - 1];
+                assert_eq!(face.uv, wall);
+            }
+            let tiers: Vec<_> = quads[opaque as usize..]
+                .iter()
+                .map(|&q| sprig_tier(q))
+                .collect();
+            assert!(tiers.is_sorted_by(|a, b| a >= b) && tiers.contains(&Some(0)));
+            assert!(tiers.iter().all(|t| t.is_some()));
+        }
+        // A leaf that leaves or returns where four bricks meet, at negative cells too, reaches
+        // every crown that a world stored in that state would draw otherwise.
+        let keys = [[-1, -1], [-1, 0], [0, -1], [0, 0]];
+        let canopy = |hole: bool| {
+            keys.map(|[kx, kz]| -> [u16; CELLS] {
+                std::array::from_fn(|i| {
+                    let p = [(i % 16) as i32 + 16 * kx, (i / 16 % 16) as i32 + 16 * kz];
+                    let leaf = p.iter().all(|v| (-2..2).contains(v)) && (4..7).contains(&(i / 256));
+                    2 * u16::from(leaf && !(hole && p == [0, 0] && i / 256 == 5))
+                })
+            })
+        };
+        let stored = [canopy(false), canopy(true)];
+        let budget = Budget {
+            resident: 8,
+            pages: 4,
+            records: 4 * out.len(),
+            ..budget
+        };
+        let mut worlds = Vec::new();
+        for bases in &stored {
+            let pages = std::array::from_fn::<_, 4, _>(|i| Tile {
+                key: [keys[i][0], 0, keys[i][1]],
+                base: Some(&bases[i]),
+                ..field[0]
+            });
+            worlds.push(Arc::new(World::open(expected, &rows, &pages, budget)?));
+        }
+        let mut w = worlds[0].clone();
+        let mut view = Projection::subscribe(&w, budget)?;
+        for (before, after, same) in [(2, 0, 1), (0, 2, 0)] {
+            let next = edit_cell(&w, Cell(0, [0, 5, 0]), before, after)?;
+            w = next.snapshot;
+            view.consume(&w, &next.diff)?.publish();
+            let fresh = Projection::subscribe(&worlds[same], budget)?;
+            for i in 0..4 {
+                assert_eq!(view.geometry(i).unwrap().1, fresh.geometry(i).unwrap().1);
             }
         }
         let patched = |at: usize, v: u8| {
@@ -367,7 +413,8 @@ fn main() -> Result<(), Error> {
         let (closed_first, other) = (patched(7, 4)?, patched(7 + 4 * 12, 9)?);
         let single = |p, id| Block::resolved("bud", p, id, 0, air, [63; 2], Surface::default());
         let twin = Block::resolved("bud", &other, 4, 0, air, [63; 2], surface)?;
-        let pair = [leaves.faces()[3], leaves.faces()[4]];
+        let mut pair = [leaves.faces()[3], leaves.faces()[4]];
+        pair[1].uv |= Face::BACKING;
         let shut = single(&closed_first, 1)?;
         let open = [single(&leaves, 4)?, single(&leaves, 2)?];
         for [a, b] in [[shut; 2], open, [twin; 2]] {

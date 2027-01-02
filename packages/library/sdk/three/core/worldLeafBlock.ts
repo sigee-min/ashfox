@@ -6,13 +6,8 @@
  * Backlight uses the sampled albedo, incident sunlight and authored transmission.
  */
 
-export const LEAF_BLOCK_VERT_PARS = /* glsl */ `
-#ifndef USE_UV1
-attribute vec2 uv1;
-#endif
-uniform float uLeafTime;
-uniform float uLeafAmp;
-uniform float uLeafFreq;
+/** Shared by the leaves of a mesh and the sprigs of a voxel page. */
+export const LEAF_BLOCK_WIND = /* glsl */ `
 vec3 ashfoxLeafBlockDisp(vec3 wp, float swayW, float time, float amp, float freq) {
   if (swayW <= 0.0 || amp <= 0.0) return vec3(0.0);
   float t = time * freq;
@@ -24,6 +19,15 @@ vec3 ashfoxLeafBlockDisp(vec3 wp, float swayW, float time, float amp, float freq
   return vec3((0.82 * gust - 0.57 * flutter) * w, 0.12 * flutter * w, (0.57 * gust + 0.82 * flutter) * w);
 }
 `;
+
+export const LEAF_BLOCK_VERT_PARS = /* glsl */ `
+#ifndef USE_UV1
+attribute vec2 uv1;
+#endif
+uniform float uLeafTime;
+uniform float uLeafAmp;
+uniform float uLeafFreq;
+${LEAF_BLOCK_WIND}`;
 
 export const LEAF_BLOCK_VERT_BODY = /* glsl */ `
 #include <begin_vertex>

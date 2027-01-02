@@ -1,11 +1,6 @@
 // The shared indexed mesh only carries a quad ordinal. Bevy may allocate
 // its vertices at a non-zero offset and compact instances differently per view.
-@if(ASHFOX_GROUND && MAY_DISCARD && PREPASS_PIPELINE)
-import bevy_render::globals::Globals;
-@if(ASHFOX_GROUND && MAY_DISCARD && !PREPASS_PIPELINE)
-import bevy_pbr::render::mesh_view_bindings::globals;
 // The view the clip transform already binds, in the prepass as well.
-@if(ASHFOX_GROUND && MAY_DISCARD)
 import bevy_pbr::render::mesh_view_bindings::view;
 import bevy_pbr::render::{mesh_bindings::mesh, mesh_functions, view_transformations::position_world_to_clip};
 @if(PREPASS_PIPELINE)
@@ -13,8 +8,6 @@ import bevy_pbr::prepass::io::VertexOutput;
 @else
 import bevy_pbr::render::forward_io::VertexOutput;
 
-@if(ASHFOX_GROUND && MAY_DISCARD && PREPASS_PIPELINE)
-@group(0) @binding(1) var<uniform> globals: Globals;
 @if(ASHFOX_GROUND && MAY_DISCARD)
 @group(3) @binding(110) var<uniform> wind: f32;
 @if(ASHFOX_GROUND && MAY_DISCARD)
@@ -109,6 +102,22 @@ fn ashfoxCardPoint(at: vec3<f32>, kind: i32, card: i32, h: u32, g: u32, point: v
 }
 // @ashfox:generated-end cards
 
+// Signed 10-bit parts of a block from the cell centre, turned in quarters.
+@if(!ASHFOX_GROUND && MAY_DISCARD)
+fn sprig_point(word: u32, yaw: u32) -> vec3<f32> {
+    return turn(vec3<f32>(vec3<i32>(vec3<u32>(word) << vec3<u32>(22u,12u,2u)) >> vec3<u32>(22u)) / 511.,yaw);
+}
+@if(!ASHFOX_GROUND && MAY_DISCARD)
+fn sprig_normal(word: u32, yaw: u32) -> vec3<f32> {
+    let e = vec2<f32>(vec2<i32>(vec2<u32>(word) << vec2<u32>(24u,16u)) >> vec2<u32>(24u)) / 127.;
+    var n = vec3<f32>(e.x,1.-abs(e.x)-abs(e.y),e.y);
+    if n.y < 0. {
+        let fold = (1.-abs(n.zx)) * select(vec2<f32>(1.),vec2<f32>(-1.),n.xz < vec2<f32>(0.));
+        n = vec3<f32>(fold.x,n.y,fold.y);
+    }
+    return turn(normalize(n),yaw);
+}
+
 fn voxel_tint(sample: u32) -> vec3<f32> {
     return vec3<f32>((vec3<u32>(sample) >> vec3<u32>(16u,18u,20u)) & vec3<u32>(3u));
 }
@@ -133,9 +142,21 @@ fn vertex(@builtin(instance_index) instance: u32, @builtin(vertex_index) index: 
     let yaw = info >> 30u;
     let bits = pages[start];
     let cuts = pages[start+1u];
-    let back = select(0u,bits&8191u,bits>>30u==3u);
+    @if(!ASHFOX_GROUND && MAY_DISCARD)
+    let sprig = bits >> 29u == 7u;
+    @if(ASHFOX_GROUND || !MAY_DISCARD)
+    const sprig = false;
+    let back = select(0u,bits&8191u,bits>>30u==3u && !sprig);
     var lo = bits;
     var hi = cuts;
+    if sprig {
+        // It stands for one whole side of its cell, which gives its material and light.
+        let at = ((bits & 15u) << 6u) | (((bits >> 8u) & 15u) << 16u) | (((bits >> 4u) & 15u) << 26u);
+        let high = cuts & 1u;
+        let side = (cuts >> 1u) & 3u;
+        lo = (at + ((63u * high) << (10u * side))) | (side << 30u);
+        hi = (cuts & 0xffe00000u) | (high << 20u) | 64575u;
+    }
     if back != 0u {
         lo = pages[start - 2u * back];
         hi = pages[start - 2u * back + 1u];
@@ -177,10 +198,12 @@ fn vertex(@builtin(instance_index) instance: u32, @builtin(vertex_index) index: 
             rank[v] = clamp(rank[v],cell.y,cell.y+64u);
         }
     }
-    let p = vec3<f32>(unpack_rank(rank.x,table),unpack_rank(rank.y,table),unpack_rank(rank.z,table));
+    var p = vec3<f32>(unpack_rank(rank.x,table),unpack_rank(rank.y,table),unpack_rank(rank.z,table));
     let material = pages[table + 64u + (hi >> 21u)];
-    let uv = vec2<f32>(dot(p,tangent),-dot(p,across));
-    let rotated = (material >> 31u) != 0u;
+    var uv = vec2<f32>(dot(p,tangent),-dot(p,across));
+    let rotated = (material >> 31u) != 0u && !sprig;
+    var handed = 1.;
+    var lit = 1.;
     var local = vec4<f32>(turn(p,yaw),1.);
     var prior = local;
     @if(ASHFOX_GROUND && MAY_DISCARD)
@@ -223,13 +246,53 @@ fn vertex(@builtin(instance_index) instance: u32, @builtin(vertex_index) index: 
         }
     }
     let model = mesh_functions::get_world_from_local(instance);
-    out.world_position = mesh_functions::mesh_position_local_to_world(model,local);
+    @if(!ASHFOX_GROUND)
+    if sprig || (material & 8192u) != 0u {
+        if sprig {
+            p = vec3<f32>(vec3<u32>(bits,bits>>8u,bits>>4u) & vec3<u32>(15u)) + 0.5;
+            local = vec4<f32>(turn(p,yaw),1.);
+        }
+        let eye = view.world_position - (model*local).xyz;
+        let near = 1. - smoothstep(bitcast<f32>(pages[2]),bitcast<f32>(pages[3]),length(eye));
+        lit = mix(bitcast<f32>(pages[1]),bitcast<f32>(pages[0]),near);
+        @if(MAY_DISCARD)
+        if sprig {
+            let quarter = ((bits >> 24u) + yaw) & 3u;
+            let row = ((bits >> 12u) & 2047u) * 8u;
+            let wing = (bits >> 23u) & 1u;
+            let root = sprig_point(pages[row+wing],quarter);
+            let side = sprig_point(pages[row+wing+1u],quarter) - root;
+            let up = sprig_point(pages[row+wing+3u],quarter) - root;
+            // One winding faces every eye, so no pass draws or lights a back side.
+            let front = (model*vec4<f32>(cross(side,up),0.)).xyz;
+            let parallel = view.clip_from_view[3][3] == 1.;
+            let toward = select(eye-(model*vec4<f32>(root,0.)).xyz,view.world_from_view[2].xyz,parallel);
+            let k = select(corner,(4u-corner)&3u,dot(front,toward) < 0.);
+            let tip = select(0u,1u,k > 1u);
+            let column = wing + select(0u,1u,k == 1u || k == 2u);
+            var offset = sprig_point(pages[row+column+3u*tip],quarter);
+            if ((bits >> 26u) & 3u) == 0u { offset *= near; }
+            local = vec4<f32>(local.xyz+offset,1.);
+            normal = sprig_normal(pages[row+6u] >> (16u*tip),quarter);
+            tangent = normalize(side-normal*dot(side,normal));
+            handed = select(1.,-1.,dot(cross(normal,tangent),up) < 0.);
+            uv = vec2<f32>(f32(column)*0.5,1.-f32(tip))*0.99 + 0.005;
+            lit = f32((pages[row+7u] >> (8u*tip)) & 255u) / 255.;
+            out.world_position = flora_position(model,local,0.65*f32(tip),globals.time);
+            @if(PREPASS_PIPELINE && MOTION_VECTOR_PREPASS) {
+                out.previous_world_position = flora_position(mesh_functions::get_previous_world_from_local(instance),local,0.65*f32(tip),globals.time-globals.delta_time);
+            }
+        }
+    }
+    if !sprig { out.world_position = mesh_functions::mesh_position_local_to_world(model,local); }
     out.position = position_world_to_clip(out.world_position.xyz);
     @if(!PREPASS_PIPELINE || NORMAL_PREPASS_OR_DEFERRED_PREPASS) {
-        out.world_normal = mesh_functions::mesh_normal_local_to_world(turn(normal,yaw),instance);
+        // A sprig is turned already, with the quarter of its own growth.
+        let facing = select(yaw,0u,sprig);
+        out.world_normal = mesh_functions::mesh_normal_local_to_world(turn(normal,facing),instance);
         @if(VERTEX_TANGENTS) {
-            let t = turn(select(tangent,across,rotated),yaw);
-            out.world_tangent = mesh_functions::mesh_tangent_local_to_world(model,vec4<f32>(t,1.),instance);
+            let t = turn(select(tangent,across,rotated),facing);
+            out.world_tangent = mesh_functions::mesh_tangent_local_to_world(model,vec4<f32>(t,handed),instance);
         }
     }
     let layer = material & 255u;
@@ -275,10 +338,10 @@ fn vertex(@builtin(instance_index) instance: u32, @builtin(vertex_index) index: 
         out.uv = select(uv,vec2<f32>(-uv.y,uv.x),rotated);
         // A greedy face can span several independently switched cells.
         // The fragment resolves UV1.x after choosing its receiving room.
-        out.uv_b.y = f32(face);
+        out.uv_b.y = f32(face) - 0.49*(1.-lit);
         var shade_point = p;
         @if(ASHFOX_CORNERS) {
-            shade_point = vec3<f32>(visibility);
+            shade_point = vec3<f32>(visibility*lit);
         }
         if (material & 1073741824u) != 0u {
             let srgb = vec3<f32>((vec3<u32>(material) >> vec3<u32>(16u,8u,0u)) & vec3<u32>(255u)) / 255.;
@@ -291,7 +354,7 @@ fn vertex(@builtin(instance_index) instance: u32, @builtin(vertex_index) index: 
         out.position.z = min(out.position.z,1.);
     }
     @if(PREPASS_PIPELINE && MOTION_VECTOR_PREPASS) {
-        out.previous_world_position = mesh_functions::get_previous_world_from_local(instance)*prior;
+        if !sprig { out.previous_world_position = mesh_functions::get_previous_world_from_local(instance)*prior; }
     }
     @if(VERTEX_OUTPUT_INSTANCE_INDEX)
     out.instance_index = instance;

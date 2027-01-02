@@ -1,5 +1,6 @@
 use crate::{
-    Brick, CELLS, Cell, Cuboid, Error, Mask, PageResource, PageStage, Palette, State, WORDS,
+    Brick, CELLS, Cell, Cuboid, Error, Mask, PageResource, PageStage, Palette, State, Tile, WORDS,
+    sprigs::{RECESS, SPANS, SPRIGS},
 };
 use alloc::vec::Vec;
 
@@ -8,6 +9,17 @@ use alloc::vec::Vec;
 pub const PAGE_RECORDS: usize = 64 * 2048 / 4;
 pub type Quad = [u32; 2];
 const STRIDE: [usize; 3] = [1, 256, 16];
+/// Every brick within one cell, by X, then Y, then Z offset. Corners are never read.
+pub(super) type Halo = [Option<Brick>; 27];
+/// Marks a sprig among the records of axis 3.
+const SPRIG: u32 = 7 << 29;
+/// A page keeps this many sprig records. Only the nearest detail gives way beyond it.
+const PAGE_SPRIGS: usize = PAGE_RECORDS / 2;
+
+/// The distance tier of a sprig record: every distance from 2, the middle from 1, near only 0.
+pub fn sprig_tier([lo, _]: Quad) -> Option<u32> {
+    (lo & SPRIG == SPRIG).then_some(lo >> 26 & 3)
+}
 
 #[derive(Clone, Copy)]
 struct Direction {
@@ -345,12 +357,20 @@ impl Mesher {
         &mut self,
         brick: &Brick,
         neighbors: [Option<&Brick>; 6],
+        crowns: Option<&(Tile, Halo)>,
         out: &mut Vec<Quad>,
     ) -> Result<[u32; 13], Error> {
         self.build(brick, neighbors)?;
+        if let Some((tile, halo)) = crowns {
+            self.crowns(brick, tile, halo)?;
+        }
         self.reserve(out, self.staged.len())?;
         let quads = &self.staged;
         let bucket = |[lo, hi]: Quad| {
+            // Sprigs end the masked span, where any direction can see them.
+            if sprig_tier([lo, hi]).is_some() {
+                return 12;
+            }
             let face = brick.palette.faces[(hi >> 21) as usize];
             let direction = (2 * (lo >> 30) + ((hi >> 20) & 1)) as usize;
             match face.rule {
@@ -490,6 +510,9 @@ impl Mesher {
             while ranges.peek().is_some_and(|end| **end == index as u32) {
                 *ranges.next().unwrap() = self.staged.len() as u32;
             }
+            if sprig_tier(q).is_some() {
+                self.emit(q)?;
+            }
             if q[0] >> 30 == 3 {
                 continue;
             }
@@ -609,7 +632,8 @@ impl Mesher {
             }
             return Ok(None);
         }
-        if own.state.covered {
+        // A crown is drawn as one connected surface after the six directions.
+        if own.state.covered || own.state.crown {
             return Ok(None);
         }
         let id = brick.grid.cells[i] as usize - 1;
@@ -641,22 +665,7 @@ impl Mesher {
             };
             let plane = if d.high { b.high } else { b.low }[d.axis];
             let outer = plane == if d.high { 64 } else { 0 };
-            let mut key = b.faces[shown(brick, neighbors, own.state, d, i)];
-            if own.state.crown {
-                if other.as_ref().is_some_and(|s| s.state.crown) {
-                    continue;
-                }
-                let back = Direction::new(d.face ^ 1);
-                let (edge, k) = back.neighbor(i);
-                let behind = if edge {
-                    neighbors[back.face]
-                } else {
-                    Some(brick)
-                };
-                if behind.is_some_and(|rear| rear.at(k).is_some_and(|s| s.opaque || s.crown)) {
-                    key += 1;
-                }
-            }
+            let key = b.faces[shown(brick, neighbors, own.state, d, i)];
             if outer && let Some(s) = &other {
                 if s.state.opaque {
                     continue;
@@ -681,6 +690,93 @@ impl Mesher {
             }
         }
         Ok(whole)
+    }
+
+    /// Closed walls recessed from every open face, then the sprigs in front of them. Both follow
+    /// from which neighbours are neither leaves nor solid, also across brick borders.
+    fn crowns(&mut self, brick: &Brick, tile: &Tile, halo: &Halo) -> Result<(), Error> {
+        let (grid, strides) = surroundings(brick, halo);
+        // Bits of the faces in the order of `Direction`, beside leaves (1) and solid blocks (2).
+        // A halo cell has no neighbours outwards, so its caller skips that axis.
+        let open = |at: usize, skip: usize| {
+            let faces = (0..6).filter(|face| face / 2 != skip);
+            faces.fold((0, 0), |(mask, solid), face| {
+                let kind = grid[step(at, strides, face)];
+                let bit = 1u32 << face;
+                (
+                    mask | if kind == 0 { bit } else { 0 },
+                    solid | if kind == 2 { bit } else { 0 },
+                )
+            })
+        };
+        let rank = |x: f32| {
+            let fractions = brick.palette.fractions.iter();
+            fractions.take_while(|&&v| v < x).count() as u32 + 1
+        };
+        let recess = RECESS.map(rank);
+        let mut sprigs = Vec::new();
+        for (i, cell) in brick.grid.cells.iter().enumerate() {
+            let Some(state) = brick.palette.state(*cell).filter(|s| s.crown) else {
+                continue;
+            };
+            let p = [i % 16, i / 256, i / 16 % 16];
+            let at = (0..3).map(|a| (p[a] + 1) * strides[a]).sum();
+            let (mask, solid) = open(at, 3);
+            let keys = state.boxes[0].faces;
+            let mut shape = [[0, 64]; 3];
+            for face in (0..6).filter(|f| mask >> f & 1 != 0) {
+                shape[face / 2][face % 2] = recess[face % 2];
+            }
+            for d in (0..6).map(Direction::new).filter(|_| mask != 63) {
+                let strips = if (mask | solid) >> d.face & 1 != 0 {
+                    None
+                } else {
+                    Some(open(step(at, strides, d.face), d.axis).0 & !mask)
+                };
+                let mut wall = |[[x, r], [y, t]]: [[u32; 2]; 2]| {
+                    let r = Rect {
+                        x,
+                        y,
+                        w: r - x,
+                        h: t - y,
+                    };
+                    let plane = shape[d.axis][d.face % 2] as u8;
+                    self.emit(d.pack(i, plane, r, keys[d.face] + 1))
+                };
+                let mut rest = [shape[d.u], shape[d.v]];
+                let Some(strips) = strips else {
+                    wall(rest)?;
+                    continue;
+                };
+                // The leaf in front is recessed where this one is not. Peel one strip a side.
+                for (slot, axis) in [d.u, d.v].into_iter().enumerate() {
+                    for side in (0..2).filter(|s| strips >> (2 * axis + s) & 1 != 0) {
+                        let mut strip = rest;
+                        strip[slot][1 - side] = recess[side];
+                        rest[slot][side] = recess[side];
+                        wall(strip)?;
+                    }
+                }
+            }
+            if mask == 0 {
+                continue;
+            }
+            // Light comes over the most open side. The world cell alone picks a growth.
+            let lit = [3, 0, 1, 4, 5, 2].into_iter().find(|f| mask >> f & 1 != 0);
+            let local = core::array::from_fn(|a| tile.key[a] * 16 + p[a] as i32);
+            let h = scatter(tile.placement.world_cell(local)?);
+            let [first, count, yaw, free] = SPANS[mask as usize].map(u32::from);
+            let yaw = (yaw + (h >> 2) % free * (4 / free)) & 3;
+            for row in first + (h & 3) * (count / 4)..first + ((h & 3) + 1) * (count / 4) {
+                let tier = SPRIGS[row as usize * 8 + 7] >> 16;
+                let lo = SPRIG | tier << 26 | yaw << 24 | row << 12 | i as u32;
+                let hi = lit.unwrap() | u32::from(keys[0]) << 21;
+                sprigs.extend([[lo, hi], [lo | 1 << 23, hi]]);
+            }
+        }
+        sprigs.sort_by_key(|&q| core::cmp::Reverse(sprig_tier(q)));
+        sprigs.truncate(PAGE_SPRIGS);
+        sprigs.into_iter().try_for_each(|q| self.emit(q))
     }
 
     // Subtract only actual contact rectangles, in coordinate ranks, without voxelising a volume.
@@ -802,6 +898,46 @@ impl Mesher {
     }
 }
 
+/// Leaves and solid blocks of a brick and one cell around it.
+fn surroundings(brick: &Brick, halo: &Halo) -> ([u8; 18 * 18 * 18], [usize; 3]) {
+    let mut grid = [0; 18 * 18 * 18];
+    let strides = [1, 18, 324];
+    for (at, kind) in grid.iter_mut().enumerate() {
+        let p = strides.map(|s| at / s % 18 + 15);
+        let side = p.map(|v| v / 16);
+        let brick = match side {
+            [1, 1, 1] => Some(brick),
+            [x, y, z] => halo[x + 3 * y + 9 * z].as_ref(),
+        };
+        let [x, y, z] = p.map(|v| v % 16);
+        *kind = match brick.and_then(|b| b.at(x + 16 * z + 256 * y)) {
+            Some(s) if s.crown => 1,
+            Some(s) if s.opaque => 2,
+            _ => 0,
+        };
+    }
+    (grid, strides)
+}
+
+fn step(at: usize, strides: [usize; 3], face: usize) -> usize {
+    let stride = strides[face / 2];
+    if face % 2 == 1 {
+        at + stride
+    } else {
+        at - stride
+    }
+}
+
+// One integer mix of the world cell, as in the card kernel of the shaders.
+fn scatter([x, y, z]: [i32; 3]) -> u32 {
+    let [x, y, z] = [x, y, z].map(|v| v as u32);
+    let mut h =
+        x.wrapping_mul(0x8da6b343) ^ y.wrapping_mul(0xd8163841) ^ z.wrapping_mul(0xcb1ab31f);
+    h = (h ^ h >> 16).wrapping_mul(0x7feb352d);
+    h = (h ^ h >> 15).wrapping_mul(0x846ca68b);
+    h ^ h >> 16
+}
+
 /// The face a cuboid shows in a direction, against the live cell above.
 fn shown(
     brick: &Brick,
@@ -822,11 +958,23 @@ fn shown(
     }
 }
 
-/// Resolve a page-local record, rejecting indirect owners and malformed cuts.
+/// Resolve a page-local record, or the side that a sprig stands for, rejecting indirect owners and malformed cuts.
 pub fn quad_owner(quads: &[Quad], i: usize) -> Result<Quad, Error> {
     let &[bits, cuts] = quads.get(i).ok_or(Error::Coordinate)?;
     if bits >> 30 != 3 {
         return Ok([bits, cuts]);
+    }
+    if bits & SPRIG == SPRIG {
+        // A sprig takes the material and the light of one whole side of its cell.
+        let plane = if cuts & 1 != 0 { 64 } else { 0 };
+        let face = Direction::new((cuts & 7) as usize);
+        let whole = Rect {
+            x: 0,
+            y: 0,
+            w: 64,
+            h: 64,
+        };
+        return Ok(face.pack((bits & 4095) as usize, plane, whole, (cuts >> 21) as u16));
     }
     let back = (bits & 8191) as usize;
     let owner = quads[i.checked_sub(back).ok_or(Error::Coordinate)?];

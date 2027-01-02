@@ -60,10 +60,11 @@ fn intern(out: &mut Palette, p: &Palette, s: &State, crown: bool) -> Result<u16,
         for key in &mut b.faces {
             let source = *key as usize;
             *key = if crown {
-                let closed = *p.faces.get(source + 1).ok_or(Error::Palette)?;
+                let mut closed = *p.faces.get(source + 1).ok_or(Error::Palette)?;
                 if closed.rule != 0 {
                     return Err(Error::Palette);
                 }
+                closed.uv |= Face::BACKING;
                 face_slot(out, &[p.faces[source], closed])?
             } else {
                 face_index(out, p.faces[source])?
@@ -117,12 +118,14 @@ impl Page<'_> {
             states: Vec::new(),
         };
         out.fractions.extend_from_slice(extra);
+        let mut crown = false;
         for &id in self.ids.iter() {
             if !self.mapping.iter().any(|p| p.0 == id) {
                 let b = blocks[id as usize - 1];
                 if let Some(palette) = b.palette {
                     let state = palette.state(b.state).unwrap();
                     collect(&mut out.fractions, palette, state)?;
+                    crown |= b.crown(palette, state);
                 }
                 self.mapping.push((id, 0));
             }
@@ -137,7 +140,8 @@ impl Page<'_> {
         } else {
             &[]
         };
-        for &x in ranks {
+        let recess = if crown { &sprigs::RECESS[..] } else { &[] };
+        for &x in ranks.iter().chain(recess) {
             if let Err(i) = out.fractions.binary_search_by(|v| v.total_cmp(&x)) {
                 if out.fractions.len() == 63 {
                     return Err(Error::Palette);
@@ -163,6 +167,7 @@ impl Page<'_> {
         &mut self,
         blocks: &[Block],
         halos: [Option<Brick>; 6],
+        crowns: Option<(Tile, mesh::Halo)>,
         mesher: &mut Mesher,
         cuts: &[f32],
     ) -> Result<(), Error> {
@@ -197,6 +202,7 @@ impl Page<'_> {
         self.ends = mesher.page(
             &self.brick,
             halos.each_ref().map(Option::as_ref),
+            crowns.as_ref(),
             &mut self.quads,
         )?;
         if self.ground.is_some() {
