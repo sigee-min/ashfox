@@ -1155,8 +1155,6 @@ impl Subscriber {
         diff.cues.clear();
         match &self.flight {
             None => self.start(live, Some(diff)),
-            // A replacement in flight takes this commit from the journal.
-            Some(f) if !Arc::ptr_eq(&f.live, &live) => {}
             Some(_) => {
                 merge(&mut self.queued, diff);
                 if self
@@ -1241,13 +1239,16 @@ enum Activation {
     Replace(Box<Replacement>),
 }
 
+type Slot = fn(&mut super::spawn::WorldPicture) -> &mut Subscriber;
+
 fn advance_projection(
     ecs: &mut Ecs,
     open: &mut OpenWorld,
+    slot: Slot,
     live: &Arc<Resident>,
     cover: &crate::regional::voxels::Cover,
 ) -> Result<Activation, Error> {
-    let mut subscriber = std::mem::take(&mut open.picture.projection);
+    let mut subscriber = std::mem::take(slot(&mut open.picture));
     let result = (|| {
         if !subscriber.ready(live)? {
             return Ok(Activation::Waiting);
@@ -1339,12 +1340,12 @@ fn advance_projection(
         result => result,
     };
     if matches!(result, Ok(Activation::Waiting)) {
-        open.picture.projection = subscriber
+        *slot(&mut open.picture) = subscriber
     } else if matches!(result, Ok(Activation::Edited))
         && let Some(next) = subscriber.queued.take()
     {
         subscriber.start(live.clone(), Some(next));
-        open.picture.projection = subscriber
+        *slot(&mut open.picture) = subscriber
     }
     result
 }
@@ -1433,7 +1434,8 @@ pub(super) fn sync(ecs: &mut Ecs) {
                     open.incoming = Some((cover, candidate));
                     continue;
                 }
-                let mut next = match advance_projection(ecs, open, &candidate, &cover) {
+                let coming: Slot = |p| &mut p.coming;
+                let mut next = match advance_projection(ecs, open, coming, &candidate, &cover) {
                     Ok(Activation::Replace(next)) => *next,
                     Ok(_) => {
                         open.incoming = Some((cover, candidate));
@@ -1471,6 +1473,7 @@ pub(super) fn sync(ecs: &mut Ecs) {
                 };
                 live.live.store(candidate);
                 open.cover = Some(cover);
+                open.picture.projection = Subscriber::default();
                 // What was committed while the cover uploaded follows as one delta.
                 let mut missed = None;
                 for diff in std::mem::take(&mut open.later) {
@@ -1503,7 +1506,7 @@ pub(super) fn sync(ecs: &mut Ecs) {
                     open.picture.projection.lag();
                     continue;
                 }
-                match advance_projection(ecs, open, &live, &cover) {
+                match advance_projection(ecs, open, |p| &mut p.projection, &live, &cover) {
                     Ok(Activation::Waiting) => continue,
                     Ok(Activation::Edited) => {}
                     Ok(Activation::Replace(next)) => {
