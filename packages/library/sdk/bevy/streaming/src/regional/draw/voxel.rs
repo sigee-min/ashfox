@@ -26,9 +26,8 @@ fn material(group: usize) -> usize {
         group / 6
     }
 }
-const SHORE: usize = 17 * 17;
-// How far the plants stand, the brick key and the shore offset follow the group rows.
-const HEADER: usize = GROUPS * 4 + 5;
+// How far the plants stand and the brick key follow the group rows.
+const HEADER: usize = GROUPS * 4 + 4;
 const FACES: usize = HEADER + 64;
 const SHELL_WORDS: usize = 6 * CELLS / 2;
 
@@ -42,7 +41,6 @@ pub(super) struct Draw {
     kept: Option<(u32, f32)>,
     /// Plant quads of the terrain span, which its shadow caster does not draw.
     plants: u32,
-    shore: u32,
     end: usize,
     address: u32,
     /// Six spans each for terrain, opaque and masked blocks, glass, then solid casters.
@@ -135,7 +133,6 @@ struct Arena {
     banks: Vec<Bank>,
     scratch: Vec<u8>,
     active: Vec<Draw>,
-    initial: usize,
     next: Vec<(usize, Draw)>,
     device: RenderDevice,
     queue: RenderQueue,
@@ -172,23 +169,16 @@ impl Arena {
         let mut total = 0;
         while drawable.peek().is_some() || banks.is_empty() {
             let mut size = 0;
-            let mut prefix = 0;
             let mut count = 0;
             while let Some(&(i, tile)) = drawable.peek() {
                 let (brick, quads, _) = world.geometry(i).ok_or(Error::Unavailable)?;
                 let ground = matches!(tile.lighting, Lighting::Ground(_));
                 let record = words(brick.palette().faces().len(), quads.len(), ground);
-                let extra = record
-                    + if ground { SHORE } else { 0 }
-                    + if count < budget.pages { edit } else { 0 };
+                let extra = record + if count < budget.pages { edit } else { 0 };
                 if size + extra > capacity {
                     break;
                 }
                 active[i].bank = banks.len();
-                if ground {
-                    active[i].shore = prefix as u32;
-                    prefix += SHORE;
-                }
                 drawable.next();
                 count += 1;
                 size += extra;
@@ -197,17 +187,16 @@ impl Arena {
                 if drawable.peek().is_some() {
                     return Err(Error::Capacity);
                 }
-                size = capacity.min(edit + SHORE);
+                size = capacity.min(edit);
             }
             total += count;
-            banks.push(Bank::new(device, prefix..size));
+            banks.push(Bank::new(device, 0..size));
         }
         Ok(Self {
             writes: AtomicU64::new(0),
             upload_peak: AtomicU64::new(0),
             banks,
             scratch: Vec::new(),
-            initial: tiles,
             active,
             next: Vec::with_capacity(total),
             device: device.clone(),
@@ -259,11 +248,10 @@ impl Arena {
         let mut put =
             |i: usize, n: u32| self.scratch[4 * i..4 * i + 4].copy_from_slice(&n.to_le_bytes());
         for (i, k) in record.key.iter().enumerate() {
-            put(HEADER - 4 + i, *k as u32);
+            put(HEADER - 3 + i, *k as u32);
         }
-        put(HEADER - 1, draw.shore);
         // Plants stand in full until their page is about to give way.
-        put(HEADER - 5, 1f32.to_bits());
+        put(HEADER - 4, 1f32.to_bits());
         put(HEADER, 0);
         for (i, f) in palette.fractions().iter().enumerate() {
             put(HEADER + 1 + i, f.to_bits())
@@ -298,7 +286,7 @@ impl Arena {
             .position(|q| q[0] >> 30 != 3 && crossed(palette.faces()[(q[1] >> 21) as usize].uv))
             .map_or(0, |first| ends[5] - first as u32);
         draw.plants = plants;
-        draw.kept = (ground && plants > 0).then_some(((at + HEADER - 5) as u32, 1.));
+        draw.kept = (ground && plants > 0).then_some(((at + HEADER - 4) as u32, 1.));
         let (mut ends, order) = ranges((brick, quads, ends), rows);
         if draw.crossed {
             // The two diagonals have no rejecting axis. Submit the contiguous terrain once.
@@ -552,7 +540,6 @@ impl Picture {
             let old = arena.active.get(i).copied().unwrap_or_default();
             let mut draw = Draw {
                 bank: old.bank,
-                shore: old.shore,
                 ..Default::default()
             };
             if let Some(tile) = world.tile(i) {
@@ -568,14 +555,9 @@ impl Picture {
                 }
                 spent += cost;
                 if size != 0 {
-                    let extra = if i >= arena.initial { SHORE } else { 0 };
-                    let at = arena.banks[draw.bank].take(size + extra)?;
+                    let at = arena.banks[draw.bank].take(size)?;
                     draw.address = at as u32;
-                    draw.end = at + size + extra;
-                    if extra != 0 {
-                        draw.shore = (at + size) as u32;
-                        arena.write(draw.bank, at + size, &[0; SHORE * 4]);
-                    }
+                    draw.end = at + size;
                     draw = arena.geometry(draw, page, &self.materials, tile, bytes)?;
                     if !bytes.is_empty()
                         && tile.placement.id != 0
@@ -1117,54 +1099,6 @@ pub(super) fn sync(ecs: &mut Ecs) {
             {
                 open.failure = Some(format!("fragment binding: {why:?}"));
                 continue;
-            }
-            let keys: Vec<_> = if swapped {
-                open.tiles.keys().copied().collect()
-            } else {
-                open.step.upload.clone()
-            };
-            for key in &keys {
-                let Some(mesh) = open.tiles[key]
-                    .picture
-                    .as_ref()
-                    .filter(|m| key.level == 0 && m.water.is_some())
-                else {
-                    continue;
-                };
-                let heights = super::mesh::water_heights(mesh.water.as_ref(), mesh.scale);
-                let meters = open.index.header.block_meters;
-                for i in 0..snapshot.tile_count() {
-                    let Some(tile) = snapshot.tile(i) else {
-                        continue;
-                    };
-                    if pages.arena.active[i].end == 0
-                        || tile.demand != ashfox_voxel_core::Demand::Draw
-                        || pages.owners[i] != Some(*key)
-                        || tile.placement.id != 0
-                    {
-                        continue;
-                    }
-                    let origin =
-                        bevy::math::DVec3::from_array(tile.key.map(|k| f64::from(k) * 16.))
-                            * meters;
-                    let mut table = [[0u8; 4]; SHORE];
-                    for (n, word) in table.iter_mut().enumerate() {
-                        let delta = origin - mesh.origin
-                            + bevy::math::DVec3::new((n % 17) as f64, 0., (n / 17) as f64) * meters;
-                        let grid = (delta / mesh.scale.as_dvec3() * 32767.).round().as_ivec3();
-                        if let Some(y) = heights.get(&(grid.x, grid.z)) {
-                            // Low bit distinguishes a covered zero level from a dry corner.
-                            let height = (f64::from(*y) * f64::from(mesh.scale.y) / 32767.
-                                - delta.y)
-                                / meters;
-                            *word = (((height * 2.).round() as i32) << 1 | 1).to_le_bytes();
-                        }
-                    }
-                    let draw = pages.arena.active[i];
-                    pages
-                        .arena
-                        .write(draw.bank, draw.shore as usize, table.as_flattened());
-                }
             }
             if !swapped
                 && let Err(why) = pages.draw(

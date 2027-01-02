@@ -60,10 +60,12 @@ registerTest(
 
     const sunA = norm([0.7, 0.7, 0]);
     const nightSun = norm([0.5, -0.24, -0.5]);
+    const foam = (d: number) => `ashfoxWaterFoam(${gf(d)},0.,vec2(2.3,1.7),0.8,0.,1.,1.,0.38,1.8)`;
     const p2 = [
       `vec4(ashfoxWaterSunCaustics(vec3(1.0, -1.5, 1.0), 0.0, ${gv(sunA)}, 1.0, 1.0, ${gv(clearExt)}, 2.0), 0.0)`,
       `vec4(ashfoxWaterSunCaustics(vec3(1.0, -1.0, 1.0), 0.0, ${gv(nightSun)}, 1.0, 1.0, ${gv(clearExt)}, 2.0), 0.0)`,
-      `vec4(ashfoxWaterFoam(0.04, vec2(2.3, 1.7), 0.8, 0.9, 0.0, 0.65, 0.38, 1.8), ashfoxWaterFoam(0.04, vec2(2.3, 1.7), 0.8, 0.0, 1.0, 0.65, 0.38, 1.8), waveFade(16.0), waveFade(56.0))`,
+      `vec4(ashfoxWaterFoam(0.04, 0.0, vec2(2.3, 1.7), 0.8, 0.9, 0.0, 0.65, 0.38, 1.8), ashfoxWaterFoam(0.04, 0.0, vec2(2.3, 1.7), 0.8, 0.0, 1.0, 0.65, 0.38, 1.8), waveFade(16.0), waveFade(56.0))`,
+      `vec4(${foam(-1)},${foam(0)},${foam(0.8)},${foam(0.801)})`,
     ];
 
     const ref = WATER_MOTION_REFERENCE;
@@ -126,6 +128,7 @@ vec4 ashfoxTestWaveSurface() {
     assert.ok(r2![2]![1] > 0);
     assert.equal(r2![2]![2], 1);
     assert.equal(r2![2]![3], 0);
+    assert.ok(r2![3]![0] === 0 && r2![3]![1] > 0 && r2![3]![2] === 0 && r2![3]![3] === 0);
 
     motionCases.forEach(([v, t], i) => {
       const disp = r3![i]!;
@@ -409,7 +412,7 @@ vec4 ashfoxTestWaveSurface() {
           return [sum[0] / 1024, sum[1] / 1024, sum[2] / 1024];
         };
         const bedGeo = geo.clone(); bedGeo.setAttribute('_water_depth', new THREE.BufferAttribute(new Float32Array(bedGeo.attributes.position.count).fill(8), 1));
-        // Sunlit contact foam needs a current. A still lake has no white rim.
+        // Flow without a visible bed must not generate a white rim.
         bedGeo.setAttribute('uv1', new THREE.Float32BufferAttribute([0.5, 0, 0.5, 0, 0.5, 0, 0.5, 0], 2));
         shore(bedGeo, 0);
         const cwR = new THREE.Group(), cwS = new THREE.Scene(), cwM = new THREE.Mesh(bedGeo, new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, userData: { ashfoxWater: {} } }));
@@ -643,9 +646,10 @@ vec4 ashfoxTestWaveSurface() {
       const want = dark![0]![c]! + (open![0]![c]! - dark![0]![c]!) * (156 / 255);
       assert.ok(Math.abs(got - want) < 1e-3, `sun share in water ${c}: ${got} vs ${want}`);
     });
-    for (const [view, gap] of [0.05, 0.01].entries()) {
+    // No bed is visible here, so no sunlit shore foam widens the gap.
+    for (const view of [0, 1]) {
       const [lit, part, none] = [open, shaded, dark].map((px) => luma(px![view]!));
-      assert.ok(none! < part! && part! < lit! && none! < lit! - gap, `${lit} > ${part} > ${none}`);
+      assert.ok(none! < part! && part! < lit! && none! < lit! - 0.01, `${lit} > ${part} > ${none}`);
     }
     assert.ok(br(shaded![0]!) > br(open![0]!), 'cloud shadow cools water');
     assert.ok(luma(cp[8]!) < luma(cp[6]!) && luma(cp[9]!) < luma(cp[7]!), 'contrast');

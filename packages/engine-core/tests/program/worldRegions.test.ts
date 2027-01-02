@@ -592,6 +592,44 @@ assert.deepEqual(held('union', '-8b,-8b,-8b', '8b,-4b,8b'), [0, 0]);
 assert.deepEqual(held('intersection', '-8b,-16000b,-8b', '8b,40b,8b'), [16384, 256]);
 assert.deepEqual(held('intersection', '-8b,20b,-8b', '8b,40b,8b'), [16384, 0]);
 assert.deepEqual(held('fill', '-8b,4b,-8b', '8b,6b,8b', 'body = lake;'), [256, 256]);
+{
+  const bed = (objects: string, extra = '', roof = '') =>
+    regionalTile(
+      readRegionalWorld(
+        regionalSource({
+          'a/w.ashfox': `ashfox 1 world w { import "./kit.ashfox" as k; import "std/world/block/vegetation" as p; import "std/world/prop/countryside" as c;
+      seed = 7; block = 1m; eye_above = 32m; travel = (128m,128m); projection_scale = 1;
+      preview map { at = (0m,20m,10m); target = (0m,4m,0m); }
+      terrain g { preset = k.flat; size = (128m,128m); ${roof} volume v { op = fill; body = lake; ${extra}
+        low = (0b,4b,0b); high = (8b,6b,8b); } } ${objects} }`,
+          'a/kit.ashfox':
+            'ashfox 1 module kit { import "std/world/terrain/landscapes" as l; export terrain flat {base = 4m; relief = 0m; sea = 0m; top = l.meadow;} }',
+        }),
+      ).layOut(),
+      { tx: 0, tz: 0 },
+    );
+  const plant = 'at weed { use = p.eelgrass; position = (0b,4b,0b); facing = east; }';
+  const wet = bed(plant + 'at bank { use = p.reeds; position = (8b,4b,0b); facing = east; }');
+  const empty = bed('');
+  assert.deepEqual(wet.media, empty.media);
+  assert.ok(
+    empty.decorations.length &&
+      empty.decorations.every(({ cells }) => cells.every((i) => i % 64 >= 8 || i >= 512)),
+  );
+  assert.equal(wet.objects.length, 2);
+  for (const y of ['3', '4.5', '5']) assert.throws(() => bed(plant.replace('4b', y + 'b')));
+  assert.throws(() => bed(plant + plant.replace('weed', 'second')));
+  assert.throws(() => bed(plant.replace('facing', 'mount = floating; facing')));
+  assert.throws(() => bed(plant, 'material = campfire;'), /clearance/);
+  assert.throws(
+    () => bed(plant.replace('p.eelgrass', 'c.boulder').replace('0b,4b,0b', '4b,4b,4b')),
+    /clearance/,
+  );
+  assert.throws(
+    () => bed(plant, '', 'volume lid { op = union; low = (0b,4.5b,0b); high = (1b,5b,1b); }'),
+    /clearance/,
+  );
+}
 // A fill that no column holds, above the ground or buried, is still judged and refused.
 for (const [low, high] of [
   [20, 22],

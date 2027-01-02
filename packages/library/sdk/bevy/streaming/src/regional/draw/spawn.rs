@@ -54,6 +54,7 @@ pub(super) struct Resident {
     // distinguish a late visibility update from a new occupant of this tile.
     generation: Entity,
     parts: Vec<Part>,
+    pub(super) water: Option<super::shore::Page>,
     pub(super) kinds: Vec<usize>,
     pub origin: DVec3,
     pub root: Option<Entity>,
@@ -62,6 +63,7 @@ pub(super) struct Resident {
 }
 #[derive(Default)]
 pub(crate) struct WorldPicture {
+    pub(super) shore: super::shore::Shore,
     pub(super) lost: std::sync::Arc<std::collections::BTreeSet<String>>,
     pub(crate) pages: Option<super::voxel::Picture>,
     pub(crate) projection: super::voxel::Subscriber,
@@ -408,7 +410,8 @@ fn follow(
         draw.shown.remove(key);
         draw.raising.remove(key);
         draw.hidden.remove(key);
-        draw.visible.remove(key);
+        draw.shore.dirty |=
+            draw.visible.remove(key) && draw.resident.get(key).is_some_and(|t| t.water.is_some());
         if let Some(mut tile) = draw.resident.remove(key) {
             draw.clusters.release(tile.rows.take(), changes, commands);
             tile.despawn(commands);
@@ -461,6 +464,16 @@ fn follow(
                 visible: false,
             });
         }
+        let water = picture.water.as_ref().map(|m| {
+            super::shore::columns(
+                m,
+                picture.origin,
+                header.tile_blocks as usize,
+                header.block_meters,
+                key,
+            )
+        });
+        draw.shore.dirty |= water.is_some();
         if let Some(mesh) = picture.water {
             let handle = meshes.add(mesh);
             assets.meshes.push(handle.id());
@@ -504,6 +517,7 @@ fn follow(
         draw.resident.insert(
             key,
             Resident {
+                water,
                 generation: open.entities[&key],
                 origin: picture.origin,
                 root: (root != open.entities[&key]).then_some(root),
@@ -603,12 +617,13 @@ impl Resident {
 impl WorldPicture {
     fn visibility(&mut self, key: TileKey, commands: &mut Commands, changes: &Changes) {
         let visible = self.shown.contains(&key) && !self.hidden.contains(&key);
-        if visible {
-            self.visible.insert(key);
+        let changed = if visible {
+            self.visible.insert(key)
         } else {
-            self.visible.remove(&key);
-        }
+            self.visible.remove(&key)
+        };
         if let Some(tile) = self.resident.get_mut(&key) {
+            self.shore.dirty |= changed && tile.water.is_some();
             self.clusters
                 .visibility(tile.rows.as_mut(), visible, commands, &self.models, changes);
             if let Some(root) = tile.root {

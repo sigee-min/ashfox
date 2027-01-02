@@ -12,11 +12,13 @@ use crate::{LookError, check_range};
 use bevy::pbr::StandardMaterial;
 
 /// Canonical water WGSL kernels mirrored from `waterOptics.core.glsl` and `worldWater.frag.glsl`.
-pub const WATER_SHADER_WGSL: &str = include_str!("water.wgsl");
+pub const WATER_SHADER_WGSL: &str =
+    concat!(include_str!("shore.wgsl"), "\n", include_str!("water.wgsl"));
 /// Canonical dielectric glass WGSL kernels mirrored from `glass_clear` and `worldWindowLod.ts`.
 pub const GLASS_SHADER_WGSL: &str = include_str!("glass.wgsl");
 /// Canonical wet-film, Lekner-Dorf darkening, and macro puddle WGSL kernels.
-pub const WET_SHADER_WGSL: &str = include_str!("wet.wgsl");
+pub const WET_SHADER_WGSL: &str =
+    concat!(include_str!("shore.wgsl"), "\n", include_str!("wet.wgsl"));
 /// Air/water index of refraction shared with Three.js (`WORLD_WATER_TUNING.ior`).
 pub const WATER_IOR: f64 = 1.333;
 /// Architectural pane dielectric index of refraction shared with `glass_clear`.

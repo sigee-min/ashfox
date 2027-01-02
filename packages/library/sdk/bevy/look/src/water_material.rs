@@ -255,17 +255,19 @@ fn vertex(input: Vertex) -> WaterSurface {
         let depth = local.color.x / 64.0;
         let marine = local.uv.y;
         out.surface = local.uv;
-        // Shared world phase and zero displacement at fixed banks and cascade seams.
+        // Preserve the authored offshore chop, with vertical motion alone at banks.
         if optics.wave_length_m > 0.0 && out.normal.y > 0.95 && local.color.z == 0.0 {
             let k = 6.2831853 / optics.wave_length_m;
             let axis = vec2<f32>(0.860129, 0.510077);
-            let phase = k * dot(axis, out.world.xz) - sqrt(9.81 * k) * water.time * optics.wave_clock;
-            let amplitude = optics.wave_amplitude_m * marine * smoothstep(0.0, 1.0, min(depth, local.uv.x));
-            let chop = min(optics.wave_steepness, 0.95 / max(k * amplitude, 0.001));
-            let drift = axis * (chop * amplitude * cos(phase));
-            out.world += vec4<f32>(drift.x, amplitude * sin(phase), drift.y, 0.0);
-            let slope = axis * (k * amplitude * cos(phase));
-            out.normal = normalize(vec3<f32>(-slope.x, 1.0 - chop * k * amplitude * sin(phase), -slope.y));
+            let wave = vec2<f32>(optics.wave_length_m, optics.wave_amplitude_m);
+            let surface = ashfox_water_surface_at(out.world.xz, out.world.y, 1., wave, water.time * optics.wave_clock);
+            let offshore = smoothstep(0., 1.2, local.uv.x);
+            let scale = mix(1., marine * smoothstep(0., 1., depth), offshore);
+            let chop = offshore * min(optics.wave_steepness, 0.95 / max(k * scale * wave.y, 0.001));
+            let drift = axis * (chop * scale * surface.w / k);
+            out.world += vec4<f32>(drift.x, scale * surface.y, drift.y, 0.0);
+            let slope = axis * (scale * surface.w);
+            out.normal = normalize(vec3<f32>(-slope.x, 1.0 - chop * k * scale * surface.y, -slope.y));
         }
     }
     out.pixel = position_world_to_clip(out.world.xyz);
@@ -445,7 +447,19 @@ fn fragment(in: WaterSurface) -> FragmentOutput {
         var vertical = select(height, min(1.6, height), sheet);
         var bed = vec3<f32>(0.0);
         var valid = false;
+        // The eye ray can hit a bank wall. Two dry corners halve the rim
+        // depth, so aim below it and reconstruct the actual bed from depth.
+        let aim = scene_pixel(p - vec3<f32>(0., min(0.8, 2. * height), 0.), false);
+        let tap = vec4<f32>(aim, 1.);
+        let bed_raw = prepass_depth(tap, 0u);
+        let bed_point = position_ndc_to_world(vec3<f32>(frag_coord_to_ndc(tap).xy, max(bed_raw, 1e-8)));
+        let bed_face = cross(dpdx(bed_point), dpdy(bed_point));
+        var foam_depth = -1.;
         if d > 0.0 && d < in.pixel.z {
+            // A crossed blade is vertical, even when its tip breaks the surface.
+            if !below && aim.z > 0. && bed_raw > 0. && abs(bed_face.y) > 0.9 * length(bed_face) {
+                foam_depth = p.y - bed_point.y;
+            }
             let center = position_ndc_to_world(vec3<f32>(frag_coord_to_ndc(in.pixel).xy, d));
             if sheet || (center.y - p.y) * v.y < 0.0 {
                 vertical = select(abs(p.y - center.y), vertical, sheet);
@@ -541,12 +555,14 @@ fn fragment(in: WaterSurface) -> FragmentOutput {
                     coverage = ribbons + rim * 0.32 + water_churn(vec2<f32>(across, drop), rim, t, face_width);
                 } else {
                     let band = max(0.001, optics.foam_band_width_m);
-                    let contact = (1.0 - smoothstep(0.0, band, in.surface.x)) * (1.0 - smoothstep(0.0, 2.0 * band, shore));
+                    let contact = (1. - smoothstep(0., band, in.surface.x)) * (1. - smoothstep(0.25, 0.8, foam_depth));
                     let surf = in.surface.y * smoothstep(0.0, band, optics.wave_amplitude_m) * select(1.0, 2.0, optics.foam_style == 2.0);
                     let energy = max(surf, min(1.0, length(flow)));
                     let foam_time = t / max(0.001, optics.foam_persistence_s);
                     let noise = ashfox_water_smooth_grad((p.xz - flow * t) * 4.0 + vec2<f32>(foam_time));
-                    coverage = contact * energy * smoothstep(0.02, 0.7, dot(noise, noise));
+                    let front = 0.25 + 0.18 * sin(foam_time * 3.8 + 2. * noise.x);
+                    let line = 1. - smoothstep(0., 0.34, abs(foam_depth - front));
+                    coverage = select(0., contact * max(energy, 0.55) * smoothstep(0.1, 0.9, dot(noise, noise) + line * 0.5), foam_depth >= 0.);
                     let edge = max(in.channels.w, in.channels.y * 0.7);
                     if edge > 0.0 {
                         coverage += 0.7 * edge + 2.5 * water_churn(p.xz, edge, t, footprint);

@@ -36,7 +36,7 @@ import {
 import { syncWorldFloraSunDir } from './worldFlora';
 import { createWaterMedium } from './worldUnderwater';
 import { createWorldMaterialStore } from './worldAtmoMaterials';
-import { createWorldShoreStore } from './worldShore';
+import { createShoreUniforms } from './regionalShore';
 import { bindWorldRootPom } from './worldWaterPom';
 import { findEntityWetExposureOwner } from './worldWetExposure';
 import { collectRootMeshes } from './helpers';
@@ -317,7 +317,7 @@ export function createAshfoxWorldAtmosphere(
   scene.add(group);
   const ownsWetness = !options?.wetnessController;
   const wetness = options?.wetnessController ?? new WetnessController(DEFAULT_WETNESS_STATE);
-  const shore = createWorldShoreStore();
+  const shore = createShoreUniforms();
   const wetnessUniforms: AshfoxWetnessUniforms = {
     uAshfoxSnowIntensity: uVal(0),
     uAshfoxSnowMaterial: uVal(new THREE.Vector4()),
@@ -325,9 +325,7 @@ export function createAshfoxWorldAtmosphere(
     uAshfoxSurfaceWetness: uVal(0),
     uAshfoxPuddleCoverage: uVal(0),
     uAshfoxRippleTime: uVal(0),
-    uAshfoxShoreMap: uVal(shore.emptyTexture),
-    uAshfoxShoreBounds: uVal(new THREE.Vector4(0, 0, 0, 0)),
-    uAshfoxShoreRange: uVal(new THREE.Vector4(0, 1, 0, 0)),
+    ...shore.uniforms,
     ...createWetTuningUniforms(options?.wetnessTuning ?? WETNESS_TUNING),
   };
   syncWetnessUniforms(wetnessUniforms, wetness);
@@ -753,12 +751,7 @@ export function createAshfoxWorldAtmosphere(
       return next;
     },
     getWetness: () => wetness.getState(),
-    setShoreGrid: (grid) => shore.update(grid, wetnessUniforms),
-    setShoreMap: ({ texture, bounds, range }) => {
-      wetnessUniforms.uAshfoxShoreMap.value = texture;
-      wetnessUniforms.uAshfoxShoreBounds.value.copy(bounds);
-      wetnessUniforms.uAshfoxShoreRange.value.copy(range);
-    },
+    setShoreMap: shore.set,
     syncWetness: () => syncWetnessUniforms(wetnessUniforms, wetness),
     getWetnessUniforms: () => wetnessUniforms,
     getWaterEnv: () => {

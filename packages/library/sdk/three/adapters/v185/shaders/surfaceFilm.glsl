@@ -67,25 +67,6 @@ float ashfoxRainAbsorption(float rainWet, float upFacing, float wallCoating) {
   return rainWet * mix(wallCoating, 1.0, max(upFacing, 0.0));
 }
 
-// Capillary shoreline bank saturation: independent of rain shelter, rises on vertical and horizontal
-// banks strictly inside [0, bandH] above localWaterY, and stays strictly 0 on upper walls.
-float ashfoxBankCapillaryMask(
-  float worldY,
-  float localWaterY,
-  float shoreProximity,
-  float upFacing,
-  float porosity
-) {
-  float prox = clamp(shoreProximity, 0.0, 1.0);
-  if (prox <= 0.001) return 0.0;
-  float shoreH = worldY - localWaterY;
-  float bandH = mix(0.28, 0.60, clamp(porosity, 0.0, 1.0));
-  if (shoreH < -0.08 || shoreH > bandH) return 0.0;
-  float rise = 1.0 - smoothstep(0.06, bandH, max(shoreH, 0.0));
-  float sideOrTop = smoothstep(-0.25, -0.02, upFacing);
-  return prox * rise * sideOrTop;
-}
-
 // Linear-space porous darkening with Lekner-Dorf (1988) internal-reflection chroma deepening
 // (multi-bounce TIR inside a water film n=1.333 deepens saturation; never brightens any channel).
 vec3 ashfoxPorousWetAlbedo(vec3 albedo, float wetAmt, float porosity, float darkenGain) {
@@ -124,6 +105,10 @@ float ashfoxSurfacePoolFilm(vec2 xz, float basin, float porosity, float rainWet,
   return ashfoxPooledPuddleCoverage(basin, coverage, porosity, rainWet, level, up);
 }
 
+vec3 ashfoxWetFilmAlbedo(vec3 dry, float rain, float porosity, float contact) {
+  return min(ashfoxLeknerDorfWetAlbedo(dry, rain, porosity), dry * (1.0 - 0.30 * contact));
+}
+
 // Single canonical wet-surface roughness shared by forward and G-buffer.
 float ashfoxWetSurfaceRoughness(
   float baseRough,
@@ -138,7 +123,7 @@ float ashfoxWetSurfaceRoughness(
   float floorClamped = clamp(floorRough, 0.0, 1.0);
   float por = clamp(porosity, 0.0, 1.0);
   float dampRough = max(baseRough * (1.0 - roughDrop * absorbWet * por), floorClamped);
-  float capRough = mix(baseRough, floorClamped, shoreWet * por);
+  float capRough = mix(baseRough, max(0.089, baseRough * 0.55), shoreWet);
   float wetBase = min(min(baseRough, dampRough), capRough);
   float filmRough = mix(max(0.16, floorClamped), floorClamped, poolMask);
   return min(mix(wetBase, floorClamped, poolMask), mix(baseRough, filmRough, filmCov));

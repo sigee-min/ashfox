@@ -236,7 +236,7 @@
       "cognitive": 29
     },
     "packages/library/sdk/three/core/worldAtmo.ts::createAshfoxWorldAtmosphere": {
-      "lines": 498,
+      "lines": 491,
       "cognitive": 149
     },
     "packages/library/sdk/three/core/worldAtmoMaterials.ts::bindAerialWorldMaterial": {
@@ -263,9 +263,6 @@
     },
     "packages/library/sdk/three/core/worldPointShadows.ts::createWorldPointShadows": {
       "cognitive": 70
-    },
-    "packages/library/sdk/three/core/worldShore.ts::packShoreGridTexture": {
-      "cognitive": 61
     },
     "packages/library/sdk/three/core/worldUnderwater.ts::createAshfoxUnderwaterController": {
       "cognitive": 28

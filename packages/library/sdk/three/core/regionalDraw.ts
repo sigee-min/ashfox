@@ -985,9 +985,8 @@ function bindPart(mesh: THREE.InstancedMesh, part: RegionalArchetypePart) {
 class RegionalDraw {
   private readonly visibility = new RegionalVisibility();
   readonly slots: RegionalSlots;
+  readonly banks = new Map<THREE.Mesh, RegionalTileData['tile']>();
   private readonly shownTiles = new Map<string, RegionalTileData>();
-  /** Water the damp ground follows: banks are of block columns, which only a finest tile has. */
-  readonly banks = new Set<THREE.Mesh>();
   /** Set by a swap: the closing walls of the shown tiles may stand elsewhere now. */
   private moved = false;
   private readonly sets = new Map<number, InstanceSet>();
@@ -1082,8 +1081,13 @@ class RegionalDraw {
       this.deps.adoptWaterConfig,
       data.meshes,
     );
-    if (!shown) for (const mesh of water) this.deps.waterMeshes.delete(mesh);
-    for (const mesh of data.tile.level ? [] : water) this.banks[shown ? 'add' : 'delete'](mesh);
+    for (const mesh of water) {
+      if (shown) this.banks.set(mesh, data.tile);
+      else {
+        this.banks.delete(mesh);
+        this.deps.waterMeshes.delete(mesh);
+      }
+    }
     const { level, x, z } = data.tile;
     const key = regionalTileKey(level, x, z);
     if (shown) this.shownTiles.set(key, data);
@@ -1353,6 +1357,7 @@ class RegionalDraw {
     this.poses.clear();
     this.vacant.clear();
     this.shownTiles.clear();
+    this.banks.clear();
     for (const material of this.binder.materials()) disposeRegionalMaterial(material);
     this.shadows.dispose();
   }

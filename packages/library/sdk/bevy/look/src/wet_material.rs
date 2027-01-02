@@ -61,6 +61,12 @@ impl AshfoxWetnessState {
 /// 16-byte-aligned uniform block matching `struct AshfoxWetParams` in `wet.wgsl`.
 #[derive(Clone, Copy, Debug, PartialEq, ShaderType)]
 pub struct AshfoxWetParams {
+    /// Tile side, block metres, directory entries and number of levels.
+    pub shore_grid: bevy::math::Vec4,
+    /// Floating origin in metres and the view clock epoch.
+    pub shore_origin: bevy::math::Vec4,
+    /// Receiver extent in metres relative to the floating origin.
+    pub shore_bounds: bevy::math::Vec4,
     /// Global surface wetness in `[0, 1]`.
     pub surface_wetness: f32,
     /// Precipitation intensity in `[0, 1]`.
@@ -92,6 +98,9 @@ pub struct AshfoxWetParams {
 impl Default for AshfoxWetParams {
     fn default() -> Self {
         Self {
+            shore_grid: Default::default(),
+            shore_origin: Default::default(),
+            shore_bounds: Default::default(),
             surface_wetness: 0.0,
             rain_intensity: 0.0,
             puddle_coverage: 0.0,
@@ -128,6 +137,9 @@ impl AshfoxWetParams {
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone, Default)]
 #[bind_group_data(AshfoxWetKey)]
 pub struct AshfoxWetExtension {
+    /// Visible regional water pages shared with the ground.
+    #[texture(116, filterable = false, visibility(fragment))]
+    pub shore: Option<Handle<Image>>,
     /// Four logical slice addresses per uniform row.
     #[uniform(112)]
     pub physical: crate::layers::LayerMap,
@@ -654,6 +666,7 @@ fn fragment(
             let ao = pbr_input.diffuse_occlusion;
             pbr_input.diffuse_occlusion = select(ao * mr.r, min(ao, vec3(mr.r)), room < layers.room_end);
             if traits.w < 0.0 {
+                here.shore_grid = vec4<f32>(0.);
                 leaf_transmission = traits.x * layers.flora.w;
             } else if traits.w > 0.0 {
                 basin = packed.a;
@@ -671,6 +684,7 @@ fn fragment(
             let glow = pbr_input.material.emissive.rgb * base.rgb * gain;
             pbr_input.material.emissive = vec4<f32>(glow, 1.0);
             if traits.w != 0.0 && traits.z == 0.0 {
+                here.shore_grid = vec4<f32>(0.);
                 here.surface_wetness = 0.0;
                 here.puddle_coverage = 0.0;
                 here.rain_intensity = 0.0;
@@ -696,6 +710,7 @@ fn fragment(
             in.world_position.xyz,
             basin,
             here,
+            globals.time,
         );
         let closed = finalizeSurface(wet_res.normal, wet_res.perceptual_roughness);
         pbr_input.N = closed.xyz;

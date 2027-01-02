@@ -316,15 +316,69 @@ uniform float uAshfoxSurfaceWetness;
 uniform float uAshfoxSnowIntensity;
 uniform float uAshfoxPuddleCoverage;
 uniform float uAshfoxRippleTime;
-uniform sampler2D uAshfoxShoreMap;
-uniform vec4 uAshfoxShoreBounds;
-uniform vec4 uAshfoxShoreRange;
+uniform highp sampler2D uAshfoxShoreMap;
+uniform vec4 uAshfoxShoreGrid;
+uniform vec4 uAshfoxShoreWaves[8];
+uniform float uAshfoxShoreTime;
 uniform vec4 uAshfoxWetTuning;
 uniform vec4 uAshfoxWetRipple;
+
+vec4 ashfoxShoreRead(int i) {
+  return texelFetch(uAshfoxShoreMap, ivec2(i % 2048, i / 2048), 0);
+}
+
+int ashfoxShoreColumn(vec2 block) {
+  vec4 grid = uAshfoxShoreGrid;
+  uint mask = uint(grid.z) - 1u;
+  for (uint level = 0u; level < uint(grid.w); ++level) {
+    vec2 cell = floor(block / float(1u << level));
+    vec2 tile = floor(cell / grid.x);
+    uvec2 key = uvec2(ivec2(tile));
+    uint at = ((key.x * 73856093u) ^ (key.y * 19349663u) ^ level) & mask;
+    for (uint i = 0u; i <= mask; ++i) {
+      vec4 entry = ashfoxShoreRead(int(at));
+      if (entry.w == 0.0) break;
+      if (all(equal(entry.xyz, vec3(tile, float(level))))) {
+        ivec2 local = ivec2(cell - tile * grid.x);
+        int index = local.x + local.y * int(grid.x);
+        return int(ashfoxShoreRead(int(entry.w) + index / 4)[index % 4]);
+      }
+      at = (at + 1u) & mask;
+    }
+  }
+  return 0;
+}
+
+float ashfoxShoreContact(vec3 point) {
+  if (uAshfoxShoreGrid.z == 0.0) return 0.0;
+  vec2 block = point.xz / uAshfoxShoreGrid.y;
+  vec4 bounds = ashfoxShoreRead(int(uAshfoxShoreGrid.z));
+  if (any(lessThan(block, bounds.xy)) || any(greaterThan(block, bounds.zw))) return 0.0;
+  int column = ashfoxShoreColumn(block);
+  float reach = 1.0;
+  if (column == 0) {
+    reach = 0.0;
+    const vec2 dirs[4] = vec2[4](vec2(-1,0), vec2(1,0), vec2(0,-1), vec2(0,1));
+    for (int i = 0; i < 4; ++i) {
+      float w = dot(fract(block) - 0.5, dirs[i]) + 0.5;
+      if (w <= reach) continue;
+      int neighbor = ashfoxShoreColumn(block + dirs[i]);
+      if (neighbor != 0) { column = neighbor; reach = w; }
+    }
+    if (column == 0) return 0.0;
+  }
+  float mean = float(column >> 4) * uAshfoxShoreGrid.y * 0.5;
+  vec4 wave = uAshfoxShoreWaves[(column & 15) - 1];
+  vec4 local = ashfoxWaterSurfaceAt(point.xz, mean, reach, wave.xy, uAshfoxShoreTime * wave.z);
+  float fade = 1.0 - smoothstep(16.0, 56.0, distance(cameraPosition, vec3(point.x, mean, point.z)));
+  return ashfoxWetBand(point.y - (local.x + local.y * fade), local.z);
+}
 
 // @section wetness
 #ifndef ASHFOX_SHARED_WETNESS
 #define ASHFOX_SHARED_WETNESS
+// @ashfox:generated-start waterMotion
+// @ashfox:generated-end waterMotion
 // @ashfox:generated-start wetness
 // @ashfox:generated-end wetness
 #endif
@@ -401,7 +455,7 @@ if ((ashfoxSurfaceFlags & 8u) == 0u)
 #elif defined(ASHFOX_SCREEN_LAYER)
 if (layerWet && uFoliage < 0.5 && uIsWater < 0.5)
 #endif
-if (uAshfoxSurfaceWetness > 0.0 || uAshfoxShoreRange.z > 0.5) {
+if (uAshfoxSurfaceWetness > 0.0 || uAshfoxShoreGrid.z > 0.5) {
   vec3 ashfoxWetN = normalize(vAshfoxWetNorm);
   float ashfoxUpFacing = clamp(ashfoxWetN.y, -1.0, 1.0);
   float ashfoxSkyExp = clamp(ashfoxExposure, 0.0, 1.0);
@@ -421,15 +475,7 @@ if (uAshfoxSurfaceWetness > 0.0 || uAshfoxShoreRange.z > 0.5) {
 #endif
   // Precipitation strictly respects shelter (_SKY_EXPOSURE); bank capillary rise does not.
   float ashfoxRainWet = ashfoxWetSkyMask(ashfoxSkyExp, uAshfoxSurfaceWetness, uAshfoxWetRipple.w);
-  float ashfoxShoreWet = 0.0;
-  if (uAshfoxShoreRange.z > 0.5) {
-    vec2 ashfoxShoreUv = (vAshfoxWetPos.xz - uAshfoxShoreBounds.xy) * uAshfoxShoreBounds.zw;
-    if (ashfoxShoreUv.x >= 0.0 && ashfoxShoreUv.x <= 1.0 && ashfoxShoreUv.y >= 0.0 && ashfoxShoreUv.y <= 1.0) {
-      vec4 ashfoxShoreTex = textureLod(uAshfoxShoreMap, ashfoxShoreUv, 0.0);
-      float ashfoxLocalWaterY = uAshfoxShoreRange.x + ((ashfoxShoreTex.r * 65280.0 + ashfoxShoreTex.g * 255.0) / 65535.0) * uAshfoxShoreRange.y;
-      ashfoxShoreWet = ashfoxBankCapillaryMask(vAshfoxWetPos.y, ashfoxLocalWaterY, ashfoxShoreTex.b, ashfoxUpFacing, ashfoxPorosity);
-    }
-  }
+  float ashfoxShoreWet = ashfoxShoreContact(vAshfoxWetPos);
   // Separate absorbed moisture from eligible pooled water-film coverage (shared with G-buffer).
   float ashfoxRainAbsorb = ashfoxRainAbsorption(ashfoxRainWet, ashfoxUpFacing, ashfoxWall);
   float ashfoxAbsorbWet = max(ashfoxRainAbsorb, ashfoxShoreWet);
@@ -442,12 +488,12 @@ if (uAshfoxSurfaceWetness > 0.0 || uAshfoxShoreRange.z > 0.5) {
   if (ashfoxAbsorbWet > 0.001 || ashfoxPoolMask > 0.001) {
     float ashfoxWetAmt = clamp(max(ashfoxAbsorbWet, ashfoxPoolMask), 0.0, 1.0);
     vec3 ashfoxWetAlbedo = metalnessFactor < 0.5
-      ? ashfoxLeknerDorfWetAlbedo(diffuseColor.rgb, ashfoxWetAmt * ashfoxDarkening, ashfoxPorosity)
+      ? ashfoxWetFilmAlbedo(diffuseColor.rgb, max(ashfoxRainAbsorb, ashfoxPoolMask) * ashfoxDarkening, ashfoxPorosity, ashfoxShoreWet)
       : diffuseColor.rgb;
     ashfoxLocalFilmCov = metalnessFactor < 0.5 ? ashfoxWetAmt : 0.0;
     roughnessFactor = ashfoxWetSurfaceRoughness(
       roughnessFactor,
-      ashfoxAbsorbWet,
+      ashfoxRainAbsorb,
       ashfoxShoreWet,
       ashfoxPoolMask,
       ashfoxPorosity,

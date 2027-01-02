@@ -6,9 +6,7 @@ import * as THREE from 'three';
 import * as spec from '../../../library/sdk/spec/regionalIndex';
 import { decodeVoxelRayPayload, traceVoxelDdaCpu } from '../../../library/sdk/spec/voxelGi';
 import vectors from '../../../library/sdk/spec/regionalVectors.json';
-import { createRegionalDraw } from '../../../library/sdk/three/core/regionalDraw';
 import { RegionalLinkError } from '../../../library/sdk/three/core/regionalPrograms';
-import { createRegionalShore } from '../../../library/sdk/three/core/regionalShore';
 import { createRegionalStream } from '../../../library/sdk/three/core/regionalStream';
 import { VoxelRayGridResidency } from '../../../library/sdk/three/core/voxelGi/rayGrid';
 import { regionalTile } from '../../../engine-core/src/compiler/world/regional';
@@ -386,33 +384,6 @@ const buried = (): void => {
   }
 };
 
-/** Only a finest tile has banks: the water of a coarse one does not grow the damp ground. */
-const banked = (): void => {
-  const waterMeshes = new Set<THREE.Mesh>();
-  const deps = { waterMeshes, adoptWaterConfig: () => undefined } as object;
-  const header = {} as spec.RegionalHeader;
-  const draw = createRegionalDraw(
-    deps as Parameters<typeof createRegionalDraw>[0],
-    header,
-    new Map(),
-  );
-  for (const level of [0, 3]) {
-    const water = new THREE.PlaneGeometry(16, 16).rotateX(-Math.PI / 2).translate(level * 64, 0, 0);
-    const mesh = new THREE.Mesh(water);
-    mesh.userData.ashfoxRole = 'water';
-    const tile = {
-      root: new THREE.Group().add(mesh),
-      meshes: [mesh],
-      tile: { level },
-    };
-    const data = { ...tile, placements: [], plants: [] } as object;
-    draw.show(data as Parameters<typeof draw.show>[0], true);
-  }
-  const shore = createRegionalShore(1, [0, 1]);
-  shore.sync(draw.banks);
-  assert.deepEqual([waterMeshes.size, 1 / shore.map.bounds.z], [2, 32], 'coarse water is banked');
-};
-
 /**
  * Light bricks: only those inside the window at the eye take a place, the nearest first,
  * whatever order their tiles arrive in.
@@ -525,7 +496,6 @@ const run = async (): Promise<void> => {
   checkHollow();
   await residency(vectors.residency);
   await residency(vectors.residency, '0/0/0');
-  banked();
   buried();
   bricksInWindow();
   const compact = NEAR.replaceAll('192m', '96m')

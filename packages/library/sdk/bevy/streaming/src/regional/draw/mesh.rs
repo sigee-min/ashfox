@@ -13,7 +13,7 @@ use bevy::mesh::{
 use bevy::render::render_resource::VertexFormat;
 use serde_json::Value;
 
-// 16 bytes. Grid.w holds the axis, level and layer. Surface.y holds the bank height.
+// 16 bytes. Grid.w holds the axis, level and layer. Surface.y is alignment padding.
 pub(super) const GRID: Attribute = Attribute::new("Grid", 100, VertexFormat::Sint16x4);
 pub(super) const SURFACE: Attribute = Attribute::new("Surface", 101, VertexFormat::Uint16x2);
 pub(super) const LIGHT: Attribute = Attribute::new("Light", 102, VertexFormat::Uint8x4);
@@ -231,55 +231,6 @@ fn vector(value: &Value, absent: f64) -> DVec3 {
     DVec3::new(axis(0), axis(1), axis(2))
 }
 
-/// The two primitives share the tile transform. Keep the local water height at
-/// touching corners so a tall wall dries above the band, even on a stepped river.
-pub(super) fn water_heights(
-    water: Option<&Mesh>,
-    scale: Vec3,
-) -> std::collections::HashMap<(i32, i32), i32> {
-    let mut heights = std::collections::HashMap::new();
-    if let Some(water) = water
-        && let Some(Values::Float32x3(points)) = water.attribute(Mesh::ATTRIBUTE_POSITION)
-        && let Some(Values::Float32x3(normals)) = water.attribute(Mesh::ATTRIBUTE_NORMAL)
-    {
-        for (p, n) in points.iter().zip(normals) {
-            if n[1] < 0.95 {
-                continue;
-            }
-            let [x, y, z] = (Vec3::from(*p) / scale * 32767.)
-                .round()
-                .as_ivec3()
-                .to_array();
-            heights
-                .entry((x, z))
-                .and_modify(|h: &mut i32| *h = (*h).max(y))
-                .or_insert(y);
-        }
-    }
-    heights
-}
-
-fn bank_heights(ground: &mut Mesh, water: Option<&Mesh>, scale: Vec3) {
-    let heights = water_heights(water, scale);
-    if heights.is_empty() {
-        return;
-    }
-    let Some(Values::Uint16x2(mut params)) = ground.remove_attribute(SURFACE) else {
-        unreachable!()
-    };
-    let Some(Values::Sint16x4(grid)) = ground.attribute(GRID) else {
-        unreachable!()
-    };
-    for (&[x, _, z, _], pair) in grid.iter().zip(&mut params) {
-        let key = (i32::from(x), i32::from(z));
-        // SNORM maps both negative endpoints to -32767, leaving zero for dry corners.
-        if let Some(y) = heights.get(&key) {
-            pair[1] = (y + 32768) as u16;
-        }
-    }
-    ground.insert_attribute(SURFACE, Values::Uint16x2(params));
-}
-
 /// Reads the mesh section. The level gives the horizontal grid step.
 pub(crate) fn read_meshes(
     bytes: &[u8],
@@ -318,8 +269,7 @@ pub(crate) fn read_meshes(
             _ => return Err(bad("a material no tile has")),
         }
     }
-    if let Some(mut ground) = terrain {
-        bank_heights(&mut ground, meshes.water.as_ref(), scale);
+    if let Some(ground) = terrain {
         let indices = ground.indices().unwrap();
         let mut end = indices.len();
         for (range, [dx, dz]) in record.closing.sides().into_iter().rev() {
@@ -363,7 +313,7 @@ pub(crate) fn read_meshes(
     Ok(meshes)
 }
 
-// Weld only identical shader inputs, after bank heights are known. Keep triangle order
+// Weld only identical shader inputs. Keep triangle order
 // and give each independently visible run its own compact index space.
 fn part(source: &Mesh, indices: impl Iterator<Item = usize>) -> Result<Mesh, String> {
     let (

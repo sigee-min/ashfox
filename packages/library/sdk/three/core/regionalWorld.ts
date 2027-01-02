@@ -396,7 +396,7 @@ class RegionalWorld {
       waterBodies: world.water,
       quality,
     });
-    this.shore = createRegionalShore(bm, [heightMin, heightMax]);
+    this.shore = createRegionalShore(bm, header.tileBlocks, world.water, this.water.time);
 
     this.timeline = worldClock(timeStages);
     const anchor = this.timeline.seek(this.worldState.defaultStage)!;

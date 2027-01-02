@@ -391,6 +391,14 @@ function* objectCells(box: Bounds2) {
     for (let z = box.minZ; z <= box.maxZ; z++) yield { x, z };
 }
 
+// The crossed block occupies the water above its support without displacing it.
+// A fill with its own emissive material is a different medium.
+function plantWaterline(terrain: WorldTerrain, space: Space, x: number, z: number, y: number) {
+  const wet = terrain.field.water.get(`${x},${z}`)?.find((run) => run.low === y);
+  if (wet?.owner && terrain.field.fills.some((v) => v.name === wet.owner && v.material)) return y;
+  return space.grid.media[space.index(x, z)]?.find((run) => run.low === y)?.high ?? y;
+}
+
 function exactObject(
   input: RegionalInput,
   terrain: WorldTerrain,
@@ -428,8 +436,10 @@ function exactObject(
   }
   const space = exactSpace(input, terrain, earlier, block, extent);
   const top = y + size.heightTicks;
-  for (const { x, z } of objectCells(box))
-    if (!free(space, x, z, y, top, y)) reject(block, 'has no clearance');
+  for (const { x, z } of objectCells(box)) {
+    const waterline = item.kind === 'block' ? plantWaterline(terrain, space, x, z, y) : y;
+    if (!free(space, x, z, y, top, waterline)) reject(block, 'has no clearance');
+  }
   for (const [dx, dz, ticks] of object.hanging ?? []) {
     const u = left + dx,
       v = near + dz;

@@ -14,6 +14,7 @@ mod mesh;
 mod models;
 mod playback;
 mod ready;
+mod shore;
 mod spawn;
 mod textures;
 pub(super) mod trim;

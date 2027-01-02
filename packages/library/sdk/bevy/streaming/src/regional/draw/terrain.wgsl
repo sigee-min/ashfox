@@ -14,7 +14,7 @@ import bevy_pbr::render::pbr_prepass_functions::calculate_motion_vector;
 @if(!ASHFOX_GROUND_DEPTH)
 import bevy_pbr::render::{
     forward_io::{VertexOutput, FragmentOutput},
-    mesh_view_bindings::{view, lights},
+    mesh_view_bindings::{view, lights, globals},
     pbr_types::PbrInput,
     pbr_fragment::pbr_input_from_standard_material,
     pbr_functions::{apply_pbr_lighting, main_pass_post_lighting_processing},
@@ -135,7 +135,7 @@ fn terrain_input(in: VertexOutput, is_front: bool) -> PbrInput {
             let ground = ground_at(
                 in, pbr_input_from_standard_material(in, is_front), below, hit, st, dx, dy,
                 Frame(vec3<f32>(1.,0.,0.), vec3<f32>(0.,0.,1.), wn),
-                Baked(mix(vec3<f32>(1.), in.color.gba, terrain.tint.x), 1., sky, sky, 0., vec2<f32>(0.)),
+                Baked(mix(vec3<f32>(1.), in.color.gba, terrain.tint.x), 1., sky, sky, 0.),
             );
             plant.material.base_color = mix(plant.material.base_color, ground.material.base_color, root);
             plant.material.perceptual_roughness = mix(1., ground.material.perceptual_roughness, root);
@@ -171,7 +171,6 @@ fn terrain_input(in: VertexOutput, is_front: bool) -> PbrInput {
             clamp(in.uv.x,0.,1.),
             clamp(in.uv.y, 0.0, 1.0),
             in.color.a * in.color.a,
-            in.world_tangent.xy,
         ),
     );
 }
@@ -212,7 +211,6 @@ struct Baked {
     sky_access: f32,
     sky_exposure: f32,
     lamp_pool: f32,
-    bank: vec2<f32>,
 }
 
 // The one owner of how a ground texel looks.
@@ -247,15 +245,9 @@ fn ground_surface(
     let glow = base.rgb * terrain.glow[layer].rgb * terrain.tint.y;
     pbr_input.material.emissive = vec4<f32>(lamp + glow, 1.0);
 
-    let bank = baked.bank;
-    let above = point.y - bank.x / max(bank.y, 0.001);
-    let capillary = bank.y * smoothstep(-0.08, 0.0, above)
-        * (1.0 - smoothstep(0.06, mix(0.28, 0.60, traits.y), above));
-    if traits.z > 0.0 && max(wet_params.surface_wetness, capillary) > 0.0 {
+    if traits.z > 0.0 && (wet_params.surface_wetness > 0.0 || shore_contains(point.xz, wet_params.shore_bounds)) {
         var wet = wet_params;
-        // Under a roof or a crown nothing gets wet.
-        let rain = clamp(wet_params.surface_wetness, 0.0, 1.0);
-        wet.surface_wetness = max(capillary, rain * ashfox_wet_smoothstep(0.02, 1.0, baked.sky_exposure));
+        wet.surface_wetness *= ashfox_wet_smoothstep(0.02, 1.0, baked.sky_exposure);
         wet.porosity = traits.y;
         wet.wall_coating = traits.x;
         wet.response = terrain.layers[layer * 3u + 1u];
@@ -268,6 +260,7 @@ fn ground_surface(
             point,
             packed_normal.a,
             wet,
+            globals.time,
         );
         pbr_input.material.base_color = vec4<f32>(res.base_color, 1.0);
         pbr_input.material.perceptual_roughness = res.perceptual_roughness;
