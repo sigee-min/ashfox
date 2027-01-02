@@ -18,6 +18,7 @@ import { readCacheBinary, writeCacheBinary } from './diskCache';
 const regionalDigest = (value: unknown) =>
   digest(
     JSON.stringify(value, (_, item: unknown) => {
+      if (typeof item === 'bigint') return ['BigInt', String(item)];
       if (ArrayBuffer.isView(item)) {
         const bytes = new Uint8Array(item.buffer, item.byteOffset, item.byteLength);
         return [item.constructor.name, digest(bytes)];
@@ -90,7 +91,9 @@ export const regionalCache = (disk: DiskCacheContext, signal?: AbortSignal) => {
       stats[kind].elapsedMs += performance.now() - started;
     }
   };
-  return { stats, reuse, recall, keep, identify: disk.enabled ? regionalDigest : undefined };
+  // A disabled cache still counts what it builds, and names nothing.
+  const identify = disk.enabled ? regionalDigest : () => '';
+  return { stats, reuse, recall, keep, identify };
 };
 
 export type RegionalCache = ReturnType<typeof regionalCache>;
@@ -118,7 +121,6 @@ export const cachedTiles = (
   plan: RegionalPlan,
   pool: RegionalPool,
 ): RegionalPool => {
-  if (!identify) return pool;
   const files = contextReach(context);
   const reach = leafReach(plan);
   const common = identify(files.everywhere);
