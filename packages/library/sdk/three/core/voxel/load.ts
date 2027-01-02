@@ -157,9 +157,8 @@ function freeVoxelPages(free: () => void, passed: Promise<void>, signal: AbortSi
 
 function rejectVoxelCover(error: unknown, current: boolean, remember: () => void) {
   if (!current) return;
-  // Neither a page the reader can never hold nor a broken program passes on retry.
-  if ((error instanceof VoxelPageError && error.intrinsic) || error instanceof RegionalLinkError)
-    remember();
+  // Neither refused pages nor a broken program passes on a retry of the same inputs.
+  if (error instanceof VoxelPageError || error instanceof RegionalLinkError) remember();
   throw error;
 }
 

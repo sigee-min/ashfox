@@ -30,14 +30,8 @@ interface VoxelRecordAbi {
   placement(): number;
 }
 
-class VoxelPageError extends Error {
-  constructor(
-    message: string,
-    readonly intrinsic: boolean,
-  ) {
-    super(message);
-  }
-}
+/** A refusal of one cover's pages. The same cover at the same revision is refused again. */
+class VoxelPageError extends Error {}
 
 function voxelPageResult(abi: VoxelRecordAbi, result: number, owner?: string) {
   if (result !== -11 && result !== -12) return voxelResult(result);
@@ -47,7 +41,6 @@ function voxelPageResult(abi: VoxelRecordAbi, result: number, owner?: string) {
   if (result === -12)
     throw new VoxelPageError(
       `${name} brick [${row.subarray(0, 3)}] missing sky sample [${row.subarray(3, 6)}]`,
-      true,
     );
   const stage = ['reservation', 'meshing', 'edge finishing'][row[4]!];
   const limit = row[7] === 0;
@@ -57,7 +50,6 @@ function voxelPageResult(abi: VoxelRecordAbi, result: number, owner?: string) {
       (limit
         ? `page budget ${row[6]}. Reduce exposed faces or spread detail across bricks.`
         : `${row[6]} available in the resident pool.`),
-    limit,
   );
 }
 

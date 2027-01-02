@@ -46,7 +46,7 @@ export const regionalRecovery = async (): Promise<unknown> =>
         if (brick && hold) { hold.started.resolve(); await hold.gate.promise; }
         if (brick && refuse) {
           refused++;
-          throw new VoxelPageError('missing sky sample', true);
+          throw new VoxelPageError('missing sky sample');
         }
         return read(...args);
       };

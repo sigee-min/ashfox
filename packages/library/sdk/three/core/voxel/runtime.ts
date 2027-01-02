@@ -1059,7 +1059,6 @@ interface VoxelOutput {
   memory: number;
   behind?: boolean;
   error?: string;
-  intrinsic?: boolean;
 }
 
 // Self-contained because the installed SDK is a single module. Only verified
@@ -1215,7 +1214,6 @@ class VoxelProjectionKernel {
       if (count === -11 || count === -12) {
         const row = new Float64Array(this.abi.memory.buffer, this.abi.refused(), 10);
         this.refusal = count;
-        out.intrinsic = count === -12 || row[7] === 0;
         throw new Error(
           'Voxel brick [' +
             row.subarray(0, 3) +
@@ -1287,7 +1285,7 @@ class VoxelProjector {
       this.worker.onmessage = ({ data }: MessageEvent<VoxelOutput>) => {
         clearTimeout(timer);
         if (data.revision !== job.revision) return reject(new Error('Stale voxel Worker output'));
-        if (data.error) return reject(new VoxelPageError(data.error, !!data.intrinsic));
+        if (data.error) return reject(new VoxelPageError(data.error));
         resolve(data);
       };
       try {
