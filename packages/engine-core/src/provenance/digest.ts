@@ -12,12 +12,13 @@ const SHA_256_ROUND_CONSTANTS = new Uint32Array([
 const HEX_CHARS = '0123456789abcdef';
 const SCRATCH_STATE = new Uint32Array(8);
 const SCRATCH_WORDS = new Uint32Array(64);
+const SCRATCH_BLOCK = new Uint8Array(64);
 const SCRATCH_TAIL = new Uint8Array(128);
 const SCRATCH_UTF8 = new Uint8Array(4096);
 const UTF8_ENCODER = new TextEncoder();
 const UTF8_CHUNK_CHARS = 1024;
 
-type Sha256ByteHasher = (bytes: Uint8Array) => string;
+type Sha256ByteHasher = (pieces: readonly Uint8Array[]) => string;
 type Sha256TextHasher = (text: string) => { readonly hex: string; readonly byteLength: number };
 
 type Sha256Hashers = {
@@ -142,6 +143,43 @@ const formatSha256Hex = (state: Uint32Array): string => {
   return out;
 };
 
+/** A synchronous, runtime-neutral SHA-256 digest over ordered byte pieces. */
+export const sha256PiecesDigest = (pieces: readonly Uint8Array[]): string => {
+  if (registeredHashers.bytes !== null) return `sha256:${registeredHashers.bytes(pieces)}`;
+  initSha256State(SCRATCH_STATE);
+  let buffered = 0;
+  let totalBytes = 0;
+  for (const bytes of pieces) {
+    if (!bytes.length) continue;
+    totalBytes += bytes.length;
+    let off = 0;
+    if (buffered) {
+      const take = Math.min(64 - buffered, bytes.length);
+      SCRATCH_BLOCK.set(bytes.subarray(0, take), buffered);
+      off = take;
+      if ((buffered += take) === 64) {
+        compressSha256Blocks(SCRATCH_STATE, SCRATCH_WORDS, SCRATCH_BLOCK, 64);
+        buffered = 0;
+      }
+    }
+    const complete = (bytes.length - off) & ~63;
+    if (complete)
+      compressSha256Blocks(
+        SCRATCH_STATE,
+        SCRATCH_WORDS,
+        bytes.subarray(off, (off += complete)),
+        complete,
+      );
+    if (off < bytes.length) {
+      SCRATCH_BLOCK.set(bytes.subarray(off), 0);
+      buffered = bytes.length - off;
+    }
+  }
+  const padded = buildSha256Tail(SCRATCH_BLOCK, 0, buffered, totalBytes);
+  compressSha256Blocks(SCRATCH_STATE, SCRATCH_WORDS, SCRATCH_TAIL, padded);
+  return formatSha256Hex(SCRATCH_STATE);
+};
+
 /** A synchronous, runtime-neutral SHA-256 implementation for Node and web. */
 export const sha256ByteDigest = (inputBytes: ArrayLike<number>): string => {
   const input =
@@ -150,14 +188,7 @@ export const sha256ByteDigest = (inputBytes: ArrayLike<number>): string => {
         ? inputBytes
         : new Uint8Array(inputBytes.buffer, inputBytes.byteOffset, inputBytes.byteLength)
       : Uint8Array.from(inputBytes);
-  if (registeredHashers.bytes !== null) return `sha256:${registeredHashers.bytes(input)}`;
-  const tailLength = input.length & 63;
-  const completeLength = input.length - tailLength;
-  const paddedLength = buildSha256Tail(input, completeLength, tailLength, input.length);
-  initSha256State(SCRATCH_STATE);
-  if (completeLength > 0) compressSha256Blocks(SCRATCH_STATE, SCRATCH_WORDS, input, completeLength);
-  compressSha256Blocks(SCRATCH_STATE, SCRATCH_WORDS, SCRATCH_TAIL, paddedLength);
-  return formatSha256Hex(SCRATCH_STATE);
+  return sha256PiecesDigest([input]);
 };
 
 /**

@@ -12,10 +12,12 @@
  *   half done is removed.
  * Not covered: a power loss. Only the pointer is flushed, so that it is never torn; the files it
  * names may be, their digests show it, and the next run writes them again.
+ * The index is held whole once to compute its page table and optional parts.
  */
 import { createHash } from 'node:crypto';
-import { existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync } from 'node:fs';
-import { readFileSync, renameSync, rmSync, writeFileSync, appendFileSync } from 'node:fs';
+import { closeSync, existsSync, linkSync, mkdirSync, mkdtempSync, openSync } from 'node:fs';
+import { readdirSync, readFileSync, renameSync, rmSync, writeFileSync, writevSync } from 'node:fs';
+import { appendFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import {
   type RegionalIndexPage,
@@ -58,8 +60,43 @@ export const currentOf = (root: string): RegionalPointer | null => {
     : null;
 };
 
-const unchanged = (file: string, bytes: Uint8Array): boolean =>
-  existsSync(file) && readFileSync(file).equals(bytes);
+const unchanged = (file: string, pieces: readonly Uint8Array[], total: number): boolean => {
+  if (!existsSync(file)) return false;
+  const old = readFileSync(file);
+  if (old.length !== total) return false;
+  let off = 0;
+  for (const piece of pieces) {
+    if (!old.subarray(off, off + piece.length).equals(piece)) return false;
+    off += piece.length;
+  }
+  return true;
+};
+
+const writePieces = (target: string, pieces: readonly Uint8Array[]): void => {
+  const fd = openSync(target, 'w');
+  try {
+    let i = 0;
+    let off = 0;
+    while (i < pieces.length) {
+      if (!pieces[i]!.length) {
+        i += 1;
+        continue;
+      }
+      const slice = off ? [pieces[i]!.subarray(off), ...pieces.slice(i + 1)] : pieces.slice(i);
+      const n = writevSync(fd, slice);
+      if (n <= 0) throw new Error('Short write while staging regional output');
+      let left = n;
+      while (i < pieces.length && left >= pieces[i]!.length - off) {
+        left -= pieces[i]!.length - off;
+        i += 1;
+        off = 0;
+      }
+      off += left;
+    }
+  } finally {
+    closeSync(fd);
+  }
+};
 
 type Envelope = [number, number, number, number];
 
@@ -150,19 +187,20 @@ const stage = async (
 ) => {
   const index = createHash('sha256');
   const tally = { written: 0, linked: 0, writtenBytes: 0 };
-  const place = (path: string, bytes: Uint8Array): void => {
+  const place = (path: string, pieces: readonly Uint8Array[]): void => {
+    const total = pieces.reduce((sum, piece) => sum + piece.length, 0);
     assertBundleFileCount(tally.written + tally.linked + 2, 'regional generation');
-    assertBundleFileSize(bytes.length, path);
+    assertBundleFileSize(total, path);
     const target = join(staging, path);
     mkdirSync(dirname(target), { recursive: true });
     const old = previous && join(previous, path);
-    if (old && unchanged(old, bytes)) {
+    if (old && unchanged(old, pieces, total)) {
       linkSync(old, target);
       tally.linked += 1;
     } else {
-      writeFileSync(target, bytes);
+      writePieces(target, pieces);
       tally.written += 1;
-      tally.writtenBytes += bytes.length;
+      tally.writtenBytes += total;
     }
   };
   let indexBytes = 0;
@@ -177,7 +215,7 @@ const stage = async (
       tally.writtenBytes += output.bytes.length;
       continue;
     }
-    place(output.path, output.bytes);
+    place(output.path, output.pieces);
   }
   const generation = index.digest('hex');
   const bytes = readFileSync(whole);
@@ -186,7 +224,7 @@ const stage = async (
   if (pieces.length === 1) return { pointer: { generation, pages }, indexFiles: 1, ...tally };
   rmSync(whole);
   tally.writtenBytes -= pieces.reduce((sum, piece) => sum + piece.bytes.length, 0);
-  for (const { path, bytes } of pieces) place(path, bytes);
+  for (const { path, bytes } of pieces) place(path, [bytes]);
   const indexParts = pieces.map(
     ({ bytes }) => `sha256:${createHash('sha256').update(bytes).digest('hex')}`,
   );

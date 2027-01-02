@@ -139,8 +139,8 @@ registerTest(
     const { header: road, tiles: roadTiles, text } = rd.readIndex(directory);
     // The header is the first index chunk, written before any tile: no second publication.
     const headerOf = async (over: Partial<typeof world>) => {
-      for await (const { kind, bytes } of compiler.writeRegional({ ...world, ...over }))
-        if (kind === 'index') return new TextDecoder().decode(bytes);
+      for await (const out of compiler.writeRegional({ ...world, ...over }))
+        if (out.kind === 'index') return new TextDecoder().decode(out.bytes);
       throw new Error('no header');
     };
     // The order in which a structure names its models does not reach the index.

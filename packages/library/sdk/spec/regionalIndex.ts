@@ -150,9 +150,9 @@ export interface RegionalVoxelDirectory {
   originY?: number;
 }
 
-/** What a writer hands a publisher: `index` parts are appended, every other file comes whole. */
+/** What a writer hands a publisher: `index` parts are appended, each `file` comes as its ordered pieces. */
 export type RegionalOutput =
-  | { readonly kind: 'file'; readonly path: string; readonly bytes: Uint8Array }
+  | { readonly kind: 'file'; readonly path: string; readonly pieces: readonly Uint8Array[] }
   | { readonly kind: 'index'; readonly bytes: Uint8Array };
 
 export interface RegionalFileRef {

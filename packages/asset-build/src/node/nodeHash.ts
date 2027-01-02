@@ -5,7 +5,11 @@ const UTF8_SCRATCH = new Uint8Array(4096);
 
 // Module evaluation registers Node's native OpenSSL SHA-256 implementation with `engine-core`.
 registerSha256ByteHasher(
-  (bytes) => createHash('sha256').update(bytes).digest('hex'),
+  (pieces) => {
+    const hash = createHash('sha256');
+    for (const piece of pieces) hash.update(piece);
+    return hash.digest('hex');
+  },
   (text) => {
     const hash = createHash('sha256');
     const byteLength = encodeUtf8Chunks(text, UTF8_SCRATCH, (filled) => {
