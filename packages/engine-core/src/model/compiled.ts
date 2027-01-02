@@ -93,7 +93,7 @@ export const MODEL_BUDGET_PROFILES = {
 export type ModelBudgetProfile = keyof typeof MODEL_BUDGET_PROFILES;
 export const BUDGET_PROFILES = Object.keys(MODEL_BUDGET_PROFILES) as ModelBudgetProfile[];
 const prop = Object.freeze(modelBudget('prop', 2000, 192, 2, 0.65));
-const creature = Object.freeze(modelBudget('creature', 1500, 320, 3));
+const creature = Object.freeze(modelBudget('creature', 1500, 384, 3));
 export const resolveModelBudget = (model: CompiledModel) =>
   model.explicitBudget ?? (model.profile === 'creature' ? creature : prop);
 

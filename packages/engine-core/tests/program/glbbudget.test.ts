@@ -227,7 +227,7 @@ const joints = [...moving, ...studs.map((_, i) => 's' + i)];
 const rigged = [...joints, 'helper'];
 const box = (name: string, i: number, at: string, size: number) =>
   `cube ${name}{at=(${i * 8}${at});size=(${size}u,${size}u,${size}u);surface=sf.s${size};}`;
-const [mannequin] = compileActors({
+const [mannequin, creature] = compileActors({
   b: `ashfox 1 model b {
     settings{density=16;forward=north;profile=creature;budget_profile=rigged_large;}
     resource F:rig_contract{${rigged.map((id, i) => `joint ${id}{parent=${i ? 'root' : 'none'};role=${i ? 'prop' : 'root'};channels=rotation;}`).join('')}}
@@ -238,7 +238,28 @@ const [mannequin] = compileActors({
     use body:Body{sk=F;sf=C;}
     motion pose:F{purpose=action;duration=1s;fps=24;loop=hold_on_last_frame;rest_relative=true;${moving.map((id, i) => `track ${id}.rotation{key 0s=(0,0,0) linear;key 1s=(${i * 5 + 5}deg,0,0) linear;}`).join('')}} motions=[pose=pose];
   }`,
+  c: bipedSource('BipedSkeleton', 'c'),
 });
+const small = sample({ tiers: [100, 40, 1] });
+const { gltf, binChunk } = parseGlbContainer(small)!;
+for (const [budget, kib] of [
+  [creature!.budget, 384],
+  [mannequin!.budget, 512],
+  [tram.budget, 192],
+] as const) {
+  const limit = kib * 1024;
+  for (const size of [limit - 4, limit, limit + 1]) {
+    const bin = new Uint8Array(binChunk.length + Math.min(size, limit) - small.length);
+    bin.set(binChunk);
+    const glb = new Uint8Array(size);
+    glb.set(encodeGlbContainer(gltf, bin));
+    const report = evaluateGlbPerformance(glb, budget);
+    assert.deepEqual(
+      report.violations.map((v) => v.metric),
+      size > limit ? ['glbBytes'] : [],
+    );
+  }
+}
 registerTest(
   exportModelProductToGlb(mannequin!).then(({ bytes }) => {
     const { metrics, budget, passed } = evaluateGlbPerformance(bytes, mannequin!.budget);

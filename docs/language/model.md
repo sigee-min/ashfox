@@ -877,7 +877,7 @@ on a valid skeleton. The exported mesh must be skinned.
 | Selection              | Minimum span | Minimum joints | Near triangles | Encoded GLB | Near draws (skinned) | Middle / near triangles | Far triangles | Far draws | Estimated GPU memory |
 | ---------------------- | -----------: | -------------: | -------------: | ----------: | -------------------: | ----------------------: | ------------: | --------: | -------------------: |
 | Omitted, prop or block |            — |              — |          2,000 |     192 KiB |                4 (2) |                     65% |     60 target |         1 |                    — |
-| Omitted, creature      |            — |              — |          1,500 |     320 KiB |                4 (3) |                     55% |     60 target |         1 |                    — |
+| Omitted, creature      |            — |              — |          1,500 |     384 KiB |                4 (3) |                     55% |     60 target |         1 |                    — |
 | `rigged_medium`        |        1.5 m |              8 |          2,304 |     384 KiB |                    3 |                     55% |            60 |         1 |                    — |
 | `rigged_large`         |          2 m |             20 |          3,456 |     512 KiB |                    3 |                     55% |            60 |         1 |                    — |
 | `vehicle`              |            — |              — |         24,576 |     768 KiB |                4 (4) |                     55% |           512 |         1 |               96 MiB |
