@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { publishRegional } from '../../../asset-build/src/bundle/regional/publish';
 import * as spec from '../../../library/sdk/spec/regionalIndex';
+import { WORLD_DELIVERY_MAX_FILE_BYTES } from '../../../library/sdk/spec/worldDelivery';
 import { normalizeTerrain, sampleBaseTicks } from '../../src/compiler/world/regions';
 import { regionalTile } from '../../src/compiler/world/regional';
 import { FieldWork } from '../../src/compiler/world/regional/volume';
@@ -22,6 +23,7 @@ import {
   readIndex,
   placementsOf,
   hosted,
+  listFiles,
 } from '../../../sdk/tests/support/regionaldelivery';
 
 /** A publication of a regional world is atomic, and the same input gives the same bytes (#3720). */
@@ -32,7 +34,21 @@ const loseChild = (o: spec.RegionalOutput) => {
   return level === 0 && x === 0 && z === 0 ? [] : [o];
 };
 const truncate = (o: spec.RegionalOutput) =>
-  o.kind === 'file' && o.path.startsWith('regions/') ? [{ ...o, bytes: o.bytes.subarray(1) }] : [o];
+  o.kind === 'file' && o.path.startsWith('regions/')
+    ? [{ ...o, pieces: [o.pieces[0]!.subarray(1), ...o.pieces.slice(1)] }]
+    : [o];
+const oversize = (o: spec.RegionalOutput) =>
+  o.kind === 'file' && o.path === 'scene.json'
+    ? [{ ...o, pieces: [...o.pieces, new Uint8Array(WORLD_DELIVERY_MAX_FILE_BYTES)] }]
+    : [o];
+const cutIndex = (o: spec.RegionalOutput) =>
+  o.kind === 'index' && Buffer.from(o.bytes).toString().startsWith('{"tiles":')
+    ? [{ ...o, bytes: o.bytes.subarray(0, -1) }]
+    : [o];
+const writeErr = (o: spec.RegionalOutput) =>
+  o.kind === 'file' && o.path.startsWith('regions/')
+    ? [o, { kind: 'file' as const, path: 'regions', pieces: [new Uint8Array(1)] }]
+    : [o];
 type Fault = Partial<{
   change: typeof truncate;
   diesAfter: number;
@@ -43,6 +59,9 @@ const CASES: readonly (readonly [string, RegExp, Fault])[] = [
   ['a truncated file', /bytes/, { change: truncate }],
   ['a killed worker', /worker died/, { diesAfter: 3 }],
   ['a cancel', /abort/i, { cancelAfter: 8 }],
+  ['a write error', /EISDIR/, { change: writeErr }],
+  ['an oversized part', /maximum/, { change: oversize }],
+  ['a failed finish', /Incomplete regional index line/, { change: cutIndex }],
 ];
 
 registerTest(
@@ -273,7 +292,41 @@ registerTest(
       );
       const current = JSON.parse(readFileSync(join(root, 'current.json'), 'utf8'));
       assert.equal(current.generation, first.generation, `${name} moved the current generation`);
+      assert.ok(readdirSync(root).every((e) => !e.startsWith('.staging-')));
     }
+    const damaged = join(first.directory, [...tiles.values()][0]!.pack.path);
+    const flipped = Buffer.from(readFileSync(damaged));
+    flipped[0]! ^= 1;
+    writeFileSync(damaged, flipped);
+    const repaired = await publishRegional(
+      root,
+      (async function* () {
+        yield* written;
+      })(),
+    );
+    assert.ok(repaired.generation === first.generation && repaired.written === 1);
+    const border = 4096;
+    const dirs = [border - 1, border, border + 1].map((n) => mkdtempSync(join(root, `c-${n}-`)));
+    async function* rechunk(size: number) {
+      for await (const o of delivery.writeRegional({ ...tiny, partBytes: border }))
+        if (o.kind === 'index') yield o;
+        else {
+          const pieces: Uint8Array[] = [];
+          for (const p of o.pieces)
+            for (let at = 0; at < p.length; at += size) pieces.push(p.subarray(at, at + size));
+          yield { ...o, pieces };
+        }
+    }
+    for (const [i, size] of [border - 1, border, border + 1].entries())
+      await publishRegional(dirs[i]!, rechunk(size), { partBytes: border });
+    const base = listFiles(dirs[0]!);
+    for (const d of dirs.slice(1)) {
+      assert.deepEqual(listFiles(d), base);
+      assert.ok(
+        base.every((f) => readFileSync(join(d, f)).equals(readFileSync(join(dirs[0]!, f)))),
+      );
+    }
+    dirs.forEach((d) => rmSync(d, { recursive: true, force: true }));
     const { world: hallWorld } = deliveryWorld(
       NEAR.replaceAll('192m', '64m')
         .replace('eye_above = 32m', 'eye_above = 24m')

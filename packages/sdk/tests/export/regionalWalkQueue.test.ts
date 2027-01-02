@@ -514,8 +514,11 @@ const newestFirst = (dies = 0) => {
   return { log, poolOf };
 };
 
-const named = (output: { kind: string; path?: string; bytes: Uint8Array }): string =>
-  `${output.path ?? output.kind} ${createHash('sha256').update(output.bytes).digest('hex')}`;
+const named = (output: spec.RegionalOutput): string => {
+  const hash = createHash('sha256');
+  for (const chunk of output.kind === 'file' ? output.pieces : [output.bytes]) hash.update(chunk);
+  return `${output.kind === 'file' ? output.path : output.kind} ${hash.digest('hex')}`;
+};
 
 const run = async (): Promise<void> => {
   await ready();

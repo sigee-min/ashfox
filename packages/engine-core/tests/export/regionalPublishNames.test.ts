@@ -204,7 +204,7 @@ const checkFurnishedRooms = async (): Promise<void> => {
       archetypeOf: (id) => load(town.objectOf(id).object),
     }))
       if (output.kind === 'file' && output.path === 'game-assets/manifest.json')
-        return JSON.parse(Buffer.from(output.bytes).toString());
+        return JSON.parse(Buffer.concat(output.pieces).toString());
   };
   const { assets } = await gameAssets(creak + clack);
   const blocks = assets.filter((a: { block?: object }) => a.block);

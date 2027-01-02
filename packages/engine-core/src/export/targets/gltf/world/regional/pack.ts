@@ -14,32 +14,22 @@ import type {
   RegionalRange,
   RegionalTileRecord,
 } from '../../../../../../../../packages/library/sdk/spec/regionalIndex';
-import { sha256ByteDigest } from '../../../../../provenance/digest';
+import { sha256ByteDigest, sha256PiecesDigest } from '../../../../../provenance/digest';
 import { eachProfile } from './columns';
 import { COLUMN_FLAG } from './types';
 import type { PackedColumns, Placement } from './types';
 import type { WalkedTile } from './walk';
-
-interface RegionalFile {
-  readonly path: string;
-  readonly bytes: Uint8Array;
-}
-
-const fileRef = ({ path, bytes }: RegionalFile): RegionalFileRef => ({
-  path,
-  bytes: bytes.length,
-  sha256: sha256ByteDigest(bytes),
-});
 
 /** A file of the generation, whole or in parts, and what the header says of it. */
 export function* output(
   path: string,
   bytes: Uint8Array,
   partBytes?: number,
+  knownSha256?: string,
 ): Generator<RegionalOutput, RegionalFileRef> {
   const onDisk = splitRegionalFile(path, bytes, partBytes);
-  for (const file of onDisk) yield { kind: 'file', ...file };
-  const ref = fileRef({ path, bytes });
+  for (const file of onDisk) yield { kind: 'file', path: file.path, pieces: [file.bytes] };
+  const ref = { path, bytes: bytes.length, sha256: knownSha256 ?? sha256ByteDigest(bytes) };
   if (onDisk.length === 1) return ref;
   return { ...ref, parts: onDisk.map((part) => sha256ByteDigest(part.bytes)) };
 }
@@ -84,11 +74,10 @@ const heightsOf = (columns: PackedColumns) => {
   return { minTick: low, maxTick: high, water: [...water].sort((a, b) => a - b) };
 };
 
-export function packVoxels(
+export function* packVoxels(
   path: string,
   { directory, slices }: NonNullable<WalkedTile['built']['voxels']>,
-) {
-  const files: RegionalFile[] = [];
+): Generator<RegionalOutput, NonNullable<WalkedTile['built']['voxels']>['directory']> {
   const packs: typeof directory.packs = [];
   for (let i = 0; i < slices.length;) {
     const first = i;
@@ -100,13 +89,16 @@ export function packVoxels(
       size += slice.length;
     }
     if (first === i) throw new Error('Voxel range exceeds pack capacity');
-    const bytes = new Uint8Array(size);
-    for (let j = first; j < i; j++) bytes.set(slices[j]!, ranges[j - first]!.offset);
-    const file = { path: path + '_' + files.length + '.pack', bytes };
-    files.push(file);
-    packs.push({ file: fileRef(file), ranges });
+    const pieces = slices.slice(first, i);
+    const file = {
+      path: path + '_' + packs.length + '.pack',
+      bytes: size,
+      sha256: sha256PiecesDigest(pieces),
+    };
+    yield { kind: 'file', path: file.path, pieces };
+    packs.push({ file, ranges });
   }
-  return { files, voxels: { ...directory, packs } };
+  return { ...directory, packs };
 }
 
 function tileSections(
@@ -141,15 +133,9 @@ export function regionalContainers() {
   const records: RegionalTileRecord[] = [];
   function* flush(): Generator<RegionalOutput> {
     if (!chunks.length) return;
-    const bytes = new Uint8Array(ref.bytes);
-    let at = 0;
-    for (const chunk of chunks) {
-      bytes.set(chunk, at);
-      at += chunk.length;
-    }
-    chunks.length = 0;
-    ref.sha256 = sha256ByteDigest(bytes);
-    yield { kind: 'file', path: ref.path, bytes };
+    const pieces = chunks.splice(0);
+    ref.sha256 = sha256PiecesDigest(pieces);
+    yield { kind: 'file', path: ref.path, pieces };
     for (const record of records) yield { kind: 'index', bytes: jsonLine(record) };
     records.length = 0;
   }

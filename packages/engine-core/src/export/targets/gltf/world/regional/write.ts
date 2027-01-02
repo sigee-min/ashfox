@@ -1,5 +1,7 @@
 /**
  * Stream each generation in bounded regional containers, indexing each tile after its pack.
+ * Whole codec buffers kept: GLB meshes (header holds total length), KTX2 layers (supercompression
+ * tables require full payload), and JSON records (scene/spatial/index lines).
  */
 import { lightFace } from '../../../../../lighting/voxelLight';
 import { turnFaces } from './columns';
@@ -456,12 +458,11 @@ async function* modelFiles(
   );
   const assets = [...files, { role: 'spatial.json', ...spatial }];
   if (plan && 'structure' in model) {
-    const packed = packVoxels(
+    const voxels = yield* packVoxels(
       'archetypes/' + at + '_bricks',
       voxelStructure(model.structure, plan, layers, definitions, variants),
     );
-    for (const file of packed.files) yield { kind: 'file', ...file };
-    return { files: assets, voxels: packed.voxels };
+    return { files: assets, voxels };
   }
   return { files: assets };
 }

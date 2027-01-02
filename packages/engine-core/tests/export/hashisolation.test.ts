@@ -15,7 +15,7 @@ execFileSync(
 const assert = require('node:assert/strict');
 const { createHash } = require('node:crypto');
 const { digest } = require('../../../asset-build/src/shared/digest');
-const { encodeUtf8Chunks, sha256Utf8Summary } = require('../../src/provenance/digest');
+const { encodeUtf8Chunks, sha256PiecesDigest, sha256Utf8Summary } = require('../../src/provenance/digest');
 const { withBoundedNodeHashGuard, withSha256Hashers } = require('./hashguard');
 
 const samples = ['ashfox-한글-😀-'.repeat(4096), Uint8Array.of(1, 2, 3)];
@@ -66,6 +66,13 @@ for (const text of [
   for (const hook of [null, nestedText])
     assert.deepEqual(withSha256Hashers(null, hook, () => sha256Utf8Summary(text)), expected);
 }
+
+const pieces = [0, 1, 63, 64, 65, 200].map((len, i) => Uint8Array.from({ length: len }, (_, j) => (i * 31 + j) & 255));
+const piecesExpected = 'sha256:' + createHash('sha256').update(Buffer.concat(pieces)).digest('hex');
+const nativePieces = withBoundedNodeHashGuard(200, () => sha256PiecesDigest(pieces));
+assert.equal(nativePieces.result, piecesExpected);
+assert.equal(nativePieces.updateCalls, pieces.length);
+assert.equal(withSha256Hashers(null, null, () => sha256PiecesDigest(pieces)), piecesExpected);
 `,
   ],
   { cwd: __dirname, timeout: 30_000 },

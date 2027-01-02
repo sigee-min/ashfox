@@ -391,7 +391,7 @@ export class ArrayLayers {
       const key = sha256ByteDigest(bytes);
       let file = this.files.get(key);
       if (!file) {
-        file = yield* output('textures/' + key.slice(7) + '.ktx2', bytes, this.partBytes);
+        file = yield* output('textures/' + key.slice(7) + '.ktx2', bytes, this.partBytes, key);
         this.files.set(key, file);
       }
       files.push(file);
