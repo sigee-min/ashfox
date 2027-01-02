@@ -57,6 +57,9 @@ pub(super) fn check_children<'a>(
     Ok(())
 }
 
+/// Containers of one regional world, as `REGIONAL_MAX_CONTAINERS` of the TypeScript spec.
+const MAX_CONTAINERS: usize = 8192;
+
 #[derive(Default)]
 pub(super) struct Containers {
     seen: HashSet<String>,
@@ -77,7 +80,7 @@ impl Containers {
     ) -> Result<(), RegionalError> {
         if self.current.as_ref() != Some(file) {
             self.finish()?;
-            if self.seen.len() >= 8192 || !self.seen.insert(file.path.clone()) {
+            if self.seen.len() >= MAX_CONTAINERS || !self.seen.insert(file.path.clone()) {
                 return fail("inconsistent regional container");
             }
             self.current = Some(file.clone());

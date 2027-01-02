@@ -29,12 +29,16 @@ const validateFileEntry = (f: GameFileWire, allPaths: Set<string>, label: string
   allPaths.add(lower);
 };
 
+/** Manifest lists bounded on their own, each far inside the bundle's file limit. */
+const MAX_FILES_PER_ASSET = 8192;
+const MAX_SHARED_TEXTURES = 8192;
+
 /** File records are closed and typed by the wire schema; this adds pack path and digest rules. */
 const readAssetFilePaths = (
   files: readonly GameFileWire[],
   allPaths: Set<string>,
 ): Map<string, number> => {
-  if (files.length > 8192) return fail('Invalid files');
+  if (files.length > MAX_FILES_PER_ASSET) return fail('Invalid files');
   const paths = new Map<string, number>();
   for (const f of files) {
     if (f.path === 'manifest.json') return fail('Invalid file record');
@@ -110,7 +114,7 @@ const isSharedTexPath = (p: string) =>
   (p.startsWith('textures/') || p.startsWith('shared/')) && p.endsWith('.png');
 
 const validateSharedTextures = (files: readonly GameFileWire[], allPaths: Set<string>): void => {
-  if (files.length > 8192) return fail('Invalid sharedTextures');
+  if (files.length > MAX_SHARED_TEXTURES) return fail('Invalid sharedTextures');
   for (const file of files) {
     if (!isSharedTexPath(file.path)) fail('Invalid shared texture record');
     validateFileEntry(file, allPaths, 'Invalid shared texture record');

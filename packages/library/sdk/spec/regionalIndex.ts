@@ -60,8 +60,8 @@ import {
   type WireTable,
 } from './wire.ts';
 import {
+  REGIONAL_MAX_CONTAINERS,
   WORLD_DELIVERY_MAX_FILE_BYTES,
-  WORLD_DELIVERY_MAX_FILES,
   WORLD_PART_MAX_BYTES,
   worldDeliveryPartPath,
 } from './worldDelivery.ts';
@@ -2019,7 +2019,7 @@ export function regionalContainerCursor(firstOffset = 0) {
   function take(file: RegionalFileRef, ranges: readonly RegionalRange[]) {
     if (file.path !== current?.path) {
       finish();
-      if (seen.has(file.path) || seen.size >= WORLD_DELIVERY_MAX_FILES)
+      if (seen.has(file.path) || seen.size >= REGIONAL_MAX_CONTAINERS)
         fail('invalid regional container count or order');
       seen.add(file.path);
       end = current ? 0 : firstOffset;

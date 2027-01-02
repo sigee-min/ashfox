@@ -5,6 +5,7 @@ import {
 } from '@ashfox/internal-contracts';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { WORLD_DELIVERY_MAX_FILE_BYTES } from '../../../library/sdk/spec/worldDelivery';
 import { BuildFailure, type FileRecord } from '../bundle/contract';
 import { decodeStrictUtf8, json } from '../shared/digest';
 import { noLinks } from './paths';
@@ -55,7 +56,7 @@ export const sameFileRecords = (
 
 export const readJson = (file: string, cache?: Map<string, Buffer>): unknown => {
   noLinks(file);
-  if (fs.statSync(file).size > 4 * 1024 * 1024) return fail('Oversized metadata');
+  if (fs.statSync(file).size > WORLD_DELIVERY_MAX_FILE_BYTES) return fail('Oversized metadata');
   const bytes = cache ? readCachedBytes(file, cache) : fs.readFileSync(file);
   let text: string;
   try {

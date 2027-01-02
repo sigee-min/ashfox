@@ -742,8 +742,9 @@ const collectCompletedBindings = (
 
   for (const complete of plannedBindings) {
     const { localFiles, carried, detail } = complete();
-    files.staged.push(...localFiles);
-    files.carried.push(...carried);
+    // A world carries more files than one call takes arguments.
+    for (const file of localFiles) files.staged.push(file);
+    for (const file of carried) files.carried.push(file);
     if (detail.kind === 'model' && detail.clips.length === 0) propGlbPaths.add(detail.model);
     pending.push({ detail, localFiles });
   }
