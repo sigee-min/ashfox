@@ -2,6 +2,7 @@
 //! so even different origins sharing a look can light their own draw through the same handles.
 
 use super::{AerialUniform, AshfoxAerialAgxSettings};
+use ashfox_bevy_foundation::AssetKey;
 use bevy::{
     app::{App, Plugin},
     asset::Handle,
@@ -42,8 +43,11 @@ pub(crate) struct SkyCubemaps {
 #[derive(Component, Clone, ExtractComponent, PartialEq)]
 #[extract_app(RenderApp)]
 pub(crate) struct SkyClock {
-    pub stage: String,
+    pub key: AssetKey,
+    pub world_hash: u64,
     pub seconds: f64,
+    pub period: f64,
+    pub held: bool,
 }
 
 #[derive(ShaderType, Default)]
@@ -169,15 +173,57 @@ impl Inputs {
         u8::from(self.origin.y >= base) + u8::from(self.origin.y >= top)
     }
 
+    fn sky_values_equal(a: &AshfoxAerialAgxSettings, b: &AshfoxAerialAgxSettings) -> bool {
+        let (mut a, mut b) = (*a, *b);
+        a.sky_extra.w = 0.;
+        b.sky_extra.w = 0.;
+        a == b
+    }
+
+    fn value_jump(a: &AshfoxAerialAgxSettings, b: &AshfoxAerialAgxSettings) -> bool {
+        let (sun_a, sun_b) = (a.sky_sun_dir.truncate(), b.sky_sun_dir.truncate());
+        let lum = |v: Vec4| 0.2126 * v.x + 0.7152 * v.y + 0.0722 * v.z;
+        let (la, lb) = (lum(a.sky_mean).max(1e-5), lum(b.sky_mean).max(1e-5));
+        let ratio = (la / lb).max(lb / la);
+        !sun_a.is_finite()
+            || !sun_b.is_finite()
+            || !a.direct_normal.is_finite()
+            || !a.sky_zenith.is_finite()
+            || !a.sky_mean.is_finite()
+            || !a.sky_haze.is_finite()
+            || !a.sky_ground.is_finite()
+            || !a.sky_extra.is_finite()
+            || sun_a.dot(sun_b) < 0.95
+            || ratio > 4.0
+            || (a.sky_extra.z - b.sky_extra.z).abs() > 0.25
+    }
+
     fn cut(&self, last: &Self) -> bool {
-        let jump = match (&self.clock, &last.clock) {
-            (Some(a), Some(b)) => {
-                a.stage != b.stage || !(0.0..=0.25).contains(&(a.seconds - b.seconds))
-            }
-            (a, b) => a != b,
-        };
         let (a, b) = (&self.sky, &last.sky);
-        jump || !(0.0..=0.25).contains(&(a.sky_extra.w - b.sky_extra.w))
+        let jump = match (&self.clock, &last.clock) {
+            (Some(ca), Some(cb)) => {
+                let dt = if ca.period > 0.
+                    && ca.seconds >= 0.
+                    && cb.seconds < ca.period
+                    && ca.seconds < cb.seconds
+                {
+                    ca.seconds + ca.period - cb.seconds
+                } else {
+                    ca.seconds - cb.seconds
+                };
+                ca.key != cb.key
+                    || ca.world_hash != cb.world_hash
+                    || ca.period != cb.period
+                    || !ca.period.is_finite()
+                    || ca.period < 0.
+                    || !(0.0..=0.25).contains(&dt)
+                    || (cb.held && !Self::sky_values_equal(a, b))
+            }
+            (ca, cb) => ca != cb,
+        };
+        jump || !self.origin.is_finite()
+            || !last.origin.is_finite()
+            || !(0.0..=0.25).contains(&(a.sky_extra.w - b.sky_extra.w))
             || self.origin.distance_squared(last.origin) > 64.
             || self.zone() != last.zone()
             || a.planet != b.planet
@@ -186,7 +232,25 @@ impl Inputs {
             || a.sky_haze.w != b.sky_haze.w
             || a.sky_ground.w != b.sky_ground.w
             || a.sky_zenith.w != b.sky_zenith.w
+            || Self::value_jump(a, b)
     }
+}
+
+fn step_pages(
+    previous: &mut u32,
+    current: &mut u32,
+    strip: &mut u32,
+    cut: bool,
+) -> (u32, u32, u32) {
+    let next = (*current + 1) % 3;
+    let start = if cut { 0 } else { *strip };
+    let end = if cut { STRIPS } else { start + 1 };
+    if end == STRIPS {
+        *previous = if cut { next } else { *current };
+        *current = next;
+    }
+    *strip = end % STRIPS;
+    (next, start, end)
 }
 
 struct Map {
@@ -263,9 +327,8 @@ impl Map {
         encoder: &mut CommandEncoder,
     ) {
         self.lit = None;
-        let next = (self.current + 1) % 3;
-        let start = if cut { 0 } else { self.strip };
-        let end = if cut { STRIPS } else { start + 1 };
+        let (next, start, end) =
+            step_pages(&mut self.previous, &mut self.current, &mut self.strip, cut);
         if start == 0 {
             self.pages[next as usize] = self.last.sky;
             self.frozen.set(AerialUniform {
@@ -295,11 +358,6 @@ impl Map {
         pass.set_pipeline(pipeline);
         pass.set_bind_group(0, &group, &[]);
         pass.dispatch_workgroups(SIDE.div_ceil(8), (stop - y).div_ceil(8), 1);
-        if end == STRIPS {
-            self.previous = if cut { next } else { self.current };
-            self.current = next;
-        }
-        self.strip = end % STRIPS;
         let t = self.strip as f32 / STRIPS as f32;
         let a = &self.pages[self.previous as usize];
         let b = &self.pages[self.current as usize];
@@ -466,5 +524,102 @@ fn upload_sky_cubemaps(
             let side = (image.texture.width() >> mip).div_ceil(8);
             pass.dispatch_workgroups(side, side, 6);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{EnvironmentEnergySource, LookManifestSection, plan_world_time};
+
+    #[test]
+    fn sky_history_keeps_across_linear_keys_and_cuts_on_discontinuities() {
+        let base = r##"{"atmosphere":{"planet":{"radiusKm":6360,"atmosphereRadiusKm":6420,"rayleighPerKm":[0.005802,0.013558,0.0331],"rayleighHeightKm":8,"mieScatteringPerKm":0.003996,"mieExtinctionPerKm":0.0044,"mieHeightKm":1.2,"ozoneAbsorptionPerKm":[0.00065,0.001881,8.5e-05],"ozonePeakKm":25,"ozoneHalfWidthKm":15,"sunRgb":[1.118,0.985,0.799],"skyRgb":[0.7333,1.0104,1.6819],"moonRgb":[0.76,0.84,1],"nightZenith":[0.015,0.024,0.052],"nightHorizon":[0.032,0.048,0.088],"moonElevationDeg":24,"twilightDeg":6,"stormAttenuation":0.9,"sunRadiusRad":0.004654211,"refractionRad":0.009948377},"preset":"clear_day","sunElevationDeg":52,"sunAzimuthDeg":210,"sunKeyRgb":[1.0,1.01,1.04],"skyBounceRgb":[0.36,0.4,0.46],"groundBounceRgb":[125,128,120],"fogColor":"#d8e2ec","fogDensity":0.0024,"fogHeightFalloff":0.01,"clouds":{"altitude":220,"coverage":0.32,"density":1,"contrast":1},"valleyMist":{"altitude":20,"density":0.2},"weather":{"rain":0,"wetness":0,"puddleLevel":0,"rippleRate":0},"alpenglow":0.04,"mieHalo":0.36,"exposureEv":0.5,"grade":{"saturation":1.05},"blockLightRgb":[255,194,122],"nightEmissiveGain":1.0},"worldState":{"defaultStage":"k0","timeStages":[{"stage":"k0","sunElevationDeg":8,"fogDensity":0.004,"durationS":10,"interpolation":"linear","emission":0.2,"daylight":true,"weatherTint":[1,1,1],"particleTint":[1,1,1],"sunKeyRgb":[1.0,1.01,1.04],"skyBounceRgb":[0.36,0.4,0.46],"groundBounceRgb":[125,128,120],"photometry":{"sunLux":1800,"moonLux":0,"skyCdM2":180,"ev100":9,"minEv100":4,"maxEv100":12},"sunAzimuthDeg":120,"fogColor":"#d8e2ec","skyColor":"#3560a3","horizonColor":"#d8e2ec","ambientRgb":[0.88,0.91,0.96]},{"stage":"k1","sunElevationDeg":52,"durationS":10,"interpolation":"linear","emission":0,"daylight":true,"weatherTint":[1,1,1],"particleTint":[1,1,1],"sunKeyRgb":[1.0,1.01,1.04],"skyBounceRgb":[0.36,0.4,0.46],"groundBounceRgb":[125,128,120],"photometry":{"sunLux":100000,"moonLux":0,"skyCdM2":3800,"ev100":14,"minEv100":8,"maxEv100":16},"sunAzimuthDeg":180,"fogColor":"#d8e2ec","fogDensity":0.0024,"skyColor":"#3560a3","horizonColor":"#d8e2ec","ambientRgb":[0.88,0.91,0.96]},{"stage":"k2","sunElevationDeg":12,"durationS":10,"interpolation":"linear","emission":0.25,"daylight":true,"weatherTint":[1,1,1],"particleTint":[1,1,1],"sunKeyRgb":[1.0,1.01,1.04],"skyBounceRgb":[0.36,0.4,0.46],"groundBounceRgb":[125,128,120],"photometry":{"sunLux":4200,"moonLux":0,"skyCdM2":360,"ev100":10,"minEv100":5,"maxEv100":13},"sunAzimuthDeg":240,"fogColor":"#d8e2ec","fogDensity":0.0024,"skyColor":"#3560a3","horizonColor":"#d8e2ec","ambientRgb":[0.88,0.91,0.96]},{"stage":"k3","sunElevationDeg":-16,"fogDensity":0.005,"durationS":10,"interpolation":"linear","emission":1,"daylight":false,"weatherTint":[1,1,1],"particleTint":[1,1,1],"sunKeyRgb":[1.0,1.01,1.04],"skyBounceRgb":[0.36,0.4,0.46],"groundBounceRgb":[125,128,120],"photometry":{"sunLux":0,"moonLux":0.25,"skyCdM2":0.003,"ev100":0.5,"minEv100":-1,"maxEv100":6},"sunAzimuthDeg":300,"fogColor":"#d8e2ec","skyColor":"#3560a3","horizonColor":"#d8e2ec","ambientRgb":[0.88,0.91,0.96]}]}}"##;
+        let sample = |sec: &LookManifestSection, id: &str, t: f64, origin: Vec3| {
+            let p = plan_world_time(
+                AssetKey::new(id).unwrap(),
+                sec,
+                Some("k0"),
+                t,
+                EnvironmentEnergySource::default(),
+            )
+            .unwrap();
+            let s = &p.sky;
+            let sky = AshfoxAerialAgxSettings {
+                planet: s.planet.uniforms(),
+                sky_sun_dir: Vec3::from_array(s.sun_dir).extend(s.mie_halo),
+                direct_normal: Vec3::from_array(s.direct_normal).extend(0.),
+                sky_mean: Vec3::from_array(s.diffuse_mean).extend(s.cloud_coverage),
+                sky_extra: Vec4::new(s.cloud_altitude, 1.0, s.daylight, t as f32),
+                ..Default::default()
+            };
+            Inputs {
+                clock: Some(SkyClock {
+                    key: p.source_key,
+                    world_hash: p.world_hash,
+                    seconds: p.seconds,
+                    period: p.period,
+                    held: p.held,
+                }),
+                origin,
+                sky,
+            }
+        };
+        let linear = LookManifestSection::from_world_json(base.as_bytes()).unwrap();
+        for fps in [30.0_f64, 60.0, 120.0] {
+            let dt = 1.0 / fps;
+            for b in [10.0_f64, 20.0, 30.0, 40.0] {
+                let (mut prev, mut curr, mut strip) = (0, 0, 0);
+                let mut last = sample(&linear, "w", b - 20.0 * dt, Vec3::ZERO);
+                step_pages(&mut prev, &mut curr, &mut strip, true);
+                for step in -19..=2 {
+                    let next = sample(&linear, "w", b + f64::from(step) * dt, Vec3::ZERO);
+                    let cut = next.cut(&last);
+                    let (_, start, end) = step_pages(&mut prev, &mut curr, &mut strip, cut);
+                    assert!(!cut && end - start == 1, "fps={fps} b={b} step={step}");
+                    last = next;
+                }
+                assert_eq!(
+                    last.sky.sky_sun_dir,
+                    sample(&linear, "w", b + 2.0 * dt, Vec3::ZERO)
+                        .sky
+                        .sky_sun_dir
+                );
+            }
+            let mut wrap = sample(&linear, "w", 0.0, Vec3::ZERO);
+            wrap.sky.sky_extra.w = 40.0;
+            assert!(!wrap.cut(&sample(&linear, "w", 40.0 - dt, Vec3::ZERO)));
+        }
+        let held =
+            LookManifestSection::from_world_json(base.replacen("linear", "hold", 1).as_bytes())
+                .unwrap();
+        let other =
+            LookManifestSection::from_world_json(base.replace("clear_day", "dusk_alt").as_bytes())
+                .unwrap();
+        let (a, dt) = (sample(&linear, "w", 10.0, Vec3::ZERO), 1.0 / 60.0);
+        let mut nan = sample(&linear, "w", 10.0 + dt, Vec3::ZERO);
+        nan.clock.as_mut().unwrap().seconds = f64::NAN;
+        assert!(!sample(&held, "w", 9.9, Vec3::ZERO).cut(&sample(
+            &held,
+            "w",
+            9.9 - dt,
+            Vec3::ZERO
+        )));
+        for case in [
+            sample(&linear, "w", 15.0, Vec3::ZERO),
+            sample(&linear, "w", 9.5, Vec3::ZERO),
+            sample(&linear, "w", 10.0 + dt, Vec3::X * 20.0),
+            sample(&linear, "w2", 10.0 + dt, Vec3::ZERO),
+            sample(&other, "w", 10.0 + dt, Vec3::ZERO),
+            nan,
+        ] {
+            assert!(case.cut(&a));
+        }
+        assert!(sample(&held, "w", 10.0, Vec3::ZERO).cut(&sample(
+            &held,
+            "w",
+            10.0 - dt,
+            Vec3::ZERO
+        )));
     }
 }

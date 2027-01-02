@@ -555,6 +555,7 @@ impl Default for RenderQuality {
 pub struct LookManifestSection {
     beds: BedSchedule,
     wind: f32,
+    world_hash: u64,
     /// Resolved profile.
     pub quality: RenderQuality,
     /// Optional closed `atmosphere` record.
@@ -1090,6 +1091,9 @@ impl LookManifestSection {
                     Some((speeds().next()? / speeds().fold(1., f64::max)) as f32)
                 })
                 .unwrap_or(0.),
+            world_hash: bytes.iter().fold(0xcbf29ce484222325_u64, |h, &b| {
+                (h ^ u64::from(b)).wrapping_mul(0x100000001b3)
+            }),
             beds: BedSchedule::default(),
             water: raw.water.unwrap_or_default(),
             atmosphere: raw.atmosphere,
@@ -1550,6 +1554,12 @@ fn sealed_rooms(lights: &[LookLightPlan]) -> Result<Vec<SealedRoom>, LookError> 
 pub struct AshfoxLookPlan {
     /// Seconds from the first key, retaining the cycle for one-shot occurrences.
     pub seconds: f64,
+    #[cfg_attr(not(feature = "render"), allow(dead_code))]
+    pub(crate) period: f64,
+    #[cfg_attr(not(feature = "render"), allow(dead_code))]
+    pub(crate) held: bool,
+    #[cfg_attr(not(feature = "render"), allow(dead_code))]
+    pub(crate) world_hash: u64,
     /// Relative wind of the selected weather profile.
     pub wind: f32,
     /// Resolved ambient layers indexed at scene load.
@@ -2097,6 +2107,9 @@ fn build_plan(
         source_key,
         revision: 0,
         seconds,
+        period: section.world_state.period,
+        held: stage_override.is_some_and(|s| s.interpolation == TimeInterpolation::Hold),
+        world_hash: section.world_hash,
         wind: section.wind,
         beds: section.beds.get(stage).cloned().unwrap_or_default(),
         weather: atmo.weather.clone(),
