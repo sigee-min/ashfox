@@ -217,6 +217,11 @@ export class RegionalPresentation {
     this.sky.attach(world.root);
     this.sky.setShoreMap(this.frames.get(world)!.shore);
   }
+  /** A leaving query root takes its shore map along. */
+  leaveSky(root: THREE.Object3D) {
+    if (root === this.skyRoot) this.sky?.setShoreMap(undefined);
+    this.retireSky();
+  }
   /** One sky serves every placement, so it ends only when none is shown or loading. */
   retireSky() {
     if (this.worlds.size || this.pending.size) return;
@@ -2053,7 +2058,7 @@ class RegionalWorld {
     const presentation = this.options.presentation;
     presentation.frames.delete(this.handle);
     if (this.sky) presentation.startSky = undefined;
-    presentation.retireSky();
+    presentation.leaveSky(this.root);
     this.releaseSky?.();
     this.atmosphere = undefined;
     this.sky = undefined;

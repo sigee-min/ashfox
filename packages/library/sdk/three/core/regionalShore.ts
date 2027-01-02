@@ -67,16 +67,16 @@ export function createShoreUniforms() {
   };
   return {
     uniforms,
-    set(map: AshfoxShoreMap) {
+    set(map: AshfoxShoreMap | undefined) {
+      if (!map) {
+        uniforms.uAshfoxShoreMap.value = empty;
+        uniforms.uAshfoxShoreGrid.value.copy(dry);
+        return;
+      }
       clock = map.clock;
       uniforms.uAshfoxShoreWaves.value = map.waves;
       uniforms.uAshfoxShoreMap.value = map.texture;
       uniforms.uAshfoxShoreGrid.value.copy(map.grid);
-    },
-    /** The world that gave the map is gone. */
-    clear() {
-      uniforms.uAshfoxShoreMap.value = empty;
-      uniforms.uAshfoxShoreGrid.value.copy(dry);
     },
     dispose: () => empty.dispose(),
   };

@@ -313,6 +313,20 @@ function bindRootMeshes(
   stores.canopy.sync(root, rootCanopy);
 }
 
+function lightCsm(csm: ThreeCsm, color: THREE.Color, intensity: number): void {
+  for (const light of csm.lights) {
+    light.color.copy(color);
+    light.intensity = intensity;
+  }
+}
+
+function disposeCsm(csm: ThreeCsm | null): void {
+  if (!csm) return;
+  csm.remove();
+  for (const light of csm.lights) light.dispose();
+  csm.dispose();
+}
+
 export function createAshfoxWorldAtmosphere(
   scene: THREE.Scene,
   renderer?: THREE.WebGLRenderer,
@@ -496,9 +510,8 @@ export function createAshfoxWorldAtmosphere(
     csm.lights.forEach((l) => {
       l.shadow.normalBias = CSM_SHADOW_NORMAL_BIAS;
       l.shadow.radius = CSM_SHADOW_RADIUS;
-      l.color.copy(sunColor);
-      l.intensity = sunIntensity;
     });
+    lightCsm(csm, sunColor, sunIntensity);
     cascades.attach(csm, scene);
     const sunVis = visibility.resolve(worldRoot);
     if (renderer && sunVis) sunVis.ensureAtlas(renderer, csm);
@@ -548,10 +561,7 @@ export function createAshfoxWorldAtmosphere(
     if (attached && enabled && lighting.texture) scene.environmentIntensity = environmentIntensity;
     if (csm) {
       csm.lightDirection.copy(lightDir).negate();
-      csm.lights.forEach((l) => {
-        l.color.copy(sunColor);
-        l.intensity = sunIntensity;
-      });
+      lightCsm(csm, sunColor, sunIntensity);
     }
     if (sunLight) ensureUnshadowedSun();
     updateWaterLight(waterLight, skyU, sunColor, lampHazeUniforms.uAshfoxRoomSky.value, p);
@@ -692,7 +702,6 @@ export function createAshfoxWorldAtmosphere(
     releaseRoot: (root) => {
       canopy.release(root);
       materials.releaseRoot(root);
-      if (root === worldRoot) shore.clear();
     },
     detach() {
       enabled = false;
@@ -707,9 +716,7 @@ export function createAshfoxWorldAtmosphere(
       skyLut.dispose();
       visibility.detach(csm);
       cascades.dispose();
-      csm?.remove();
-      for (const light of csm?.lights ?? []) light.dispose();
-      csm?.dispose();
+      disposeCsm(csm);
       csm = null;
       disposeUnshadowedSun();
     },

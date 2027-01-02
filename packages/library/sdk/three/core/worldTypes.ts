@@ -111,7 +111,8 @@ export interface AshfoxWorldAtmosphere {
   setWetness(partial: Partial<AshfoxWetnessState>): AshfoxWetnessState;
   getWetness(): AshfoxWetnessState;
   /** The shore map a regional world keeps itself. */
-  setShoreMap(map: AshfoxShoreMap): void;
+  /** The shore of the query root; none leaves every surface dry. */
+  setShoreMap(map: AshfoxShoreMap | undefined): void;
   syncWetness(): void;
   getWetnessUniforms(): AshfoxWetnessUniforms;
   getWaterEnv(): AshfoxWorldWaterEnv;
