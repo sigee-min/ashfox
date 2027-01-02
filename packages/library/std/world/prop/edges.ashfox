@@ -11,16 +11,16 @@ module edges {
   // Road lights. A spacing divides the runs of a street; without one they stand at junctions and
   // entrances only.
   export light city = "std/asset/street/modern_streetlight" {
-    spacing = 26b; separation = 8b; clear = 1b; rise = 1b; plinth = paving.kerb;
+    spacing = 26b; separation = 6b; clear = 1b; rise = 1b; plinth = paving.kerb;
   }
   export light lantern = "std/asset/prop/village_lantern" {
-    spacing = 26b; separation = 8b; clear = 1b; rise = 1b; plinth = paving.kerb;
+    spacing = 26b; separation = 6b; clear = 1b; rise = 1b; plinth = paving.kerb;
   }
   export light waymark = "std/asset/prop/village_lantern" {
-    separation = 8b; clear = 1b; rise = 1b; plinth = paving.kerb;
+    separation = 6b; clear = 1b; rise = 1b; plinth = paving.kerb;
   }
   export light crossroads = "std/asset/street/cross_lamp" {
-    separation = 8b; clear = 1b; rise = 1b; plinth = paving.kerb;
+    separation = 6b; clear = 1b; rise = 1b; plinth = paving.kerb;
   }
 
   export edge rails {

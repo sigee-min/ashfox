@@ -634,7 +634,7 @@ export street market_lane {
 
 ```text
 export light town = "std/asset/street/modern_streetlight" {
-  spacing = 26b; separation = 8b; clear = 1b; rise = 1b; plinth = paving.kerb;
+  spacing = 26b; separation = 6b; clear = 1b; rise = 1b; plinth = paving.kerb;
 }
 ```
 

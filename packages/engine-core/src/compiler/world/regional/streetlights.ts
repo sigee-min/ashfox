@@ -217,7 +217,8 @@ const due = (
   for (const spot of ranked) {
     const stood = standAt(planner, spot.zone, policy, spot, spot.face);
     if (typeof stood !== 'string') return keep(planner, spot.zone, policy, stood);
-    why ??= stood;
+    // A cell that only the spacing refuses is the truer reason.
+    why = stood === 'separation' ? stood : (why ?? stood);
   }
   planner.omissions.push({ at: `${at.x},${at.z}`, due: kind, reason: why ?? 'occupied' });
 };
