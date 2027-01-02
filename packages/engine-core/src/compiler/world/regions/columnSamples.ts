@@ -7,7 +7,7 @@ import { floorDiv } from './coords';
 import type { WaterKind } from './types';
 
 /** The ground of one column as the tile sampler evaluates it before any cut. */
-export interface ColumnSample {
+interface ColumnSample {
   readonly height: number;
   readonly kind: WaterKind;
   readonly level: number;
