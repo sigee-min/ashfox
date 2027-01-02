@@ -684,7 +684,8 @@ class VoxelArena implements VoxelPageSink {
     return this.lattice(bank, memory, shade || light, bytes || 4096, (prior ?? bank).order);
   }
   private sprigTable(words: Uint32Array) {
-    if (this.sprigs.value) return true;
+    // An empty page names no table.
+    if (this.sprigs.value || !words.length) return true;
     const height = Math.ceil(words.length / 256);
     const table = voxelTexture(this.mount.renderer, true, height);
     table.image.data!.set(words);
