@@ -302,8 +302,7 @@ vec4 ashfoxWaterSeen(vec4 clip) {
 // @ashfox:generated-start waterRefraction
 // @ashfox:generated-end waterRefraction
 
-// Extend the last visible depth along a silhouette instead of fading a
-// building or the submerged bed into a sky sample at the viewport edge.
+// Clamp reflection taps to valid texel centers; fold only the underwater bed fallback.
 vec2 waterReflectionUv(vec4 clip, bool bed) {
   vec2 halfTexel = 0.5 / uResolution;
   vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
@@ -338,6 +337,13 @@ vec3 waterBedReflection(vec2 uv, float travel, float cone) {
   return sum / weight;
 }
 
+float waterClipExit(vec4 c0, vec4 c1) {
+  vec4 d0 = vec4(c0.w - c0.x, c0.w + c0.x, c0.w - c0.y, c0.w + c0.y);
+  vec4 d1 = vec4(c1.w - c1.x, c1.w + c1.x, c1.w - c1.y, c1.w + c1.y);
+  vec4 u = mix(vec4(1.0), d0 / max(d0 - d1, vec4(1e-6)), lessThanEqual(d1, vec4(0.0)));
+  return min(min(u.x, u.y), min(u.z, u.w));
+}
+
 vec4 traceWaterReflection(vec3 worldPos, vec3 reflDir, vec2 screenUv, float cone, out float hitT) {
   hitT = 0.0;
   vec3 viewPos = (viewMatrix * vec4(worldPos, 1.0)).xyz;
@@ -358,11 +364,20 @@ vec4 traceWaterReflection(vec3 worldPos, vec3 reflDir, vec2 screenUv, float cone
     float t = 0.12 + 160.0 * frac * frac * (0.35 + 0.65 * frac);
     float thickness = max(0.55, (t - prevT) * 2.0);
     vec3 samplePos = viewPos + reflV * t;
+    vec4 clip = uSceneProjection * vec4(samplePos, 1.0);
+    bool exited = false;
+    if (clip.w <= 0.001 || any(greaterThanEqual(abs(clip.xy), vec2(clip.w)))) {
+      vec4 prevClip = uSceneProjection * vec4(viewPos + reflV * prevT, 1.0);
+      float u = waterClipExit(prevClip, clip);
+      if (u <= 0.0 || u >= 1.0) break;
+      t = mix(prevT, t, u * 0.999);
+      samplePos = viewPos + reflV * t;
+      clip = uSceneProjection * vec4(samplePos, 1.0);
+      if (clip.w <= 0.001 || any(greaterThanEqual(abs(clip.xy), vec2(clip.w)))) break;
+      exited = true;
+    }
     float rayZ = -samplePos.z;
     if (rayZ <= 0.1) break;
-    vec4 clip = uSceneProjection * vec4(samplePos, 1.0);
-    if (clip.w <= 0.001) break;
-    if (uAshfoxUnderwater > 0.5 && any(greaterThan(abs(clip.xy), vec2(clip.w)))) break;
     vec2 uv = waterReflectionUv(clip, false);
     float rawD = texture2D(uSceneDepthMap, uv).r;
     if (t >= 0.22 && waterRawDepthValid(rawD) && length(uv - screenUv) > 0.002) {
@@ -379,7 +394,7 @@ vec4 traceWaterReflection(vec3 worldPos, vec3 reflDir, vec2 screenUv, float cone
             float mid = 0.5 * (lo + hi);
             vec3 mp = viewPos + reflV * mid;
             vec4 mc = uSceneProjection * vec4(mp, 1.0);
-            if (mc.w <= 0.001) { hi = mid; continue; }
+            if (mc.w <= 0.001 || any(greaterThanEqual(abs(mc.xy), vec2(mc.w)))) { hi = mid; continue; }
             vec2 muv = waterReflectionUv(mc, false);
             float md = texture2D(uSceneDepthMap, muv).r;
             if (waterRawDepthValid(md) && -mp.z >= linearizeSceneDepth(md)) {
@@ -401,10 +416,8 @@ vec4 traceWaterReflection(vec3 worldPos, vec3 reflDir, vec2 screenUv, float cone
           if (candConf > 0.001 && refinedSceneZ > 0.12) {
             didHit = true;
             hitT = hi;
-            // Use the outer end of the crossing interval. When it leaves
-            // the view, the packed bed already owns the entire reflected ray.
-            vec2 edge = min(uv, 1.0 - uv);
-            hitThicknessConf = candConf * (uAshfoxUnderwater > 0.5 ? smoothstep(0.0, 0.08, min(edge.x, edge.y)) : 1.0);
+            vec2 edge = smoothstep(vec2(0.0), vec2(0.08), min(bestUv, 1.0 - bestUv));
+            hitThicknessConf = candConf * edge.x * edge.y;
             break;
           }
         }
@@ -412,6 +425,7 @@ vec4 traceWaterReflection(vec3 worldPos, vec3 reflDir, vec2 screenUv, float cone
       }
       prevInFront = inFront;
     }
+    if (exited) break;
     prevT = t;
   }
   if (didHit) {
