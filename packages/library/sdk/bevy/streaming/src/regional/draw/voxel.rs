@@ -1281,6 +1281,9 @@ fn advance_projection(
             }
             if job.cold.is_none() {
                 let tables = Picture::tables(ecs, open, live, cover, view)?;
+                job.pages.sort_by_cached_key(|&(i, _)| {
+                    view.tile(i).map(|t| cover.rank(t.placement.id, t.key))
+                });
                 // The shown arena takes the cover, unless its device is gone.
                 let device = ecs.get_resource::<RenderDevice>();
                 let shown = open

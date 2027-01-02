@@ -421,7 +421,7 @@ export const STOCK_QUALITY: Readonly<Record<LookQualityTier, StockRecipe>> = Obj
   }),
   mobile: Object.freeze({
     reach: 4,
-    residentMb: 64,
+    residentMb: 96,
     screen: Object.freeze({
       directions: 0,
       steps: 0,

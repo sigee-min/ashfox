@@ -496,9 +496,33 @@ const checkHostedWorld: typeof hosted = async (root, banded) => {
     assert.ok(held.size < textures, 'replaced pages were freed before the fence');
     const fresh = await load();
     assert.ok('revision' in fresh.restore(fresh.revision, world.save()));
+    // What an earlier place kept is no part of the comparison.
+    await fresh.streamAround([-1, y, 200]);
     await fresh.streamAround([-1, y, 0]);
     assert.deepEqual(rebuilt, pages(fresh));
     fresh.dispose();
+    // Near ground stays drawn through a turn, by the very meshes it had.
+    const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 500);
+    const look = async (yaw: number, pitch = 0) => {
+      camera.position.set(-1, y + 2, 0);
+      camera.rotation.set(pitch, yaw, 0, 'YXZ');
+      camera.updateMatrixWorld(true);
+      assert.equal((await world.streamAround(camera)).voxelProjectionError, undefined);
+      const near = new Set<string>();
+      world.root.traverse((m) => {
+        const at = m.position.clone().addScalar(8).distanceTo(camera.position);
+        if (m.visible && at < 40 && m instanceof THREE.Mesh)
+          if (m.material.name === 'voxel_ground') near.add(m.uuid);
+      });
+      return near;
+    };
+    const ground = await look(0);
+    assert.ok(ground.size);
+    for (const [yaw, pitch] of [[Math.PI / 2], [0], [Math.PI], [0], [0, -1.5], [0]] as const)
+      assert.ok(
+        [...ground].every(Set.prototype.has, await look(yaw, pitch)),
+        `turned ${yaw} ${pitch}`,
+      );
     const inputs = () => {
       const out: string[] = [];
       world.root.traverse((m) => {
@@ -720,6 +744,7 @@ const checkHostedWorld: typeof hosted = async (root, banded) => {
     restore(empty);
     const high = [0.5, 68, 0.5] as const;
     const shelf = [-1, 0].map((x) => ({ ...glass, cell: [x, 64, 0] as const }));
+    await world.streamAround([100000, 100000, 100000]);
     const count = await panes(high);
     assert.deepEqual(edit(shelf, [{ min: [0, 64, 0], max: [1, 65, 1] }]), {
       failure: 'obstructed',

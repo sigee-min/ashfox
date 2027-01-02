@@ -209,6 +209,11 @@ pub(crate) struct OpenWorld {
     /// The commits since the cover in flight began to load.
     pub(crate) later: Vec<ashfox_voxel_core::WorldDiff>,
     pub(super) rejected: Option<Rejection>,
+    /// How far ground out of view gave way to the budget, for one set of tiles: 1 what is only
+    /// kept, 2 all but what touches the eye and the support, 3 all that is not drawn already,
+    /// so that the shown cover lets go of the rest, 4 as 2 once that is done. After 4 the next
+    /// view starts at 2.
+    short: (u8, std::collections::BTreeSet<TileKey>),
     frames: Option<Arc<super::voxels::Instances>>,
     reading_frames: Option<Task<Result<Arc<super::voxels::Instances>, CoverFailure>>>,
     pub(super) interests: Arc<std::sync::Mutex<super::spatial::Interests>>,
@@ -304,6 +309,7 @@ impl OpenWorld {
             incoming: None,
             later: Vec::new(),
             rejected: None,
+            short: Default::default(),
             frames: None,
             reading_frames: None,
             voxels: None,
@@ -378,6 +384,14 @@ impl OpenWorld {
     }
 
     pub(super) fn reject(&mut self, cover: Option<super::voxels::Cover>, reason: CoverFailure) {
+        // Ground out of view gives its room before a cover is refused.
+        if reason.status == PinStatus::OverBudget && cover.as_ref().is_some_and(|c| c.draw) {
+            if self.short.0 < 3 {
+                self.short.0 += 1;
+                return;
+            }
+            self.short.0 = 2;
+        }
         let side = self.index.header.tile_blocks as i32 / ashfox_voxel_core::SIDE as i32;
         let tile = cover.as_ref().and_then(|c| {
             c.eyes
@@ -450,6 +464,15 @@ impl OpenWorld {
         } else {
             Default::default()
         };
+        let eyes = if by.draw { by.eyes.as_slice() } else { &[] };
+        if self.short.1 != keys {
+            self.short = (0, keys.clone());
+        }
+        let near = super::voxels::Near::new(&self.index, &keys, eyes, predicted, self.short.0);
+        let last: Vec<_> = (self.cover.iter())
+            .chain(self.incoming.iter().map(|(cover, _)| cover))
+            .chain(self.loading.iter().map(|read| &read.cover))
+            .collect();
         let mut visible = std::collections::BTreeSet::new();
         let mut shadow_only = std::collections::BTreeSet::new();
         for key in &keys {
@@ -459,10 +482,16 @@ impl OpenWorld {
             for row in &directory.bricks {
                 let origin = DVec3::from_array(row.at.map(|n| f64::from(n) * 16.));
                 let mut views = by.eyes.iter().copied().chain(predicted);
-                if views.clone().any(|view| {
-                    let low = origin - view.at;
-                    view.intersects(&self.index.header, low, low + DVec3::splat(16.))
-                }) {
+                let held = || {
+                    last.iter()
+                        .any(|c| c.visible.contains(&row.at) || c.shadow_only.contains(&row.at))
+                };
+                if near.keeps(origin, origin + DVec3::splat(16.), held)
+                    || views.clone().any(|view| {
+                        let low = origin - view.at;
+                        view.intersects(&self.index.header, low, low + DVec3::splat(16.))
+                    })
+                {
                     visible.insert(row.at);
                 } else if let Some(sun) = by.sun
                     && views.any(|view| {
@@ -474,13 +503,19 @@ impl OpenWorld {
                 }
             }
         }
-        let eyes = if by.draw { by.eyes.as_slice() } else { &[] };
         let brick = |eye: Eye| (eye.at / 16.).floor().as_ivec3().to_array();
         let mut parts = std::collections::BTreeMap::new();
+        let drawn = |id: &str, part: &str| {
+            (last.iter().filter_map(|c| c.parts.get(id))).any(|(_, parts)| parts.contains(part))
+        };
         let structures = frames
             .0
             .iter()
             .map(|(&id, (_, row, _))| {
+                let bricks = |at| {
+                    (last.iter().filter_map(|c| c.structures.get(&id)))
+                        .any(|view| view.visible.contains(&at))
+                };
                 let model = &self.index.header.archetypes[row.archetype];
                 let view = super::voxels::local_view(
                     row,
@@ -489,6 +524,8 @@ impl OpenWorld {
                     &keys,
                     eyes,
                     predicted,
+                    &near,
+                    (&bricks, &|part| drawn(&row.id, part)),
                 );
                 if by.draw && !view.fragments.is_empty() {
                     parts.insert(row.id.clone(), (row.archetype, view.fragments.clone()));
@@ -506,13 +543,15 @@ impl OpenWorld {
                     &keys,
                     eyes,
                     predicted,
+                    &near,
+                    (&|_| false, &|part| drawn(&row.id, part)),
                 );
                 if !view.fragments.is_empty() {
                     parts.insert(row.id.clone(), (row.archetype, view.fragments));
                 }
             }
         }
-        let cover = super::voxels::Cover {
+        let mut cover = super::voxels::Cover {
             draw: by.draw,
             structures,
             shadow_only: Arc::new(shadow_only),
@@ -524,6 +563,18 @@ impl OpenWorld {
             visible,
             ahead: predicted.filter(|_| by.draw).map(brick),
         };
+        if self.short.0 == 3
+            && let Some(shown) = &self.cover
+        {
+            let held = |at: &_| shown.visible.contains(at) || shown.shadow_only.contains(at);
+            cover.visible.retain(held);
+            Arc::make_mut(&mut cover.shadow_only).retain(held);
+            for (id, view) in &mut cover.structures {
+                let old = shown.structures.get(id);
+                view.visible
+                    .retain(|at| old.is_some_and(|o| o.visible.contains(at)));
+            }
+        }
         if self.rejected(&cover) {
             return false;
         }
@@ -581,7 +632,9 @@ impl OpenWorld {
         #[cfg(not(feature = "render"))]
         let behind = false;
         if !behind && self.cover.as_ref() == Some(&cover) {
-            return true;
+            let slim = self.short.0 == 3;
+            self.short.0 = if slim { 4 } else { self.short.0.min(2) };
+            return !slim;
         }
         let task = super::voxels::load(
             self.source.clone(),

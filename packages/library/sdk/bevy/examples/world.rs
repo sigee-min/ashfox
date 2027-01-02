@@ -333,7 +333,9 @@ fn main() {
                 world.query_filtered::<bevy::ecs::entity::Entity, bevy::ecs::query::With<C>>();
             found.iter(world).collect()
         }
-        use bevy::{ecs::hierarchy::ChildOf, mesh::MeshTag, world_serialization::WorldAssetRoot};
+        use bevy::ecs::{hierarchy::ChildOf, query::With, query::Without};
+        use bevy::{light::NotShadowCaster, mesh::MeshTag, world_serialization::WorldAssetRoot};
+        use std::collections::BTreeSet;
         let draws = with::<MeshTag>(&mut apps);
         // A building is a scene itself, and its fragments are the scenes under it.
         let mut fragments = with::<WorldAssetRoot>(&mut apps);
@@ -349,6 +351,24 @@ fn main() {
         pump_until(&mut apps, "the newer cover", settled);
         assert!(with::<MeshTag>(&mut apps).intersection(&draws).count() > draws.len() / 2);
         assert!(!with::<WorldAssetRoot>(&mut apps).is_disjoint(&fragments));
+        // Near ground keeps its faces through a turn away and back.
+        let meters = state(&apps).index().unwrap().header.block_meters;
+        let spot = DVec3::new(middle.x, f64::from(ground.cell[1] + 3) * meters, middle.z);
+        let mut near = None;
+        for toward in [Vec3::NEG_Z, Vec3::X, Vec3::NEG_Z, Vec3::Z, Vec3::NEG_Z] {
+            let turn = Transform::from_translation(spot.as_vec3()).looking_to(toward, Vec3::Y);
+            let place = (GridCell::default(), CellLocalOffset(spot), turn);
+            apps.main.world_mut().entity_mut(camera).insert(place);
+            pump(&mut apps);
+            pump_until(&mut apps, "the turned view", settled);
+            let world = apps.main.world_mut();
+            type Faces = (With<MeshTag>, With<NotShadowCaster>, Without<ChildOf>);
+            let mut faces = world.query_filtered::<&Transform, Faces>();
+            let places = faces.iter(world).map(|t| t.translation);
+            let close = places.filter(|at| at.distance(spot.as_vec3()) < 32.);
+            let drawn: BTreeSet<_> = close.map(|at| at.as_ivec3().to_array()).collect();
+            assert!(!drawn.is_empty() && near.get_or_insert(drawn.clone()).is_subset(&drawn));
+        }
         restore(&mut apps, &saved);
     }
     #[cfg(test)]
