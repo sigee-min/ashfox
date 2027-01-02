@@ -32,11 +32,11 @@ const ofRule = (rule: string, from: readonly regional.PlacedObject[]) =>
 const tileOf = (x: number, z: number) => `${Math.floor(x / 32)},${Math.floor(z / 32)}`;
 
 /** A lit world: its tiles and road lights in id order, which keep their distance. */
-const lit = (blocks: string, spacing = 12, preset = 'flat', size = 64) => {
+const lit = (blocks: string, over: object = {}, preset = 'flat', size = 64) => {
   const input = inputOf(1, blocks, { preset, size, bare: true });
   const [kit, ...rest] = input.packs;
-  const beam = { ...kit!.content.beam!, spacing: spacing || undefined } as never;
-  const packs = [{ ...kit!, content: { ...kit!.content, beam } }, ...rest];
+  const beam = { ...kit!.content.beam!, ...over } as unknown as { separation: number };
+  const packs = [{ ...kit!, content: { ...kit!.content, beam } }, ...rest] as typeof input.packs;
   const result = regional.planRegionalWorld({ ...input, packs });
   assert.ok(result.ok, result.ok ? '' : result.error.message);
   const tiles = tilesOf(result.plan);
@@ -44,7 +44,7 @@ const lit = (blocks: string, spacing = 12, preset = 'flat', size = 64) => {
   lamps.sort((a, b) => (a.id < b.id ? -1 : 1));
   for (const [at, { origin: a }] of lamps.entries())
     for (const { origin: b, id } of lamps.slice(at + 1))
-      assert.ok(Math.hypot(a.x - b.x, a.z - b.z) >= 4, `${id} crowds`);
+      assert.ok(Math.hypot(a.x - b.x, a.z - b.z) >= beam.separation, `${id} crowds`);
   return { tiles, lamps, warnings: result.plan.warnings };
 };
 /** A zone with a lit street between two squares. */
@@ -62,9 +62,9 @@ const cases: readonly (() => void)[] = [
   // and a lit one has a lamp at each end of the deck and none on it.
   () => {
     const over = STRAIT.replace('to = b;', 'to = b; pier = k.coped;').replace('k.lane', 'k.lit');
-    const { tiles, lamps } = lit(over, 12, 'strait');
+    const { tiles, lamps } = lit(over, {}, 'strait');
     const laidOver = tiles.flatMap((tile) => tile.ground);
-    assert.deepEqual(lit(over, 12, 'strait').tiles, tiles);
+    assert.deepEqual(lit(over, {}, 'strait').tiles, tiles);
     const deck = laidOver.filter((cell) => cell.surface === 'bridge');
     assert.ok(deck.length > 0 && deck.every((cell) => cell.paving?.endsWith('coped')), 'no deck');
     const span = deck.map(({ x }) => x);
@@ -312,10 +312,10 @@ const cases: readonly (() => void)[] = [
     const main = road('q', 0, 56, [-23, 0], [23, 0]);
     const stem = `plaza c { in = q; size = (3b, 3b); at = (0b, 20b); frame = zone; tolerance = 4b; style = k.yard; }
       path stem { in = q; rank = local; street = k.lit; surface = k.paving; from = c; to = qp; }`;
-    const plan = (source = `${main} ${stem}`, spacing = 12) => lit(source, spacing, 'slope');
+    const plan = (source = `${main} ${stem}`, over = {}) => lit(source, over, 'slope');
     const { tiles, lamps } = plan();
     assert.deepEqual(plan(`${stem} ${main}`).lamps, lamps, 'the source order moved a lamp');
-    const rural = plan(undefined, 0).lamps.map(({ id }) => id);
+    const rural = plan(undefined, { spacing: undefined }).lamps.map(({ id }) => id);
     assert.ok(rural.length < lamps.length, 'a long run is not divided');
     assert.ok(
       rural.every((id) => lamps.some((l) => l.id === id)),
@@ -351,7 +351,7 @@ const cases: readonly (() => void)[] = [
   // Streets on both sides of a zone seam share one spacing, whichever zone is stated first.
   () => {
     const zones = [road('w', -12, 24, [9, -20], [9, 20]), road('e', 12, 24, [-9, -20], [-9, 20])];
-    const order = (of: string[]) => lit(of.join(' ')).lamps.map((l) => l.id);
+    const order = (of: string[]) => lit(of.join(' '), { separation: 9 }).lamps.map((l) => l.id);
     const lamps = order(zones);
     assert.ok(lamps[0]!.includes(':-') && lamps.some((id) => /:\d+:/.test(id)), 'one side is dark');
     assert.deepEqual(order([...zones].reverse()), lamps, 'the zone order moved a lamp');
@@ -361,7 +361,7 @@ const cases: readonly (() => void)[] = [
     const row = (gap: number, more = '') => {
       const west = -(gap >> 1);
       const source = `${road('q', 0, 80, [west, 0], [gap + west, 0])} ${more}`;
-      return lit(source, 26, 'flat', 96);
+      return lit(source, { spacing: 26 }, 'flat', 96);
     };
     const counts = [30, 31, 56, 57].map((gap) => row(gap).lamps.length);
     assert.deepEqual(counts, [2, 3, 3, 4]);
