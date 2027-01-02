@@ -8,6 +8,7 @@
 import { evalPadded, tileSampler, waterSampler, type WaterSpan, type PaddedTile } from './sampling';
 import { buildCatchmentSummary } from './catchment';
 import { columnRow, setColumnRow, type ColumnRows } from './columnRows';
+import { columnSample, cutColumns, holdColumnSample, type ColumnSamples } from './columnSamples';
 import { assertTileInDomain, floorDiv, formatId, normalizeTerrain, sortEdits } from './coords';
 import { NO_WATER_IN_BAND, waterDistances } from './shore';
 import {
@@ -61,10 +62,6 @@ function held(
   return water && (h === undefined || h < water.level) ? water : undefined;
 }
 
-/** A lowered column as it was evaluated before its cut, so that the flood does not repeat it. */
-export type CutColumn = SignedCell &
-  Pick<ReturnType<ReturnType<typeof tileSampler>>, 'height' | 'kind' | 'level' | 'flow' | 'root'>;
-
 // A breach can expose an existing low pocket beyond the footprint of the cut.
 // Visit only tiles the water reaches and stop at the signed domain boundary.
 
@@ -72,26 +69,22 @@ function groundAt(
   s: CatchmentSummary,
   spec: RegionTerrainSpec,
   projection: Projection,
-  cuts: readonly CutColumn[],
+  samples: ColumnSamples,
   work: TerrainWork,
 ) {
   const terrain = normalizeTerrain(spec);
   const tiles = new Map<string, ReturnType<typeof tileSampler>>();
-  const columns = new Map<string, Omit<CutColumn, 'x' | 'z'>>(
-    cuts.map((cut) => [`${cut.x},${cut.z}`, cut]),
-  );
   const side = s.tileBlocks;
   // The flood reads a column many times and few columns of a tile: evaluate each at most once.
   const columnAt = (x: number, z: number) => {
-    const key = `${x},${z}`;
-    let column = columns.get(key);
-    if (column) return column;
+    const held = columnSample(samples, x, z);
+    if (held) return held;
     const tx = floorDiv(x, side),
       tz = floorDiv(z, side);
     let tile = tiles.get(`${tx},${tz}`);
     if (!tile) tiles.set(`${tx},${tz}`, (tile = tileSampler(s, terrain, { tx, tz }, work)));
-    column = tile((z - tz * side) * side + x - tx * side);
-    columns.set(key, column);
+    const column = tile((z - tz * side) * side + x - tx * side);
+    holdColumnSample(samples, x, z, column);
     return column;
   };
   return (x: number, z: number) => {
@@ -124,7 +117,9 @@ export function connectedRuns(
   start: SignedCell,
   source: WetRun,
 ) {
-  const queue: (SignedCell & { low: number; high: number })[] = [];
+  // Only the front of the flood is kept, not every column it has passed.
+  let front: (SignedCell & { low: number; high: number })[] = [];
+  let count = 0;
   const visit = (x: number, z: number, from: { low: number; high: number }) => {
     for (const { low, high: ceiling } of sample(x, z)) {
       const high = Math.min(source.level, ceiling);
@@ -132,24 +127,29 @@ export function connectedRuns(
       const row = columnRow(filled, x, z) ?? [];
       if (row.some((r) => r.low < high && low < r.high)) continue;
       setColumnRow(filled, x, z, [...row, { ...source, low, high }]);
-      queue.push({ x, z, low, high });
+      front.push({ x, z, low, high });
     }
   };
   visit(start.x, start.z, source);
-  for (const cell of queue)
-    for (const [dx, dz] of CARDINAL_DIRS) visit(cell.x + dx, cell.z + dz, cell);
-  return queue.length;
+  while (front.length) {
+    const reached = front;
+    front = [];
+    count += reached.length;
+    for (const cell of reached)
+      for (const [dx, dz] of CARDINAL_DIRS) visit(cell.x + dx, cell.z + dz, cell);
+  }
+  return count;
 }
 
 export function floodCuts(
   s: CatchmentSummary,
   spec: RegionTerrainSpec,
   projection: Projection,
-  cuts: readonly CutColumn[],
+  samples: ColumnSamples,
   filled: WetColumns,
   work: TerrainWork,
 ) {
-  const sample = groundAt(s, spec, projection, cuts, work);
+  const sample = groundAt(s, spec, projection, samples, work);
   const gaps = (x: number, z: number) => {
     const cell = sample(x, z);
     if (!cell || cell.water) return [];
@@ -162,7 +162,7 @@ export function floodCuts(
       : [{ low: cell.h, high: Infinity }];
   };
   const sources: { cut: SignedCell; water: WetRun }[] = [];
-  for (const cut of cuts) {
+  for (const cut of cutColumns(samples)) {
     const { x, z } = cut;
     const cell = sample(x, z);
     if (!cell || cell.water) continue;
@@ -188,7 +188,7 @@ export function floodCuts(
   );
   for (const { cut, water } of sources) connectedRuns(gaps, filled, cut, water);
   // An unreached cut stays dry unless it carries its own stream.
-  for (const { x, z } of cuts) {
+  for (const { x, z } of cutColumns(samples)) {
     if (columnRow(filled, x, z)) continue;
     const cell = sample(x, z);
     setColumnRow(

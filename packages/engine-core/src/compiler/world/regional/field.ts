@@ -10,7 +10,8 @@ import {
 } from '../regions';
 import type { TerrainSource } from '../regions/types';
 import { tileSampler } from '../regions/sampling';
-import { floodCuts, type CutColumn, type WetColumns } from '../regions/region';
+import { floodCuts, type WetColumns } from '../regions/region';
+import { columnSamples, holdColumnSample, type ColumnSamples } from '../regions/columnSamples';
 import { columnRows, openTile, setColumnRow, type ColumnRows } from '../regions/columnRows';
 import { column, projectTerrain, type FieldWork, type Stamp, type TerrainRow } from './volume';
 
@@ -262,8 +263,8 @@ interface FieldOutput {
   floor: number;
   lift: number;
   water: WetColumns;
-  /** Columns with the same runs hold one row. */
-  cuts: CutColumn[];
+  /** The lowered columns, as they were before their cut. */
+  cuts: ColumnSamples;
 }
 
 function store(
@@ -283,8 +284,7 @@ function store(
   work.retain(row);
   setColumnRow(tiles, x, z, row);
   seedGap(cell, row, water, x, z);
-  const { height, kind, level, flow, root } = cell;
-  if (ground !== undefined && ground < height) cuts.push({ x, z, height, kind, level, flow, root });
+  if (ground !== undefined && ground < cell.height) holdColumnSample(cuts, x, z, cell, true);
 }
 
 export function terrainField(
@@ -300,7 +300,7 @@ export function terrainField(
   const { bins, intersections } = binVolumes(block, seed, side, work);
   const lift = block.datum + (block.at?.[1] ?? 0);
   const tiles = columnRows<TerrainRow>(side);
-  const cuts: CutColumn[] = [];
+  const cuts = columnSamples(side);
   const water: WetColumns = columnRows(side);
   const output = { work, floor, lift, water, cuts, top, tiles };
   const protectedRock = protection(bins.map);
@@ -316,7 +316,7 @@ export function terrainField(
     clipped: intersections > 0,
     water,
   };
-  if (cuts.length) floodCuts(summary, spec, projectTerrain(field)!, cuts, water, work);
+  if (cuts.pages.size) floodCuts(summary, spec, projectTerrain(field)!, cuts, water, work);
   return field;
 }
 
