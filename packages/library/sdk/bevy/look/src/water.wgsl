@@ -139,3 +139,93 @@ fn ashfox_water_body(
         * (max(sky_irrad, vec3<f32>(0.0)) + max(sun_irrad, vec3<f32>(0.0)));
     return bed_linear * transmit + in_scatter * (vec3<f32>(1.0) - transmit);
 }
+
+// @ashfox:generated-start waterRefraction
+// Generated from packages/library/sdk/shader-core/waterRefraction.core.glsl (wgsl); do not edit.
+// The one surface a ray bent at the water shows, followed through the drawn scene. Each renderer
+// supplies, for its own depth and projection:
+//   ashfoxWaterClip(point): the point in clip space.
+//   ashfoxWaterSide(clip): one depth read. -1 before the drawn surface, 1 behind it, -2 before
+//     empty sky, 2 outside the view.
+//   ashfoxWaterSeen(clip): the surface drawn at that pixel, and the metres the point lies behind it.
+
+// Share of the bend that keeps its end inside one edge of the view: all of it up to a tenth of the
+// view from the edge, then evenly less, so the picture stays whole and no ray leaves it.
+fn ashfoxWaterEdge(straight: vec2<f32>, bent: vec2<f32>) -> f32 {
+  var start: f32 = straight.x / straight.y;
+  var shift: f32 = start - bent.x / max(bent.y, 0.001);
+  if (shift <= 0.0 || start - shift >= 0.2) { return 1.0; }
+  var goal: f32 = 0.2 * start / (shift + 0.2);
+  var share: f32 = (straight.x - goal * straight.y) / max(straight.x - bent.x + goal * (bent.y - straight.y), 0.00001);
+  return clamp(share, 0.0, 1.0);
+}
+
+fn ashfoxWaterBend(origin: vec3<f32>, view: vec3<f32>, ray: vec3<f32>, depth: f32) -> vec3<f32> {
+  var straight: vec3<f32> = origin + view * (depth / max(-view.y, 0.001));
+  var bent: vec3<f32> = origin + ray * (depth / max(-ray.y, 0.001));
+  var a: vec4<f32> = ashfoxWaterClip(straight);
+  var b: vec4<f32> = ashfoxWaterClip(bent);
+  var low: f32 = min(ashfoxWaterEdge(vec2<f32>(a.w + a.y, a.w), vec2<f32>(b.w + b.y, b.w)), ashfoxWaterEdge(vec2<f32>(a.w - a.y, a.w), vec2<f32>(b.w - b.y, b.w)));
+  var wide: f32 = min(ashfoxWaterEdge(vec2<f32>(a.w + a.x, a.w), vec2<f32>(b.w + b.x, b.w)), ashfoxWaterEdge(vec2<f32>(a.w - a.x, a.w), vec2<f32>(b.w - b.x, b.w)));
+  return normalize(mix(straight, bent, min(low, wide)) - origin);
+}
+
+// Returns the first surface the ray meets, w = 1. A ray lost behind something nearer ends on the
+// bottom last seen behind it. Without one, w = 0: the body's own scattered light.
+// depth is the packed bottom below the origin, pixel the metres that one pixel covers there.
+// 16 depth reads at most along the ray, and 5 where it passes behind a surface.
+fn ashfoxWaterTransmission(origin: vec3<f32>, view: vec3<f32>, incoming: vec3<f32>, depth: f32, pixel: f32) -> vec4<f32> {
+  var ray: vec3<f32> = incoming;
+  var way: f32 = sign(ray.y);
+  var start: vec4<f32> = ashfoxWaterClip(origin);
+  var reach: f32 = 160.0;
+  var least: f32 = 0.0;
+  if (way < 0.0) {
+    var deep: f32 = 2.0 * depth;
+    if (depth > 0.0) { ray = ashfoxWaterBend(origin, view, ray, depth); }
+    if (depth <= 0.0) { deep = clamp(origin.y - ashfoxWaterSeen(start).y, 0.0, 64.0); }
+    reach = deep / max(-ray.y, 0.001);
+    // An object well above the packed bottom is not the bottom.
+    least = 0.8 * depth;
+  }
+  var along: vec4<f32> = ashfoxWaterClip(origin + ray) - start;
+  var near: f32 = 0.0;
+  var seen: f32 = -1.0;
+  var open: bool = true;
+  for (var i: i32 = 1; i <= 16; i += 1) {
+    var far: f32 = reach * f32(i * i) / 256.0;
+    var side: f32 = ashfoxWaterSide(start + along * far);
+    if (side < 0.0) {
+      near = far;
+      seen = side;
+      open = true;
+    } else if (open) {
+      for (var j: i32 = 0; j < 5; j += 1) {
+        var middle: f32 = 0.5 * (near + far);
+        var inner: f32 = ashfoxWaterSide(start + along * middle);
+        if (inner < 0.0) {
+          near = middle;
+          seen = inner;
+        } else {
+          far = middle;
+          side = inner;
+        }
+      }
+      if (side < 1.5) {
+        var hit: vec4<f32> = ashfoxWaterSeen(start + along * far);
+        // A jump in depth or height larger than the last interval and one pixel is a silhouette.
+        var gap: f32 = min(hit.w - 0.03, abs(hit.y - origin.y - ray.y * far));
+        if (gap <= 2.0 * (far - near) + pixel + 0.02 && (hit.y - origin.y) * way > 0.0) {
+          return vec4<f32>(hit.xyz, 1.0);
+        }
+      }
+      open = false;
+    }
+    if (side > 1.5) { break; }
+  }
+  if (seen < -1.5) { return vec4<f32>(0.0); }
+  var held: vec4<f32> = ashfoxWaterSeen(start + along * near);
+  if ((held.y - origin.y) * way <= least) { return vec4<f32>(0.0); }
+  return vec4<f32>(held.xyz, 1.0);
+}
+// @ashfox:generated-end waterRefraction
