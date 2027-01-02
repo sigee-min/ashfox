@@ -153,13 +153,32 @@ without changing geometric area or splitting the opposite edge. A lone cut
 repeats the apex. Compute position, UV, normal and material in the owner frame.
 Interpolate decoded corner attributes by physical distance along its side.
 
+A crown draws no cube faces. Each face beside a leaf or an open side keeps a closed wall, recessed
+by `RECESS` from every open side of its cell, and the strips of a wall that the leaf in front leaves
+open. Walls are ordinary rectangles whose face row carries UV bit 5. In front of them each exposed
+cell grows sprigs, two records of axis 3 with bit 29 set for each. A side is open when its
+neighbour is neither a leaf nor a solid block, also across brick borders.
+
+| Word | Inclusive bits | Meaning |
+| --- | --- | --- |
+| 0 | 0…11, 12…22 | cell, row of `SPRIGS` |
+| 0 | 23, 24…25, 26…27 | wing, quarter turns, distance tier |
+| 0 | 28, 29…31 | zero, ones |
+| 1 | 0…2, 21…31 | the open side that lights the cell, face row |
+
+`SPRIGS` is the recipe of engine-core as data, and the open sides and the world cell select its
+rows. Sprigs end the masked range and their tiers descend, so a draw may stop before the near ones.
+`quad_owner` resolves a sprig to the side that lights it. An edit remeshes every brick with a crown
+that shares a face or an edge with the cell. A page keeps at most half its records as sprigs and
+drops near ones first.
+
 `World` compares the endpoints of incident drawn rectangles in placement-local
 coordinates, including diagonal bricks sharing a line. Foreign cuts enter the
 destination fraction dictionary before packing. On edits, remesh affected face
 contacts and refresh changed boundary cuts from the final rectangles. Opening
 a new cover recomputes the incident sets from its draws. Invalid or indirect
 references, unordered or exterior cuts, an exhausted dictionary or a page over
-budget abort publication. Both record types count toward the same page limit.
+budget abort publication. All record types count toward the same page limit.
 
 ## Local edit boundary
 

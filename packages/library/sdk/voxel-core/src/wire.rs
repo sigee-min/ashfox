@@ -84,6 +84,8 @@ impl Face {
     /// A resident crossed row also names its support material, plus one, above
     /// the low byte.
     pub const CROSSED: u32 = 64;
+    /// In memory only: the recessed closed wall behind the sprigs of a crown.
+    pub const BACKING: u32 = 32;
     /// Wire only: a side that overhangs the bottom face.
     const CAPPED: u32 = 2;
 }
