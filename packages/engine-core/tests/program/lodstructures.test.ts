@@ -24,8 +24,10 @@ const assertPageSprigs = () => {
   const snorm = (n: number, bits: number) =>
     Math.round(n * (2 ** (bits - 1) - 1)) & (2 ** bits - 1);
   const shade = SHADE_LIGHT[0] + SHADE_LIGHT[1];
-  const head = new Float32Array([shade, shade * 10, 24, 28, 0.032, 1.05, 2.2, 0]);
-  const words = [...new Uint32Array(head.buffer)];
+  // The middle distance drops the near folds. The backing they bare takes over their mean light,
+  // as the far meshes do. Only joined crowns count: a cell open to four sides is a thin post.
+  const bared: number[] = [];
+  const words: number[] = new Array(8).fill(0);
   const spans = [[0, 0, 0, 0]];
   for (let mask = 1; mask < 64; mask++) {
     let [from, yaw] = [mask, 0];
@@ -70,6 +72,7 @@ const assertPageSprigs = () => {
           return snorm(fold(nx, nz), 8) | (snorm(fold(nz, nx), 8) << 8);
         };
         const light = (i: number) => Math.round(rows[i]!.light * 255);
+        if (!tier && (mask & 51) !== 51) bared.push(rows[0]!.light, rows[3]!.light);
         words.push(...rows.map(point), normal(rows[1]!) | (normal(rows[4]!) << 16));
         words.push(light(0) | (light(3) << 8) | (tier << 16));
       }
@@ -77,6 +80,9 @@ const assertPageSprigs = () => {
     const free = turned(mask) === mask ? 4 : turned(turned(mask)) === mask ? 2 : 1;
     spans.push([first, words.length / 8 - first, 0, free]);
   }
+  const mean = bared.reduce((sum, light) => sum + light, 0) / bared.length;
+  const head = new Float32Array([shade, mean, 24, 28, 0.032, 1.05, 2.2, 0]);
+  words.splice(0, 8, ...new Uint32Array(head.buffer));
   const hex = words.map((n) => '0x' + (n >>> 0).toString(16).padStart(8, '0')).join(', ');
   const rows = spans.map((row) => `[${row.join(', ')}]`).join(', ');
   const source = `//! Generated from the crown sprigs of engine-core by lodstructures.test.ts. Do not edit.
