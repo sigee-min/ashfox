@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import * as regional from '../../src/compiler/world/regional';
-import { compile, files, grid, inputOf, put, read, tilesOf, TOWN } from '../support/regionalplan';
+import { createWorkspace, grid, inputOf, tilesOf, TOWN } from '../support/regionalplan';
 
 // The factor on ground plants thins them and nothing else; unstated is 1.
 const lamps = 'populate lamps { along = main; use = k.post; spacing = 10b; }';
@@ -31,20 +31,23 @@ const [thin, thick] = [grown(0.001), grown(0.002)];
 assert.ok(thin > 0 && thick > 1.8 * thin && thick < 2.2 * thin, `${thin} and ${thick} trees`);
 const wide = regional.planRegionalWorld({ ...inputOf(1, ''), objectOf: () => grid([3, 1, 1]) });
 assert.equal(wide.ok || wide.error.code, 'world.decoration-too-large');
-const entry = { ...inputOf(1, TOWN), packages: read.packages!, readSource: read };
+const ws = createWorkspace();
+const townInput = inputOf(1, TOWN);
+ws.put('a/world.ashfox', townInput.source);
+const entry = { ...townInput, packages: ws.read.packages!, readSource: ws.read };
 const digest = () => regional.collectWorldDependencies(entry).digest;
 const before = digest();
-put('a/aside.ashfox', 'ashfox 1 model aside { }');
+ws.put('a/aside.ashfox', 'ashfox 1 model aside { }');
 assert.equal(digest(), before, 'an unrelated file changed the digest');
-put('a/world.ashfox', read('a/world.ashfox')!.replace(/}$/, 'preview a { camera = top; } }'));
+ws.put('a/world.ashfox', ws.read('a/world.ashfox')!.replace(/}$/, 'preview a { camera = top; } }'));
 assert.equal(digest(), before, 'a preview changed the digest');
 for (const path of ['a/spare.ashfox', 'a/quay/quay.ashfox']) {
-  const source = read(path)!;
-  put(path, `${source}\n`);
+  const source = ws.read(path)!;
+  ws.put(path, `${source}\n`);
   assert.notEqual(digest(), before, `${path} belongs to the closure`);
-  files.delete(path);
+  ws.files.delete(path);
   assert.throws(digest, /world\.missing-source|is missing/);
-  put(path, source);
+  ws.put(path, source);
 }
 for (const other of ['a', 'z']) {
   for (const [z, clear] of [
@@ -59,6 +62,7 @@ for (const other of ['a', 'z']) {
       zone ${other} { on = ground; scale = small; density = k.outer; }
       place room { in = core; use = m.hall; count = 1; at = (0b,40b,0b); mount = floating; }
       place beam { in = ${other}; use = m.deck; count = 1; at = (3b,42b,${z}b); mount = floating; }`,
+        { interiors: true },
       ),
     );
     assert.equal(result.ok, clear, result.ok ? '' : result.error.message);
@@ -71,6 +75,7 @@ for (const name of ['hall', 'court', 'reversed']) {
     `place a { in = core; use = m.${name}; count = 1; at = (0b, 40b, 4b); turn = 1; mount = floating; }
     place b { in = core; use = m.${name}; count = 1; at = (24b, 40b, -4b); turn = 3; mount = floating; }
     place span { in = core; use = m.deck; count = 1; join = bridge; start = a.gate; end = b.gate; }`,
+    { interiors: true },
   );
   const result = regional.planRegionalWorld(input);
   if (name === 'reversed')
@@ -84,14 +89,14 @@ for (const name of ['hall', 'court', 'reversed']) {
   if (name === 'reversed') continue;
   // A three-wide door leaves no legal chair position in this two-row hall.
   const file = 'a/entry.ashfox';
-  const source = read(`a/${name}.ashfox`)!;
+  const source = ws.read(`a/${name}.ashfox`)!;
   const turned = source
     .replace('(9b,6b,12b)', '(12b,6b,9b)')
     .replace('floor ground', 'prefab unit { floor ground')
     .replace(/anchor gate [^}]*}/, '} place unit { at = (11b,0b,0b); rotate = 90; }');
   for (const body of [source, turned]) {
-    put(file, body);
-    const cells = compile(file).interiors![0]!.playable_meta.clear_path_cells;
+    ws.put(file, body);
+    const cells = ws.compile(file).interiors![0]!.playable_meta.clear_path_cells;
     const entry = cells.map(([x, y, z]) => (body === turned ? [z, y, 11 - x] : [x, y, z]));
     assert.deepEqual(
       entry.sort(),
@@ -104,7 +109,7 @@ for (const name of ['hall', 'court', 'reversed']) {
     const furnished = body
       .replace('import ', 'import "std/asset/furniture/oak_chair" as chair; import ')
       .replace('arch = rustic; }', `arch = rustic; } ${chair}`);
-    put(file, furnished);
-    assert.throws(() => compile(file), /prop tall has no free supported placement/);
+    ws.put(file, furnished);
+    assert.throws(() => ws.compile(file), /prop tall has no free supported placement/);
   }
 }
