@@ -4,31 +4,31 @@
 
 ## 계약과 구현
 
-| 범위                               | 선언                                         | 요구사항                                    |
-| ---------------------------------- | -------------------------------------------- | ------------------------------------------- |
+| 범위                    | 선언                               | 요구사항                                              |
+| ----------------------- | ---------------------------------- | ----------------------------------------------------- |
 | `resource Skin : surface_contract` | `chart name { layout = box; coverage = …; }` | `size` 선택; 생략 시 바인딩된 형상에서 추론 |
-| 계약                               | `material = opaque;`                         | `opaque`, `cutout`, `double`                |
-| `surface red: Skin`                | `material = opaque;`                         | 계약 재질 구현                              |
-| 표면                               | `texture atlas { … }`                        | 명시적인 텍스처 레시피 하나                 |
+| 계약                    | `material = opaque;`               | `opaque`, `cutout`, `double`                          |
+| `surface red: Skin`     | `material = opaque;`               | 계약 재질 구현                                        |
+| 표면                    | `texture atlas { … }`              | 명시적인 텍스처 레시피 하나                           |
 
 [완전한 모델 표면](model.md#complete-source)에서 시작하세요. 너비·높이·원점에 [design 값](values.md)을 사용할 수 있습니다. 바인딩 시 차트 이름·coverage·재질을 검사하며 철자가 같다고 다른 계약이 같아지지는 않습니다.
 
 ## 텍스처 레시피 필드
 
-| 문장                                                                                                                                                                  | 의미                                                                                                                                                                                                                                                 |
-| --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `atlas = (16px, 8px);`                                                                                                                                                | 선택적 텍스처 크기. 각 축은 1~4,096 범위의 정수 텍셀로 지정합니다. 생략하면 결정적으로 자동 패킹합니다.                                                                                                                                              |
-| `density = 2;`                                                                                                                                                        | 선택적 아틀라스 PPU 배수(`1`, `2`, `4`; 기본 `1`, `creature`/`prop`은 `2` 권장)                                                                                                                                                                      |
-| `render_mode = emissive;`                                                                                                                                             | 선택적 표면 셰이딩(`default` 또는 빛을 반사하는 발광 물체용 `emissive`)                                                                                                                                                                              |
-| `emission_only = 12;`                                                                                                                                                 | 불꽃처럼 빛을 반사하지 않는 면에서 `render_mode` 대신 사용합니다. Three.js와 Bevy는 톤 매핑 전에 텍셀의 선형 RGB에 양의 정수를 곱합니다. 조명이 꺼지면 이 면은 화면과 깊이 버퍼, 그림자에서 사라집니다. 조명 출력은 그대로 유지됩니다.               |
-| `background = shade;`                                                                                                                                                 | 바탕의 팔레트 역할. 차트가 배치되면 바탕 색은 가장 가까운 사용 픽셀을 반복함                                                                                                                                                                         |
-| `background_alpha = 255;`                                                                                                                                             | 정수 alpha `[0,255]`                                                                                                                                                                                                                                 |
-| `palette { shade = #2e2420; coat = ramp(#c94f2a, ramps.warm); }`                                                                                                      | 단색, 세 단계 색상 튜플 또는 가져온 OKLCH 프로필을 사용합니다. 가운데 단계는 기본 색상을 그대로 유지합니다. `import "std/core/palette/ramps" as ramps;`                                                                                              |
-| `chart body { layout = box; fill = coat; }`                                                                                                                           | 차트 레시피; `at` 생략 시 자동 패킹, 선택 `grain`은 [grain 리소스](#grain-resources) 또는 `none`                                                                                                                                                     |
+| 문장                                                                                                                                                        | 의미                                                                                                                                                                                                                                                 |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `atlas = (16px, 8px);`                                                                                                                                      | 선택적 텍스처 크기. 각 축은 1~4,096 범위의 정수 텍셀로 지정합니다. 생략하면 결정적으로 자동 패킹합니다.                                                                                                                                              |
+| `density = 2;`                                                                                                                                              | 선택적 아틀라스 PPU 배수(`1`, `2`, `4`; 기본 `1`, `creature`/`prop`은 `2` 권장)                                                                                                                                                                      |
+| `render_mode = emissive;`                                                                                                                                   | 선택적 표면 셰이딩(`default` 또는 빛을 반사하는 발광 물체용 `emissive`)                                                                                                                                                                                      |
+| `emission_only = 12;` | 불꽃처럼 빛을 반사하지 않는 면에서 `render_mode` 대신 사용합니다. Three.js와 Bevy는 톤 매핑 전에 텍셀의 선형 RGB에 양의 정수를 곱합니다. 조명이 꺼지면 이 면은 화면과 깊이 버퍼, 그림자에서 사라집니다. 조명 출력은 그대로 유지됩니다. |
+| `background = shade;`                                                                                                                                       | 바탕의 팔레트 역할. 차트가 배치되면 바탕 색은 가장 가까운 사용 픽셀을 반복함                                                                                                                                                                                                                                  |
+| `background_alpha = 255;`                                                                                                                                   | 정수 alpha `[0,255]`                                                                                                                                                                                                                                 |
+| `palette { shade = #2e2420; coat = ramp(#c94f2a, ramps.warm); }` | 단색, 세 단계 색상 튜플 또는 가져온 OKLCH 프로필을 사용합니다. 가운데 단계는 기본 색상을 그대로 유지합니다. `import "std/core/palette/ramps" as ramps;` |
+| `chart body { layout = box; fill = coat; }`                                                                                                                           | 차트 레시피; `at` 생략 시 자동 패킹, 선택 `grain`은 [grain 리소스](#grain-resources) 또는 `none` |
 | `material opaque { roughness = 0.72; metallic = 0.15; }` / `chart body { layout = box; fill = coat; roughness = 0.25; metallic = 0.92; roughness_variation = 0.08; }` | 선택적 PBR 파라미터: `roughness` (`0..1`, 기본 `0.88`), `metallic` (`0..1`, 기본 `0.0`), `roughness_variation` (`0..0.3`). 균일 표면은 스칼라 glTF 계수만 출력하며 혼합 PBR은 아틀라스당 공용 MetallicRoughness+AO PNG 하나를 합성(추가 드로우 콜 0) |
-| `grain grains.clustered { seed = 23; }`                                                                                                                               | 선택적 텍스처 기본 grain: 리소스 또는 `none` (`seed` 선택; 생략 시 `none`)                                                                                                                                                                           |
-| `tone voxel\|painterly;`                                                                                                                                              | `render_mode = emissive` 텍스처용 선택적 셰이딩 모드(`voxel` 방향성 플랫 톤 또는 `painterly` 형태 추종 그라디언트). 조명을 받는 텍스처는 엔진이 면 법선으로 음영을 처리하므로 무시합니다                                                             |
-| `stamp eye { size = (2px, 2px); rect shade { at = (0px, 0px); size = (2px, 1px); fill = shade; } dot shade_2 { at = (0px, 1px); fill = shade; } }`                    | 재사용 도형 스탬프                                                                                                                                                                                                                                   |
+| `grain grains.clustered { seed = 23; }`                                                                                                                     | 선택적 텍스처 기본 grain: 리소스 또는 `none` (`seed` 선택; 생략 시 `none`) |
+| `tone voxel\|painterly;`                                                                                                                                    | `render_mode = emissive` 텍스처용 선택적 셰이딩 모드(`voxel` 방향성 플랫 톤 또는 `painterly` 형태 추종 그라디언트). 조명을 받는 텍스처는 엔진이 면 법선으로 음영을 처리하므로 무시합니다                                            |
+| `stamp eye { size = (2px, 2px); rect shade { at = (0px, 0px); size = (2px, 1px); fill = shade; } dot shade_2 { at = (0px, 1px); fill = shade; } }` | 재사용 도형 스탬프                                                                                                                                                                                                                                   |
 
 타일의 `surface_texture`와 `leaf_cluster`에서도 `profile = ramps.cool; ramp = [#88aabb];`로 세 단계를 만들 수 있습니다. 같은 파일의 `ramp_profile`은 이름만 씁니다.
 
@@ -59,13 +59,13 @@ module finishes {
 }
 ```
 
-| 부분                                        | 필드                                                                                                                     |
-| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `tone cluster`                              | `cell`, `mid_cell`: 1–64 texel `vec3`; `mid_cell`은 중간 톤 texel의 덩어리 크기                                          |
-| `tone blur`                                 | `radius`(0–2 texel `vec3`), `salt`, `cut`(0–1); 긴 축 방향으로 노이즈가 늘어남                                           |
-| `tone bands`                                | `cell`(1–64 texel `vec3`), `salt`, `cut`(0–0.5), 선택 `checker`; 축 크기가 다르면 방향이 생김                            |
+| 부분 | 필드 |
+| --- | --- |
+| `tone cluster` | `cell`, `mid_cell`: 1–64 texel `vec3`; `mid_cell`은 중간 톤 texel의 덩어리 크기 |
+| `tone blur` | `radius`(0–2 texel `vec3`), `salt`, `cut`(0–1); 긴 축 방향으로 노이즈가 늘어남 |
+| `tone bands` | `cell`(1–64 texel `vec3`), `salt`, `cut`(0–0.5), 선택 `checker`; 축 크기가 다르면 방향이 생김 |
 | `relief fbm`, `voronoi`, `strata`, `fibers` | 선택 `scale`(1–64, 기본 1), `axis`(`u`, `v`, `both`, 기본 `u`). `octaves`(1–4, 기본 3)는 `fbm`에서만 지정할 수 있습니다. |
-| `normal_strength`                           | 0–1, 기본 0; 차트나 material 값이 우선                                                                                   |
+| `normal_strength` | 0–1, 기본 0; 차트나 material 값이 우선 |
 
 각 부분은 선택이며 `salt`는 노이즈 흐름을 고릅니다. tone이 없으면 램프 단계가 바뀌지
 않습니다. relief가 없으면 `roughness_variation`은 scale 3, octave 2의 `fbm`을 샘플링합니다.
@@ -157,31 +157,31 @@ material opaque {
 
 <!-- ashfox:effects:start -->
 
-| 슬롯             | 값           | 범위   | 중립값 | 단위                                 |
-| ---------------- | ------------ | ------ | ------ | ------------------------------------ |
-| `dissolve`       | `threshold`  | 0–1    | 0      | ratio                                |
-| `dissolve`       | `edge_width` | 0–1    | 0      | ratio                                |
-| `dissolve`       | `red`        | 0–1    | 0      | linear                               |
-| `dissolve`       | `green`      | 0–1    | 0      | linear                               |
-| `dissolve`       | `blue`       | 0–1    | 0      | linear                               |
-| `dissolve`       | `mask`       | 0–2    | 0      | 0 noise, 1 alpha, 2 linear luminance |
-| `hit_flash`      | `red`        | 0–1    | 0      | linear                               |
-| `hit_flash`      | `green`      | 0–1    | 0      | linear                               |
-| `hit_flash`      | `blue`       | 0–1    | 0      | linear                               |
-| `hit_flash`      | `mix`        | 0–1    | 0      | ratio                                |
-| `outline`        | `width`      | 0–16   | 0      | screen px                            |
-| `outline`        | `red`        | 0–1    | 0      | linear                               |
-| `outline`        | `green`      | 0–1    | 0      | linear                               |
-| `outline`        | `blue`       | 0–1    | 0      | linear                               |
-| `fresnel`        | `exponent`   | 0–64   | 0      | power (0 off)                        |
-| `fresnel`        | `red`        | 0–1    | 0      | linear                               |
-| `fresnel`        | `green`      | 0–1    | 0      | linear                               |
-| `fresnel`        | `blue`       | 0–1    | 0      | linear                               |
-| `uv_scroll`      | `u`          | -64–64 | 0      | tiles/s                              |
-| `uv_scroll`      | `v`          | -64–64 | 0      | tiles/s                              |
-| `emissive_pulse` | `intensity`  | 0–64   | 0      | linear gain                          |
-| `emissive_pulse` | `frequency`  | 0–64   | 0      | Hz                                   |
-| `emissive_pulse` | `phase`      | 0–1    | 0      | cycles                               |
+| 슬롯 | 값 | 범위 | 중립값 | 단위 |
+| --- | --- | --- | --- | --- |
+| `dissolve` | `threshold` | 0–1 | 0 | ratio |
+| `dissolve` | `edge_width` | 0–1 | 0 | ratio |
+| `dissolve` | `red` | 0–1 | 0 | linear |
+| `dissolve` | `green` | 0–1 | 0 | linear |
+| `dissolve` | `blue` | 0–1 | 0 | linear |
+| `dissolve` | `mask` | 0–2 | 0 | 0 noise, 1 alpha, 2 linear luminance |
+| `hit_flash` | `red` | 0–1 | 0 | linear |
+| `hit_flash` | `green` | 0–1 | 0 | linear |
+| `hit_flash` | `blue` | 0–1 | 0 | linear |
+| `hit_flash` | `mix` | 0–1 | 0 | ratio |
+| `outline` | `width` | 0–16 | 0 | screen px |
+| `outline` | `red` | 0–1 | 0 | linear |
+| `outline` | `green` | 0–1 | 0 | linear |
+| `outline` | `blue` | 0–1 | 0 | linear |
+| `fresnel` | `exponent` | 0–64 | 0 | power (0 off) |
+| `fresnel` | `red` | 0–1 | 0 | linear |
+| `fresnel` | `green` | 0–1 | 0 | linear |
+| `fresnel` | `blue` | 0–1 | 0 | linear |
+| `uv_scroll` | `u` | -64–64 | 0 | tiles/s |
+| `uv_scroll` | `v` | -64–64 | 0 | tiles/s |
+| `emissive_pulse` | `intensity` | 0–64 | 0 | linear gain |
+| `emissive_pulse` | `frequency` | 0–64 | 0 | Hz |
+| `emissive_pulse` | `phase` | 0–1 | 0 | cycles |
 
 <!-- ashfox:effects:end -->
 
