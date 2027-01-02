@@ -1,6 +1,14 @@
 /** Verified results of regional encoders. Only immutable work crosses generations. */
 import { deserialize, serialize } from 'node:v8';
-import type { RegionalContext, RegionalPool } from '@ashfox/engine-core/exports/regional';
+import {
+  contextReach,
+  leafReach,
+  type BuiltTile,
+  type KeptLeaf,
+  type RegionalContext,
+  type RegionalPlan,
+  type RegionalPool,
+} from '@ashfox/engine-core/exports/regional';
 import type { DiskCacheContext } from '../bundle/contract';
 import { digest } from '../shared/digest';
 import { readCacheBinary, writeCacheBinary } from './diskCache';
@@ -30,84 +38,137 @@ export const regionalCounters = () => ({ tile: counter(), archetype: counter(), 
 
 export const regionalCache = (disk: DiskCacheContext, signal?: AbortSignal) => {
   const stats = regionalCounters();
+  type Kind = keyof typeof stats;
+  const keyOf = (kind: Kind, inputs: unknown) =>
+    'regional-' + kind + '-' + regionalDigest([disk.fingerprint, inputs]);
+  /** A kept result and the digest of its bytes; a damaged entry is not one. */
+  const recall = <T>(kind: Kind, inputs: unknown) => {
+    signal?.throwIfAborted();
+    if (!disk.enabled) return undefined;
+    const started = performance.now();
+    const key = keyOf(kind, inputs);
+    let bytesDigest = '';
+    const kept = readCacheBinary(disk, key, (meta, layout): meta is string => {
+      if (layout.count !== 1) return false;
+      bytesDigest = digest(layout.readBlobs()[0]!.bytes);
+      return meta === digest(key + bytesDigest);
+    });
+    const found = kept && {
+      value: deserialize(kept.blobs[0]!.bytes) as T,
+      digest: bytesDigest,
+    };
+    if (found) stats[kind].hits++;
+    stats[kind].elapsedMs += performance.now() - started;
+    return found ?? undefined;
+  };
+  /** Counts a built result, keeps it and says the digest of its bytes. */
+  const keep = <T>(kind: Kind, inputs: unknown, value: T, size: number): string | undefined => {
+    signal?.throwIfAborted();
+    stats[kind].misses++;
+    stats[kind].rebuiltBytes += size;
+    if (!disk.enabled) return undefined;
+    const key = keyOf(kind, inputs);
+    const bytes = serialize(value);
+    const bytesDigest = digest(bytes);
+    writeCacheBinary(disk, key, digest(key + bytesDigest), [bytes]);
+    return bytesDigest;
+  };
   const reuse = async <T>(
-    kind: keyof typeof stats,
+    kind: Kind,
     inputs: unknown,
     build: () => Promise<T>,
     size: (value: T) => number,
   ): Promise<T> => {
-    signal?.throwIfAborted();
+    const kept = recall<T>(kind, inputs);
+    if (kept) return kept.value;
     const started = performance.now();
-    const count = stats[kind];
-    const key =
-      disk.enabled && 'regional-' + kind + '-' + regionalDigest([disk.fingerprint, inputs]);
-    const kept =
-      key &&
-      readCacheBinary(
-        disk,
-        key,
-        (meta, layout): meta is string =>
-          layout.count === 1 && meta === digest(key + digest(layout.readBlobs()[0]!.bytes)),
-      );
     try {
-      if (kept) {
-        const value: T = deserialize(kept.blobs[0]!.bytes);
-        count.hits++;
-        return value;
-      }
       const value = await build();
-      signal?.throwIfAborted();
-      count.misses++;
-      count.rebuiltBytes += size(value);
-      if (key) {
-        const bytes = serialize(value);
-        writeCacheBinary(disk, key, digest(key + digest(bytes)), [bytes]);
-      }
+      keep(kind, inputs, value, size(value));
       return value;
     } finally {
-      count.elapsedMs += performance.now() - started;
+      stats[kind].elapsedMs += performance.now() - started;
     }
   };
-  return { stats, reuse, identify: disk.enabled ? regionalDigest : undefined };
+  return { stats, reuse, recall, keep, identify: disk.enabled ? regionalDigest : undefined };
 };
 
 export type RegionalCache = ReturnType<typeof regionalCache>;
 
-/** A leaf already carries its halo. Parents inherit the identities of their children,
- * including a seam change that reduces to the same coarse columns. */
+const sizeOf = (tile: BuiltTile) =>
+  tile.glb.length +
+  (tile.voxels?.slices.reduce((n, s) => n + s.length, 0) ?? 0) +
+  tile.sidecars.reduce((n, s) => n + s.bytes.length, 0);
+
+/** Memoizes a digest by name; without a cache nothing asks. */
+const once = (identify: (value: unknown) => string) => {
+  const known = new Map<string, string>();
+  return (name: string, read: () => unknown) => {
+    let found = known.get(name);
+    if (found === undefined) known.set(name, (found = identify(read())));
+    return found;
+  };
+};
+
+/** A finest tile is named before it is cut, by what it reads of the plan and the files. A parent
+ * is named by what its children are, including a seam change that reduces to the same columns. */
 export const cachedTiles = (
-  { reuse, identify }: RegionalCache,
-  { solids, decorations: _decorations, ...context }: RegionalContext,
+  { recall, keep, identify }: RegionalCache,
+  context: RegionalContext,
+  plan: RegionalPlan,
   pool: RegionalPool,
 ): RegionalPool => {
-  const common = identify?.(context);
-  const shapes = identify && new Map([...solids].map(([id, solid]) => [id, identify(solid)]));
+  if (!identify) return pool;
+  const files = contextReach(context);
+  const reach = leafReach(plan);
+  const common = identify(files.everywhere);
+  const planned = identify(reach.everywhere);
+  const part = once(identify);
+  const shape = once(identify);
   const identities = new WeakMap<object, string>();
+  const leafKey = (tx: number, tz: number) => [
+    common,
+    planned,
+    tx,
+    tz,
+    reach.partsOf(tx, tz).map(({ name, read }) => part(name, read)),
+    [...reach.packsOf(tx, tz), ...files.anywhere].map((id) =>
+      shape(id, () => files.shapeOf(id) ?? null),
+    ),
+  ];
+  const named = (tile: BuiltTile, id: string | undefined) => {
+    if (id) identities.set(tile.columns, id);
+  };
   return {
     ...pool,
-    run: async (job) => {
-      const key = identify?.([
-        common,
+    recall: (tx, tz) => {
+      const found = recall<KeptLeaf>('tile', leafKey(tx, tz));
+      if (!found) return undefined;
+      named(found.value.built, found.digest);
+      return found.value;
+    },
+    run: async (job, owns) => {
+      const key =
         job.kind === 'leaf'
-          ? [job.input, job.input.placements.map(({ packId }) => shapes?.get(packId))]
+          ? leafKey(job.input.tx, job.input.tz)
           : [
+              common,
               job.level,
               job.x,
               job.z,
               job.rim,
               job.children.map((child) => identities.get(child.columns) ?? child),
-            ],
-      ]);
-      const built = await reuse(
-        'tile',
-        key,
-        () => pool.run(job),
-        (tile) =>
-          tile.glb.length +
-          (tile.voxels?.slices.reduce((n, s) => n + s.length, 0) ?? 0) +
-          tile.sidecars.reduce((n, s) => n + s.bytes.length, 0),
-      );
-      if (key) identities.set(built.columns, key);
+            ];
+      if (job.kind === 'parent') {
+        const found = recall<BuiltTile>('tile', key);
+        if (found) {
+          named(found.value, found.digest);
+          return found.value;
+        }
+      }
+      const built = await pool.run(job);
+      const value = job.kind === 'leaf' ? { built, ...owns! } : built;
+      named(built, keep('tile', key, value, sizeOf(built)));
       return built;
     },
   };

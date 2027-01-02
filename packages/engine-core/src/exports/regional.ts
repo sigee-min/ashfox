@@ -15,11 +15,14 @@ export { regionalFacts, type RegionalFacts } from '../export/regionalFacts';
 export { resolveRegionalViews } from '../export/regionalViews';
 export {
   checkRegionalStructures,
+  contextReach,
   layerMips,
+  leafReach,
   runRegionalJob,
   structureArchetype,
   writeRegional,
   type BuiltTile,
+  type KeptLeaf,
   type RegionalContext,
   type RegionalEncoder,
   type RegionalImage,
@@ -37,3 +40,4 @@ export {
 export { regionalModelDraws, structureLayers } from '../export/targets/gltf/world/regional/maps';
 
 export { openWorkspace } from '../compiler/directory/packWorkspace';
+export type { RegionalPlan } from '../compiler/world/regional';

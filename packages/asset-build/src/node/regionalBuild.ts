@@ -190,7 +190,7 @@ const prepareWorld = async (
     placeable: world.placeable(),
     encode: createRegionalEncoder(work, jobs.size, (task) => jobs.run(task, encodeTerrainLayer)),
     poolOf: (context, inline) =>
-      cachedTiles(work, context, jobs.size > 1 ? tilePool(jobs)(context) : inline),
+      cachedTiles(work, context, plan, jobs.size > 1 ? tilePool(jobs)(context) : inline),
     signal,
   };
   return { write, work };

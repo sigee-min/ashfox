@@ -19,5 +19,6 @@ export type { RegionalModel, RegionalReport, RegionalWrite } from './write';
 export { layerMips } from './arrays';
 export type { RegionalEncoder, RegionalImage } from './arrays';
 export { structureArchetype } from '../../structure/structureArchetype';
-export type { RegionalPool } from './walk';
+export type { KeptLeaf, RegionalPool } from './walk';
+export { contextReach, leafReach } from './reach';
 export type { BuiltTile, RegionalContext, RegionalJob, RegionalSurfaces } from './types';

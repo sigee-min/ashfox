@@ -5,6 +5,13 @@ import { buildRegionalWorld } from '../../../asset-build/src/node/regionalBuild'
 import { readSnapshot } from '../../../asset-build/src/node/snapshot';
 import { publishRegional } from '../../../asset-build/src/bundle/regional/publish';
 import * as delivery from '../../src/export/targets/gltf/world/regional';
+import { cachedTiles, regionalCache } from '../../../asset-build/src/node/regionalCache';
+import { createDiskCache } from '../../../asset-build/src/node/diskCache';
+import { regionalTile } from '../../src/compiler/world/regional';
+import { normalizeTerrain } from '../../src/compiler/world/regions';
+import { buildContext } from '../../src/export/targets/gltf/world/regional/context';
+import { exteriorOf, inBounds } from '../../src/export/targets/gltf/world/regional/exterior';
+import { cutLeaf, sliceOf } from '../../src/export/targets/gltf/world/regional/leafInput';
 import { registerTest } from '../support/pending';
 import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 import {
@@ -93,6 +100,123 @@ const ownWater = () =>
     }
   });
 
+/** A map that says which keys were asked of it; to walk it is to read all of it. */
+const spied = <V>(map: ReadonlyMap<string, V>, asked: (key: string) => void) =>
+  new (class extends Map<string, V> {
+    override get size() {
+      return map.size;
+    }
+    override get = (key: string) => (asked(key), map.get(key));
+    override [Symbol.iterator] = () => (asked('*'), map[Symbol.iterator]());
+  })();
+
+/** Cutting and building a finest tile reads nothing that its name does not hold. */
+const reaches = () =>
+  withDelivery(async (root) => {
+    const { world } = deliveryWorld(COMPACT, COMPACT_KIT);
+    const { plan, scene } = world;
+    const { context } = buildContext(world.input, plan, world.surfaces, scene.file.atmosphere);
+    const read = new Set<string>();
+    const note = (name: string) => (key: string) => read.add(`${name} ${key}`);
+    const watch = <T extends object>(value: T, name: string, maps: Partial<T>) =>
+      new Proxy(value, {
+        get: (target, property) => (
+          read.add(`${name} ${String(property)}`),
+          Reflect.get(property in maps ? maps : target, property)
+        ),
+      });
+    const { field } = plan;
+    const bounds = normalizeTerrain(plan.terrain);
+    const side = bounds.tileBlocks;
+    const tileOf = (cell: string) =>
+      cell
+        .split(',')
+        .map((at) => Math.floor(Number(at) / side))
+        .join(',');
+    const seen = watch(plan, 'plan', {
+      tiles: spied(plan.tiles, note('slice')),
+      field: watch(field, 'graded', {
+        tiles: spied(field.tiles, note('field')),
+        protectedRock: spied(field.protectedRock, note('slice')),
+        water: spied(field.water, (cell) => read.add(`field ${tileOf(cell)}`)),
+      }),
+    });
+    const reach = delivery.leafReach(plan);
+    const files = delivery.contextReach(context);
+    const exterior = exteriorOf(seen, context);
+    const solids = spied(context.solids, note('solid'));
+    for (let tz = bounds.minTz - 1; tz <= bounds.maxTz; tz += 1) {
+      for (let tx = bounds.minTx - 1; tx <= bounds.maxTx; tx += 1) {
+        read.clear();
+        const slice = (x: number, z: number) =>
+          inBounds(bounds, 0, x, z)
+            ? sliceOf(regionalTile(seen, { tx: x, tz: z }), context)
+            : exterior.slice(x, z);
+        const input = cutLeaf([tx, tz], slice, context);
+        delivery.runRegionalJob({ kind: 'leaf', input }, { ...context, solids });
+        const held = new Set([
+          ...reach.partsOf(tx, tz).map(({ name }) => name),
+          ...Object.keys(reach.everywhere).flatMap((key) => [`plan ${key}`, `graded ${key}`]),
+          ...[...reach.packsOf(tx, tz), ...files.anywhere].map((id) => `solid ${id}`),
+          ...['tiles', 'field'].map((key) => `plan ${key}`),
+          ...['tiles', 'water', 'protectedRock'].map((key) => `graded ${key}`),
+        ]);
+        assert.deepEqual(
+          [...read].filter((item) => !held.has(item)),
+          [],
+          `tile ${tx},${tz}`,
+        );
+      }
+    }
+    // A tile's only graded row, and its removal, both change what a diagonal neighbour reads.
+    const parts = (tiles: typeof field.tiles) =>
+      JSON.stringify(
+        delivery
+          .leafReach({ ...plan, field: { ...field, tiles } })
+          .partsOf(1, 1)
+          .map(({ read }) => read()),
+        (_, value: unknown) => (value instanceof Map ? [...value] : value),
+      );
+    assert.notEqual(parts(new Map([['0,0', new Map([[0, 5]])]])), parts(new Map()));
+
+    // A parent is kept by its rim, its children in order and what every tile shares.
+    let built = 0;
+    const pool = {
+      size: 1,
+      close: async () => {},
+      run: async () => {
+        built += 1;
+        const tile = {
+          columns: {},
+          lights: [],
+          sidecars: [],
+          errorTicks: 0,
+          glb: new Uint8Array(1),
+        };
+        return tile as never;
+      },
+    };
+    const kept = createDiskCache(root, 'test', { cacheDir: join(root, 'parents') });
+    const ask = async (rim: number, order: number[], sun = context.sun) => {
+      const tiles = cachedTiles(regionalCache(kept), { ...context, sun }, plan, pool);
+      const children = order.map((at) => ({ columns: { at }, lights: [], errorTicks: 0 }));
+      const job = { kind: 'parent', level: 1, x: 0, z: 0, rim: { rim }, children };
+      await tiles.run(job as never);
+      return built;
+    };
+    const dim = { ...context.sun, rgb: [0, 0, 0] as const };
+    assert.deepEqual(
+      [
+        await ask(0, [1, 2]),
+        await ask(0, [1, 2]),
+        await ask(1, [1, 2]),
+        await ask(0, [2, 1]),
+        await ask(0, [1, 2], dim),
+      ],
+      [1, 1, 2, 3, 4],
+    );
+  });
+
 registerTest(
   withDelivery(async (root) => {
     // The same fireplace is installed in the hall and available for new placements.
@@ -103,5 +227,6 @@ registerTest(
     assert.equal(archetypes.filter(({ id }) => id === 'fireplace').length, 1);
   })
     .then(ownWater)
+    .then(reaches)
     .then(() => workspace('reuse')),
 );
