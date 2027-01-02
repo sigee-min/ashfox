@@ -20,6 +20,7 @@ import type {
 import { encodeRegionalGlb, parseGlbContainer } from '../../mesh/glb';
 import { waitForMeshoptEncoder } from '../../mesh/meshopt';
 import type { RegionalImage } from './arrays';
+import { blockMaps } from './blockMaps';
 
 /** The images of one material, by their numbers in the images of the model. */
 interface MaterialMaps {
@@ -473,7 +474,7 @@ export const externalModel = async (bytes: Uint8Array, batch = false): Promise<E
     if (!('bufferView' in image)) throw new Error('A model image is not embedded');
     return image.bufferView;
   });
-  const images = views.map((at, number): RegionalImage => {
+  const authored = views.map((at, number): RegionalImage => {
     const view = document.bufferViews![at]!;
     const from = view.byteOffset ?? 0;
     const png = decodePngBytesRgba(parsed.binChunk.subarray(from, from + view.byteLength));
@@ -488,7 +489,13 @@ export const externalModel = async (bytes: Uint8Array, batch = false): Promise<E
       ...(cutoff === undefined ? {} : { cutoffs: [cutoff] }),
     };
   });
-  const { out, bufferViews, numbers } = compact(document, parsed.binChunk, new Set(views));
+  const blocked = blockMaps(
+    document,
+    parsed.binChunk,
+    maps.map(({ base, mr, normal }) => [base, mr, normal].filter((i) => i !== undefined)),
+    authored,
+  );
+  const { out, bufferViews, numbers } = compact(blocked.document, blocked.binary, new Set(views));
   const { images: _images, textures, samplers, ...rest } = document;
   const stripped: GltfDocument = {
     ...rest,
@@ -511,7 +518,7 @@ export const externalModel = async (bytes: Uint8Array, batch = false): Promise<E
   return {
     runs: batch ? batchRuns(document, parsed.binChunk) : undefined,
     glb: encodeRegionalGlb({ document: stripped, binary: out }),
-    images,
+    images: blocked.images,
     maps,
     bounds: boundsOf(document, parsed.binChunk),
   };
