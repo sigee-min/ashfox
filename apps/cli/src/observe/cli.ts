@@ -207,6 +207,7 @@ export const runMediaCommand = async (
   args: readonly string[],
   executable: string,
   signal: AbortSignal,
+  workerEnv?: NodeJS.ProcessEnv,
 ): Promise<void> => {
   const { look, quality, cameraPreset, cameraSet, ...parsed } = parseRenderArgs(args);
   const controls = renderArgument(() =>
@@ -248,6 +249,7 @@ export const runMediaCommand = async (
             ...(!input.equipment ? { warmupChannel: warmup.name } : {}),
           },
           input.file,
+          workerEnv,
         );
         const equipment = await resolveRenderEquipment(input, executable, signal);
         const asset = equipment ? { ...prepared, equipment } : prepared;

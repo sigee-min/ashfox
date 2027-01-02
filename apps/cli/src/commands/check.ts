@@ -35,6 +35,7 @@ export const runCheckCommand = async (
   args: readonly string[],
   executable: string,
   signal: AbortSignal,
+  workerEnv?: NodeJS.ProcessEnv,
 ): Promise<void> => {
   const envSettings = parseEnvSettings(process.env);
   const settings = hasSettingsOverride(envSettings) ? envSettings : undefined;
@@ -51,6 +52,7 @@ export const runCheckCommand = async (
       await loadSourceInput(input, signal),
       signal,
       settings,
+      workerEnv,
     );
     writeCliResult('check', true, value, warnings);
     return;
