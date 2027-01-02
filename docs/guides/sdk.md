@@ -177,7 +177,7 @@ let entity = spawn_gltf_instance(
 
 ## Play the Harbor session
 
-Use sprites, nine-slice panels, skins, tokens and animations directly in your game. Optional `examples/` code handles input, HUD, movement, combat and saves. Import `ashfox-three.ts` or depend on `bevy/`. Only the Bevy example manifest configures windows and gamepads.
+Use sprites, nine-slice panels, skins, tokens and animations directly in your game. Optional `examples/` code handles input, movement, combat and saves. Import `ashfox-three.ts` or depend on `bevy/`. Only the Bevy example manifest configures windows and gamepads.
 
 Export `fantasy_harbor`. Copy the [Quay build](sprites.md#play-the-quay-screen) directory `dist/game` to `ux` beside `current.json` and `generations/`. Both applications use the Quay spacing tokens and bitmap body font with its Korean fallback. The world supplies the chest, collision shapes and sounds.
 
@@ -222,7 +222,7 @@ To toggle a picked chest, change only `hit.state ^ 1` in Three.js or use `hit.va
 
 Each session keeps one in-memory slot pairing a copy of the inventory with `world.save()` bytes. On load, publish the copy only after `world.restore` succeeds. For durable storage, persist both together and keep inventory outside AFXD.
 
-For a larger game, the optional `examples/session.ts` also exports `PlayerInput`. The Bevy example keeps input in its `view` module, and focus, feedback and container code in `ux`.
+For a larger game, the optional `examples/session.ts` also exports `PlayerInput`. The Bevy example keeps input in its `view` module.
 
 ## Save and restore a play session
 

@@ -187,7 +187,7 @@ mod devices {
         }
     }
     // Releasing the grab can start a held cursor gesture. Keep its release
-    // edge in the physical lane. InputFocus fences gameplay on transitions.
+    // edge in the physical lane.
     fn reset(mut input: ResMut<PlayerInput>, mut focus: MessageReader<WindowFocused>) {
         if focus.read().any(|e| !e.focused) {
             input.clear();

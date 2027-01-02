@@ -17,7 +17,6 @@ use interact::*;
 use mount::*;
 #[cfg(test)]
 use navigation::*;
-pub mod ux;
 pub mod view;
 use bevy::{math::DVec3 as V, prelude::*};
 use serde::Deserialize;
@@ -506,150 +505,17 @@ fn capsule_travel() {
     input.inject("jump", 1.);
     assert_eq!(input.drain().count(), 1);
     assert_eq!(input.drain().count(), 0);
-    use ux::{focus::*, grid::Event};
-    let mut focus = InputFocus::new("back", "aim", AimMode::Hold);
-    for key in ["aim", "bag", "fire", "back", "back"] {
-        input.inject(key, 1.);
-        input.inject(key, 0.);
+    for (key, value) in [("aim", 1.), ("fire", 1.), ("aim", 0.)] {
+        input.inject(key, value);
     }
-    let mut owners = vec![];
-    focus.drain(&mut input, "player", |f, r| {
-        if r.event.phase != ux::grid::Phase::Press {
-            return;
-        }
-        owners.push(r.owner);
-        match r.event.action.as_str() {
-            "aim" => assert!(f.aiming),
-            "bag" => {
-                f.push(InputLayer::new(LayerKind::Modal, "bag"));
-                f.update(&Event::Focus {
-                    control: "slot".into(),
-                });
-            }
-            "fire" => {
-                f.push(InputLayer::new(LayerKind::Text, "name"));
-            }
-            "back" if f.cursor() => assert_eq!(f.target(), Some("slot")),
-            _ => {}
-        }
-    });
-    assert_eq!(owners, ["gameplay", "gameplay", "bag", "name", "bag"]);
-    assert!(focus.playing() && !focus.aiming);
-    use ux::{
-        grid::Frame as GridFrame,
-        workflows::{ContainerId, ContainerPair, TakeReason},
-    };
-    let grid_data: serde_json::Value =
-        serde_json::from_str(include_str!("ux/grid/traces.json")).unwrap();
-    let mut frame = grid_data["frame"].clone();
-    let slots = &grid_data["slots"];
-    frame["snapshot"] = serde_json::json!([slots["a-start"], slots["b-start"]]);
-    let id = |r: &str| ContainerId {
-        resource: r.into(),
-        generation: 1,
-    };
-    let chest = id("chest");
-    let mut stores = ContainerPair::new("quay", id("bag"), chest.clone());
-    for (tick, control, action) in [(1, "b", "part"), (2, "a", "take")] {
-        frame["tick"] = serde_json::json!(tick);
-        frame["events"] = serde_json::json!([
-            {"kind":"focus","control":control},
-            {"kind":"action","device":"local","edge":tick,"action":action,"phase":"activate"}
-        ]);
-        let mut f: GridFrame = serde_json::from_value(frame.clone()).unwrap();
-        f.viewport.scale = tick as f64;
-        let step = stores.step(&mut f, Some(&chest), None);
-        assert_eq!(step.consumed, [action]);
-        assert_eq!(step.focus.as_deref(), Some(control));
-        if tick == 1 {
-            assert_eq!(step.ghost.unwrap().quantity, 3);
-        } else {
-            let order = serde_json::json!(step.requests);
-            assert_eq!(order[0]["requestId"], 1);
-            assert_eq!(order[0]["command"]["legs"][0]["quantity"], 3);
-            assert_eq!(order[0]["command"]["legs"][0]["endpoint"]["slot"], "a");
-        }
-    }
-    let mut pair = ContainerPair::new("pair", id("bag"), chest.clone());
-    for tick in 0..3 {
-        frame["tick"] = serde_json::json!(tick);
-        frame["events"] = serde_json::json!([]);
-        if tick == 1 {
-            frame["snapshot"][0]["quantity"] = serde_json::json!(8);
-            frame["snapshot"][1]["quantity"] = serde_json::json!(3);
-            frame["events"] = serde_json::json!([{"kind":"result","view":"pair","resource":"chest","generation":1,"requestId":1,"status":"accepted"}]);
-        }
-        let mut f: GridFrame = serde_json::from_value(frame.clone()).unwrap();
-        let step = pair.step(
-            &mut f,
-            (tick != 2).then_some(&chest),
-            (tick == 0).then_some(&["b".into()]),
-        );
-        assert_eq!(step.requests.len(), usize::from(tick == 0));
-    }
-    assert!(pair.closed());
-    let outcome = &pair.outcomes[0];
+    let edges: Vec<_> = input.drain().map(|e| (e.action, e.pressed)).collect();
     assert_eq!(
-        (outcome.moved, outcome.remaining, outcome.reason),
-        (3, 3, Some(TakeReason::Capacity))
+        edges,
+        [("aim", true), ("fire", true), ("aim", false)].map(|(a, p)| (a.into(), p))
     );
-    use ux::feedback::*;
-    let mut hud = Feedback::new(50);
-    for id in [2, 1, 2] {
-        hud.pickup(id, 0, "ore", 1)
-    }
-    let mut frame: FeedbackFrame = serde_json::from_value(serde_json::json!({
-        "tick":1,"yaw":0,"health":1,"threshold":0.2,
-        "viewport":{"width":320,"height":480,"scale":1,"insets":[8,12,8,16]},
-        "status":[{"id":"air","stack":1,"priority":2,"expires":2}]
-    }))
-    .unwrap();
-    hud.hit(3, 0, [-1., 1.], 1.);
-    let first = hud.present(&frame);
-    assert_eq!((first.pickups[0].stack, first.status.len()), (2, 1));
-    frame.tick = 2;
-    frame.yaw = std::f64::consts::PI;
-    let turned = hud.present(&frame);
-    assert!(turned.status.is_empty() && first.hits[0].x < 160. && turned.hits[0].x > 160.);
-    let mut entry = TextEntry::new("chat");
-    input.inject("walk", 1.);
-    focus.drain(&mut input, "player", |_, _| {});
-    entry.open(&mut focus, TextMode::Chat, "항");
-    {
-        let window = Entity::PLACEHOLDER;
-        entry.ime(
-            &mut focus,
-            &bevy::window::Ime::Commit {
-                window,
-                value: "구".into(),
-            },
-        );
-        input.inject("send", 1.);
-        input.inject("send", 0.);
-        focus.drain(&mut input, "player", |f, r| {
-            assert!(entry.route(f, &r, Some(Edit::Submit)).is_none());
-        });
-        entry.finish_frame(&mut focus);
-    }
-    entry.insert(&focus, "👩‍🚀");
-    for (key, edit) in [
-        ("erase", Edit::Backspace),
-        ("send", Edit::Submit),
-        ("recall", Edit::Previous),
-    ] {
-        input.inject(key, 1.);
-        input.inject(key, 0.);
-        let mut command = Some(edit);
-        focus.drain(&mut input, "player", |f, r| {
-            if let Some(intent) = entry.route(f, &r, command.take()) {
-                assert_eq!(intent.text, "항구");
-                entry.open(f, TextMode::Chat, "");
-            }
-        });
-    }
-    assert_eq!(entry.line().0, "항구");
-    entry.dispose(&mut focus);
-    assert_eq!(focus.axis(&input, "walk"), 0.);
+    assert_eq!((input.axis("fire"), input.axis("aim")), (1., 0.));
+    input.clear();
+    assert_eq!(input.axis("fire"), 0.);
     let mut view = GameplayView::new(
         "scout".into(),
         ViewLimits {
