@@ -44,6 +44,7 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           save-cache: ${{ env.CI_ON_MAIN_PUSH }}
       - run: node scripts/quality/ciCpuMeter.mjs start
+      - uses: ./.github/actions/tested-tree
       - id: select
         run: node scripts/quality/ciInventory.mjs
       - run: npm run build:cli
