@@ -10,10 +10,6 @@ import {
   readSdkCoreFile,
   readSdkSpecFile,
 } from '../library';
-import {
-  discoverLookPhase2Inventory,
-  renderThreeProducerRegistry,
-} from '../temporalCamera/discovery';
 import { emitThreeHookSchemas } from './hookSchemas';
 
 // Packaging compiles this graph once, independently of the client revision and shaders.
@@ -68,15 +64,20 @@ const THREE_HEADER = [
 ].join('\n');
 
 /** Host-neutral spec modules inlined verbatim ahead of the Three.js runtime modules. */
-const THREE_SPEC_INPUTS = [
+const THREE_SPEC_MODULES = [
   'ambience.ts',
   'lightBake.ts',
   'ambient.ts',
   'look.ts',
   'temporalCamera/index.ts',
-];
-
-const THREE_SPEC_MODULES = [
+  'voxelGi/constants.ts',
+  'voxelGi/foliage.ts',
+  'voxelGi/lpvSolver.ts',
+  'voxelGi/ray.ts',
+  'voxelGi/index.ts',
+  'sunVisibility/index.ts',
+  'depthSurface/index.ts',
+  'post.ts',
   'materialEffects.ts',
   'pointShadows.ts',
   'wetness.ts',
@@ -115,6 +116,24 @@ const THREE_ADAPTER_MODULES: readonly string[] = [
 
 /** Version-agnostic Layer 2 runtime, in dependency order. */
 const THREE_CORE_MODULES: readonly string[] = [
+  'voxelGi/coneTrace.ts',
+  'voxelGi/radianceVolume.ts',
+  'voxelGi/rayGrid.ts',
+  'voxelGi/volumeUpload.ts',
+  'voxelGi/index.ts',
+  'sunVisibility/cloudField.ts',
+  'sunVisibility/depthTarget.ts',
+  'sunVisibility/uniforms.ts',
+  'sunVisibility/index.ts',
+  'depthSurface/pomMaterials.ts',
+  'depthSurface/pomTiles.ts',
+  'depthSurface/pomVariantPass.ts',
+  'depthSurface/index.ts',
+  'temporalCamera/producers.ts',
+  'temporalCamera/frame/contracts.ts',
+  'temporalCamera/frame/giResidency.ts',
+  'temporalCamera/frame/giAtlasPack.ts',
+  'temporalCamera/frameBindings.ts',
   'worldTypes.ts',
   'regionalTypes.ts',
   'types.ts',
@@ -228,6 +247,9 @@ const ANY_GLSL_IMPORT_RE = /^\s*import\b[^;\n]*\.glsl['"]/;
 const REEXPORT_LOCAL_RE =
   /^export\s+(?:\*|type\s+\*|(?:type\s+)?\{[^}]*\})\s+from\s+['"]\.\/[^'"]+['"];?\s*$/;
 const ADAPTER_SHADER_KEY_RE = /^three\/adapters\/([^/]+)\/shaders\/(.+\.glsl)$/u;
+
+/** A frame producer module that no list names would drop out of the SDK without an error. */
+const PRODUCER_KEY_RE = /^(?:spec|three\/core)\/(?:voxelGi|sunVisibility|depthSurface)\/.+\.ts$/u;
 
 const readBundleMap = (): Readonly<Record<string, string | undefined>> => {
   const map =
@@ -425,40 +447,24 @@ export const emitThreeSdk = (options?: SdkGenerationOptions): readonly Generated
   const shaders = createShaderTable(major, library);
   const strip = (source: string, key: string): string =>
     stripImportsAndCollectShaders(source, key, shaders);
-  const inventory = discoverLookPhase2Inventory('three', major, library);
-  const discoveredSpecs = inventory.producers.flatMap((p) => p.specs);
-  const discoveredCore = inventory.producers.flatMap((p) => p.core);
+  const listed = new Set([
+    ...THREE_SPEC_MODULES.map((file) => `spec/${file}`),
+    ...THREE_CORE_MODULES.map((file) => `three/core/${file}`),
+  ]);
+  const unlisted = Object.keys(library).filter(
+    (key) => PRODUCER_KEY_RE.test(key) && !listed.has(key),
+  );
+  if (unlisted.length > 0) throw new Error(`Unlisted SDK modules: ${unlisted.join(', ')}`);
   const spec = (file: string) => strip(readSdkSpecFile(file), `spec/${file}`);
   const moduleSections = [
     readEmbeddedSource('language/motion.ts'),
     strip(readEmbeddedSource('language/poseBindings.ts'), 'language/poseBindings.ts'),
-    ...THREE_SPEC_INPUTS.map(spec),
-    ...discoveredSpecs.map((file) => strip(file.content, file.key)),
-    spec('post.ts'),
     ...THREE_SPEC_MODULES.map(spec),
     ...THREE_CORE_CONTRACT_MODULES.map((file) =>
       strip(readSdkCoreFile('three', file), `three/core/${file}`),
     ),
     ...THREE_ADAPTER_MODULES.map((file) =>
       strip(readSdkAdapterFile('three', major, file), `three/adapters/${major}/${file}`),
-    ),
-    ...discoveredCore.map((file) => strip(file.content, file.key)),
-    renderThreeProducerRegistry(inventory, { mode: 'inline' }).trim(),
-    strip(
-      readSdkCoreFile('three', 'temporalCamera/frame/contracts.ts'),
-      'three/core/temporalCamera/frame/contracts.ts',
-    ),
-    strip(
-      readSdkCoreFile('three', 'temporalCamera/frame/giResidency.ts'),
-      'three/core/temporalCamera/frame/giResidency.ts',
-    ),
-    strip(
-      readSdkCoreFile('three', 'temporalCamera/frame/giAtlasPack.ts'),
-      'three/core/temporalCamera/frame/giAtlasPack.ts',
-    ),
-    strip(
-      readSdkCoreFile('three', 'temporalCamera/frameBindings.ts'),
-      'three/core/temporalCamera/frameBindings.ts',
     ),
     ...THREE_CORE_MODULES.map((file) =>
       strip(readSdkCoreFile('three', file), `three/core/${file}`),
