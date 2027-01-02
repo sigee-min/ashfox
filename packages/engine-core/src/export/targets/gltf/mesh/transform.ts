@@ -13,14 +13,8 @@ import { compileGltfCubePrimitiveData } from './cube';
 import { compileGltfPlanePrimitiveData } from './plane';
 import { compileGltfCustomPrimitiveData } from './primMesh';
 
-/** A canonical plane basis already maps its chart into model space. Its
- * transform rotation must never be applied a second time by glTF. */
 export const gltfNodeGeometryRotation = (node: SceneNode): Vec3 =>
-  node.kind === 'plane'
-    ? [0, 0, 0]
-    : node.kind === 'cube'
-      ? cubeGeometryRotation(node)
-      : node.transform.rotation;
+  node.kind === 'cube' ? cubeGeometryRotation(node) : node.transform.rotation;
 
 /** Lowers a drawable scene node into raw glTF primitive buffers. */
 export const primitiveDataForGltfNode = (
@@ -84,6 +78,7 @@ export const transformPrimitiveByWorldMat4 = (
   return {
     positions: positions.subarray(),
     normals: normals.subarray(),
+    ...(primitive.colors ? { colors: primitive.colors } : {}),
     ...(primitive.uvs ? { uvs: primitive.uvs } : {}),
     ...(primitive.material === undefined ? {} : { material: primitive.material }),
     indices: indices.subarray(),

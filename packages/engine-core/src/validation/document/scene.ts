@@ -294,8 +294,9 @@ const NODE_SPECS: Readonly<
   ],
   plane: [
     [...BASE_REQUIRED, 'size', 'sidedness', 'coverageId', 'faces'],
-    [...PART_OPTIONAL, 'basis'],
+    [...PART_OPTIONAL, 'basis', 'leafCluster'],
     (r, p, ctx) => {
+      if (hasOwn(r, 'leafCluster')) expectBoolean(r.leafCluster, `${p}.leafCluster`, ctx);
       const bp = `${p}.basis`;
       const basis = closedRecord(r.basis, bp, ['normal', 'uAxis', 'vAxis', 'orientation'], [], ctx);
       if (basis) {

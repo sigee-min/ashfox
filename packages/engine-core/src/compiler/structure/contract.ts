@@ -208,6 +208,8 @@ export interface StructureBakedBatch {
   readonly role?: 'shell' | 'interior';
   /** True when this batch emits exposed voxel leaf-block faces (`world_leaf_block`). */
   readonly isFoliage?: boolean;
+  /** Leading two-sided leaf quads, before recessed backing faces. */
+  readonly frondCount?: number;
   readonly textureId: string;
   readonly positions: readonly number[];
   readonly normals: readonly number[];
@@ -234,6 +236,7 @@ export interface StructurePropInstance {
 export type GableCellKey = `${CardinalFacing}:${number}:${number}:${number}`;
 
 export interface StructureBakedMesh {
+  readonly crownLods?: readonly [StructureBakedBatch, StructureBakedBatch];
   readonly crownShell?: StructureBakedBatch;
   readonly buriedLights?: readonly string[];
   readonly batches: readonly StructureBakedBatch[];

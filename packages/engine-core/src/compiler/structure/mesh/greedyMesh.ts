@@ -738,6 +738,7 @@ export const buildStructureBakedMesh = (
   const count = crown.near.indices.length / 6;
   return {
     ...mesh,
+    crownLods: [crown.middle, crown.far],
     crownShell: crown.shell,
     rawFaceCount: mesh.rawFaceCount + count,
     mergedQuadCount: mesh.mergedQuadCount + count,

@@ -1,3 +1,4 @@
+import { isClosedLeaf } from '../../../../textures/surface/materials/shared';
 import { FOLIAGE_CUTOFF } from '../../../../../../library/sdk/spec/foliage';
 import { PBR_OCCLUSION_STRENGTH, type TextureAsset } from '../../../../model';
 import { resolveMaterialPolicy, type MaterialPolicy } from '../../../../model/materialPolicy';
@@ -153,6 +154,12 @@ const foliageMotion = (swayAmplitude: number, swayFrequency: number) => ({
   swayFrequency,
 });
 
+// A coherent grazing reflection on a shared normal would light entire bands
+// of shaded blades. Isolated open sprays keep a small surface reflection.
+export const crownSpecular = (closed: boolean) => ({
+  KHR_materials_specular: { specularFactor: closed ? 0 : 0.32 },
+});
+
 /**
  * Alpha-cutout voxel leaf material shared by streamed
  * chunks and standalone structures. Omits `normalTexture` so porous 1 m leaf blocks shade via
@@ -164,6 +171,7 @@ export const buildTreeLeafBlockMaterial = (
   tiles?: TextureAsset['surfaceTiles'],
 ): GltfMaterial => ({
   name: 'world_leaf_block',
+  extensions: crownSpecular(tiles?.some(({ surface }) => isClosedLeaf(surface)) ?? false),
   pbrMetallicRoughness: {
     baseColorTexture: { index: leafBaseTexIdx },
     ...(mrTexIdx !== undefined ? { metallicRoughnessTexture: { index: mrTexIdx } } : {}),
@@ -172,6 +180,11 @@ export const buildTreeLeafBlockMaterial = (
   },
   alphaMode: 'MASK',
   alphaCutoff: FOLIAGE_CUTOFF,
+  ...(mrTexIdx !== undefined
+    ? {
+        occlusionTexture: { index: mrTexIdx, strength: PBR_OCCLUSION_STRENGTH },
+      }
+    : {}),
   doubleSided: true,
   extras: {
     ashfoxRole: 'leaf_block',

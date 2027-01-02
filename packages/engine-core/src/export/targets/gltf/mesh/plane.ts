@@ -1,3 +1,4 @@
+import { emitRankedSprigs } from '../../../../compiler/structure/mesh/sprigLod';
 import { planeCorner } from '../../../../model/planeCorner';
 import type {
   PlaneFaceDirection,
@@ -69,6 +70,51 @@ const compilePlaneFace = (
   };
 };
 
+// The authored frame sets the cell centre and axes. A free crown has one
+// incident leaf at each corner and no occluders outside its own sprigs.
+function leafCrown(plane: PlaneNode, frame: GltfPrimitiveData, tier = 0): GltfPrimitiveData {
+  const positions: number[] = [],
+    normals: number[] = [],
+    colors: number[] = [],
+    uvs: number[] = [],
+    indices: number[] = [];
+  const { positions: p, uvs: uv } = frame;
+  if (!uv) throw new Error('A leaf cluster requires a texture chart.');
+  const { uAxis, vAxis, normal } = plane.basis;
+  const width = Math.hypot(p[3]! - p[0]!, p[4]! - p[1]!, p[5]! - p[2]!);
+  const levels = emitRankedSprigs(
+    [0, 0, 0],
+    0,
+    (x, y, z) => (x === 0 && y === 0 && z === 0 ? { depth: 0 } : undefined),
+    0,
+    63,
+    (x, y, z, n, u, v, light) => {
+      for (let i = 0; i < 3; i++) {
+        positions.push(
+          (p[i]! + p[6 + i]!) * 0.5 +
+            x * (p[3 + i]! - p[i]!) +
+            y * (p[9 + i]! - p[i]!) +
+            z * normal[i]! * width,
+        );
+        normals.push(uAxis[i]! * n[0] + vAxis[i]! * n[1] + normal[i]! * n[2]);
+        colors.push(light);
+      }
+      for (let i = 0; i < 2; i++)
+        uvs.push(uv[i]! + u * (uv[2 + i]! - uv[i]!) + (1 - v) * (uv[6 + i]! - uv[i]!));
+    },
+    () => {
+      const i = positions.length / 3 - 4;
+      indices.push(i, i + 1, i + 2, i, i + 2, i + 3);
+      if (plane.sidedness === 'double') indices.push(i, i + 2, i + 1, i, i + 3, i + 2);
+    },
+  );
+  const stride = plane.sidedness === 'double' ? 12 : 6;
+  const selected = tier
+    ? indices.filter((_, i) => levels[Math.floor(i / stride)]! >= tier)
+    : indices;
+  return { positions, normals, uvs, colors, indices: selected, material: frame.material };
+}
+
 export const compileGltfPlanePrimitiveData = (
   document: ProjectDocument,
   plane: PlaneNode,
@@ -80,6 +126,10 @@ export const compileGltfPlanePrimitiveData = (
     planeCorner(plane, 1, 1),
     planeCorner(plane, 0, 1),
   ];
+  if (plane.leafCluster) {
+    const frame = compilePlaneFace(document, plane, frontCorners, 'front', options);
+    return frame ? [leafCrown(plane, frame, options.sprigTier)] : [];
+  }
   const directions: readonly PlaneFaceDirection[] =
     plane.sidedness === 'double' ? ['front', 'back'] : ['front'];
   return directions.flatMap((direction) => {

@@ -19,6 +19,7 @@ import type {
 } from '../contract';
 
 export interface GltfSceneCompileOptions {
+  readonly sprigTier?: 1 | 2;
   materials?: readonly import('../contract').GltfMaterial[];
   readonly owners?: import('../contract').GltfBuildOptions['owners'];
   writer: GltfBinaryWriter;
@@ -736,8 +737,8 @@ export class GltfBinaryWriter {
       used.push('KHR_texture_transform');
       if (spec.requireTextureTransform) required.push('KHR_texture_transform');
     }
-    if (spec.materials?.some((m) => m.extensions?.KHR_materials_unlit !== undefined)) {
-      used.push('KHR_materials_unlit');
+    for (const key of ['KHR_materials_unlit', 'KHR_materials_specular'] as const) {
+      if (spec.materials?.some((m) => m.extensions?.[key])) used.push(key);
     }
     if (
       spec.usesGpuInstancing ||
