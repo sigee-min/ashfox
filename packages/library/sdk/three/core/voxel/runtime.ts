@@ -1158,7 +1158,9 @@ class VoxelProjectionKernel {
       const [x, y, z] = values.slice(10, 13).map((v) => 16 * v);
       for (let j = 0; j < ids.length; j++) {
         if (!ids[j]) continue;
-        this.result(this.abi.inspect(tile, x! + (j & 15), y! + (j >> 8), z! + ((j >> 4) & 15)));
+        // Its light is known also where a cell beside it is not loaded (-8).
+        const id = this.abi.inspect(tile, x! + (j & 15), y! + (j >> 8), z! + ((j >> 4) & 15));
+        if (id !== -8) this.result(id);
         if (values[4]) out.models.set(tile + '/' + j, values[4]);
       }
     }

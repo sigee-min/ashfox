@@ -111,10 +111,14 @@ impl Delivery for &Reader<'_> {
         &self,
         file: &RegionalFileRef,
         ranges: &[&RegionalRange],
-    ) -> Result<Vec<Vec<u8>>, RegionalError> {
+    ) -> Result<Vec<Arc<Vec<u8>>>, RegionalError> {
         ranges
             .iter()
-            .map(|r| self.bytes(&file.path, file.bytes, r.offset, r.length))
+            .map(|r| {
+                let bytes = self.bytes(&file.path, file.bytes, r.offset, r.length)?;
+                verify_regional_bytes(&bytes, &r.sha256, &file.path)?;
+                Ok(Arc::new(bytes))
+            })
             .collect()
     }
 }

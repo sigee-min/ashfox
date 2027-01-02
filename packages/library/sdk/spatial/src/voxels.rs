@@ -172,6 +172,7 @@ impl<'a> Generation<'a> {
             slices
                 .get(id)
                 .and_then(|s| s.as_deref())
+                .map(Vec::as_slice)
                 .ok_or(Error::Length)
         };
         let trim = trim::Trim::read(&input.fragments, d.size, &mut slice)?;

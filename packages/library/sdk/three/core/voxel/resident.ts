@@ -38,9 +38,9 @@ import {
 import { readSpatial } from '../../../spec/spatial';
 export interface VoxelResident {
   directory: VoxelInput['directory'];
-  cached?: (DataView | undefined)[];
   /** `VoxelInput.known` for the next load, from the checks of the last one. */
   passed?: ReadonlySet<number>;
+  /** The ranges stay resident while `scope` lasts. */
   fetch(ids: ReadonlySet<number>, scope: AbortSignal): Promise<(DataView | undefined)[]>;
   transforms?: (DataView | undefined)[];
   model?: number;
@@ -358,7 +358,7 @@ async function voxelSupports(
     entries,
     signal,
     ({ r, ids }) => regionalVoxelBytes(r.directory, ids),
-    ({ r, ids }, scope) => r.fetch(ids, scope),
+    ({ r, ids }) => r.fetch(ids, signal),
     ({ r, fragments }, data) => {
       for (const f of fragments) {
         const bytes = data[f.trim!]!;
@@ -583,16 +583,22 @@ export function voxelLocalInterest(
   return { eye: local(eye), ahead: ahead && local(ahead) };
 }
 
-async function voxelRanges(input: VoxelResident, ids: ReadonlySet<number>, scope: AbortSignal) {
-  const missing = new Set<number>();
-  for (const id of ids) if (!input.cached?.[id]) missing.add(id);
-  const data = missing.size
-    ? await input.fetch(missing, scope)
-    : new Array<DataView | undefined>(
-        input.cached?.length ?? input.directory.packs.reduce((n, p) => n + p.ranges.length, 0),
-      );
-  for (const id of ids) data[id] ??= input.cached?.[id];
-  return data;
+/** The leaf under the eye first, then the way ahead, the structures, the ground by distance. */
+function voxelReadOrder({ eye, ahead }: VoxelInterest) {
+  const rank = ({ tile }: VoxelResident) => {
+    if (!tile) return 1;
+    const gap = (point?: VoxelPoint) =>
+      point
+        ? Math.max(
+            ...[point[0] - (tile.x * tile.side) / 16, point[2] - (tile.z * tile.side) / 16].map(
+              (v) => Math.max(-v, v + 1 - tile.side / 16, 0),
+            ),
+          )
+        : Infinity;
+    return gap(eye) && (gap(ahead) ? 1 + gap(eye) : 0.5);
+  };
+  return (a: { input: VoxelResident }, b: { input: VoxelResident }) =>
+    rank(a.input) - rank(b.input);
 }
 /** Open verified regional ranges from host readers. Interest coordinates are in bricks.
  * Resident ranges are borrowed through open. Dispose runtime when the generation retires. */
@@ -615,33 +621,37 @@ export async function openVoxelData(
     const inputs = voxelDemand(runtime, ordered, cover, carriers, previous);
     const held: (DataView | undefined)[][] = [];
     const passed: ReadonlySet<number>[] = [];
-    await readRegionalInputs(
-      inputs,
-      signal,
-      ({ input, ids }) => regionalVoxelBytes(input.directory, ids),
-      ({ input, ids }, scope) => voxelRanges(input, ids, scope),
-      async ({ input, demands, selected, masks, fragments }, data) => {
-        const { directory } = input;
-        for (const { transform } of directory.placements ?? [])
-          data[transform] = input.transforms![transform];
-        for (const f of fragments) data[f.trim!] = slices.get(f)!;
-        held.push(data);
-        checkVoxel(!projection || projection.current());
-        const section = readVoxelRecords(
-          runtime.abi,
-          { directory, selected, masks, data, fragments, known: input.passed },
-          input.layers,
-          input.tile,
-          faceCount,
-          (summary) => catalog.add(directory, summary),
-        );
+    // All are asked for at once, near ground first. The source bounds the open requests and
+    // the residency their bytes. The sections still link in their own order.
+    const reads = new Map<VoxelResident, ReturnType<VoxelResident['fetch']>>();
+    for (const { input, ids } of [...inputs].sort(voxelReadOrder(cover))) {
+      const read = input.fetch(ids, signal);
+      void read.catch(() => {});
+      reads.set(input, read);
+    }
+    for (const { input, demands, selected, masks, fragments } of inputs) {
+      const data = await reads.get(input)!;
+      signal.throwIfAborted();
+      const { directory } = input;
+      for (const { transform } of directory.placements ?? [])
+        data[transform] = input.transforms![transform];
+      for (const f of fragments) data[f.trim!] = slices.get(f)!;
+      held.push(data);
+      checkVoxel(!projection || projection.current());
+      const section = readVoxelRecords(
+        runtime.abi,
+        { directory, selected, masks, data, fragments, known: input.passed },
+        input.layers,
+        input.tile,
+        faceCount,
+        (summary) => catalog.add(directory, summary),
+      );
 
-        passed.push(section.passed);
-        faceCount += directory.materials.length;
-        await projection?.section(input, section, demands);
-        voxelBricks(runtime, input, section, bricks, demands);
-      },
-    );
+      passed.push(section.passed);
+      faceCount += directory.materials.length;
+      await projection?.section(input, section, demands);
+      voxelBricks(runtime, input, section, bricks, demands);
+    }
     const { blocks, mapping } = linkVoxelBlocks(runtime, catalog, generation.blocks ?? []);
     await bindVoxelDirectory(bricks, runtime, mapping, signal);
 
@@ -649,11 +659,9 @@ export async function openVoxelData(
     signal.throwIfAborted();
     checkVoxel(!projection || projection.current());
     await runtime.open(previous);
-    for (const [i, { input, ids }] of inputs.entries()) {
-      const data = held[i]!;
-      input.cached = data.map((v, j) => (ids.has(j) ? v : undefined));
+    for (const [i, { input }] of inputs.entries()) {
       input.passed = passed[i];
-      data.length = 0;
+      held[i]!.length = 0;
     }
     return { runtime, bricks, blocks };
   } catch (error) {

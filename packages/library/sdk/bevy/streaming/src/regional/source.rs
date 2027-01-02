@@ -22,6 +22,12 @@ impl Payload for Vec<u8> {
         self.capacity() as u64
     }
 }
+/// Ranges that one read brought. Each then has an entry of its own.
+impl Payload for Vec<Arc<Vec<u8>>> {
+    fn bytes(&self) -> u64 {
+        self.iter().map(|part| part.bytes()).sum()
+    }
+}
 #[cfg(feature = "render")]
 impl Payload for bevy::image::Image {
     fn bytes(&self) -> u64 {
@@ -165,6 +171,44 @@ impl Cache {
             self.entries.get_mut(key)?.bytes = actual;
         }
         Some(admitted)
+    }
+
+    fn held(&mut self, id: &str) -> Option<Arc<Vec<u8>>> {
+        self.clock += 1;
+        let used = self.clock;
+        let key = (TypeId::of::<Vec<u8>>(), id.to_owned());
+        let entry = self.entries.get_mut(&key)?;
+        let value = entry.shared.result.get()?.clone().ok()?;
+        entry.used = used;
+        value.downcast().ok()
+    }
+
+    /// Gives each range of a finished read its own entry. Their bytes stay charged once.
+    fn split(&mut self, read: &str, ids: &[&String], parts: &[Arc<Vec<u8>>]) {
+        let read = (TypeId::of::<Vec<Arc<Vec<u8>>>>(), read.to_owned());
+        if self.entries.get(&read).is_none_or(|e| e.running) {
+            return;
+        }
+        self.remove(&read);
+        for (id, part) in ids.iter().zip(parts) {
+            let key = (TypeId::of::<Vec<u8>>(), id.to_string());
+            let bytes = Payload::bytes(part.as_ref());
+            self.remove(&key);
+            self.clock += 1;
+            self.bytes += bytes;
+            let shared = Arc::new(Shared::default());
+            let _ = shared.result.set(Ok(part.clone() as Value));
+            self.entries.insert(
+                key,
+                Entry {
+                    shared,
+                    used: self.clock,
+                    bytes,
+                    task: None,
+                    running: false,
+                },
+            );
+        }
     }
 
     fn reject(&mut self, id: String, bytes: &Arc<Vec<u8>>) {
@@ -414,6 +458,40 @@ impl RegionalSource {
         Ok(bytes)
     }
 
+    /// Ranges of one file in order, each verified.
+    async fn read_ranges(
+        server: &AssetServer,
+        path: &AssetPath<'_>,
+        ranges: &[ashfox_spatial::RegionalRange],
+    ) -> Result<Vec<Arc<Vec<u8>>>, String> {
+        let fail = |e: &dyn std::fmt::Display| format!("{path}: {e}");
+        let source = server.get_source(path.source()).map_err(|e| fail(&e))?;
+        let mut reader = source
+            .reader()
+            .read(path.path())
+            .await
+            .map_err(|e| fail(&e))?;
+        let mut out = Vec::with_capacity(ranges.len());
+        let mut cursor = 0;
+        for r in ranges {
+            if cursor != r.offset {
+                reader
+                    .seekable()
+                    .map_err(|e| fail(&e))?
+                    .seek(std::io::SeekFrom::Start(r.offset))
+                    .await
+                    .map_err(|e| fail(&e))?;
+            }
+            let mut bytes = vec![0; r.length as usize];
+            reader.read_exact(&mut bytes).await.map_err(|e| fail(&e))?;
+            cursor = r.offset + r.length;
+            verify_regional_bytes(&bytes, &r.sha256, &path.to_string())
+                .map_err(|e| e.to_string())?;
+            out.push(Arc::new(bytes));
+        }
+        Ok(out)
+    }
+
     /// A whole file of the generation, verified.
     pub(crate) async fn file(&self, file: &RegionalFileRef) -> Result<Arc<Vec<u8>>, CoverFailure> {
         let path = self.path(&file.path)?;
@@ -493,40 +571,38 @@ impl ashfox_spatial::Delivery for RegionalSource {
         })
     }
 
+    /// Brick ranges lie in the one cache by pack digest and range. One read brings the absent ones.
     async fn read_pack(
         &self,
         file: &RegionalFileRef,
         ranges: &[&ashfox_spatial::RegionalRange],
-    ) -> Result<Vec<Vec<u8>>, Self::Failure> {
-        let mut out = Vec::with_capacity(ranges.len());
-        let path = self.path(&file.path)?;
-        let source = self
-            .server
-            .get_source(path.source())
-            .map_err(|e| e.to_string())?;
-        let mut reader = source
-            .reader()
-            .read(path.path())
-            .await
-            .map_err(|e| e.to_string())?;
-        let mut cursor = 0;
-        for r in ranges {
-            if cursor != r.offset {
-                reader
-                    .seekable()
-                    .map_err(|e| e.to_string())?
-                    .seek(std::io::SeekFrom::Start(r.offset))
-                    .await
-                    .map_err(|e| e.to_string())?;
+    ) -> Result<Vec<Arc<Vec<u8>>>, Self::Failure> {
+        let ids: Vec<_> = ranges
+            .iter()
+            .map(|r| format!("{}:{}:{}", file.sha256, r.offset, r.length))
+            .collect();
+        let mut out: Vec<_> = {
+            let mut cache = self.cache.lock().unwrap();
+            ids.iter().map(|id| cache.held(id)).collect()
+        };
+        let absent: Vec<_> = (0..ids.len()).filter(|&i| out[i].is_none()).collect();
+        if !absent.is_empty() {
+            let wanted: Vec<_> = absent.iter().map(|&i| ranges[i].clone()).collect();
+            let names: Vec<_> = absent.iter().map(|&i| &ids[i]).collect();
+            let id = format!("{}:{:?}", file.sha256, names);
+            let path = self.path(&file.path)?;
+            let server = self.server.clone();
+            let size = wanted.iter().map(|r| r.length).sum();
+            let parts = self
+                .acquire(id.clone(), size, async move {
+                    Self::read_ranges(&server, &path, &wanted).await
+                })
+                .await?;
+            self.cache.lock().unwrap().split(&id, &names, &parts);
+            for (i, part) in absent.into_iter().zip(parts.iter()) {
+                out[i] = Some(part.clone());
             }
-            let mut bytes = vec![0; r.length as usize];
-            reader
-                .read_exact(&mut bytes)
-                .await
-                .map_err(|e| e.to_string())?;
-            cursor = r.offset + r.length;
-            out.push(bytes);
         }
-        Ok(out)
+        Ok(out.into_iter().flatten().collect())
     }
 }

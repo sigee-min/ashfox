@@ -20,9 +20,10 @@ import type { regionalGeometry } from '../regionalGeometry';
 import type { RegionalSpatial } from '../spatial/regional';
 import type { VoxelContacts } from './contacts';
 import { VoxelPrimaryView } from './visibility';
+import { RegionalBudgetError } from '../regionalResidency';
 import { RegionalLinkError } from '../regionalPrograms';
 import { DeltaError } from '../gameplay/delta/codec';
-import { voxelCover, type VoxelCover, type VoxelSight } from './region';
+import { voxelCover, voxelHolds, type VoxelCover, type VoxelSight } from './region';
 import { type VoxelOperations, bindVoxelOperations, VOXEL_BUDGET } from './operations';
 import type { VoxelMount } from './arena';
 
@@ -155,13 +156,6 @@ function freeVoxelPages(free: () => void, passed: Promise<void>, signal: AbortSi
     });
 }
 
-function rejectVoxelCover(error: unknown, current: boolean, remember: () => void) {
-  if (!current) return;
-  // Neither refused pages nor a broken program passes on a retry of the same inputs.
-  if (error instanceof VoxelPageError || error instanceof RegionalLinkError) remember();
-  throw error;
-}
-
 async function settleVoxelStill(linked: VoxelView, recover: () => Promise<void>) {
   do {
     await recover();
@@ -177,6 +171,97 @@ type VoxelLink = (
   signal: AbortSignal,
 ) => Promise<unknown>;
 
+type VoxelSelect = (
+  keys: Set<string>,
+  pins: ReadonlySet<string>,
+  last: readonly VoxelCover[],
+  short: number,
+) => VoxelCover;
+
+type VoxelAttempt = { cover: VoxelCover; revision: number; failure: Promise<void> };
+
+/** The one owner of what becomes of a cover that memory refuses. For one set of tiles, ground out
+ * of view gives way to the budget: 1 what is only kept, 2 all but what touches the eye and the
+ * support, 3 all that is not drawn already, so that the shown cover lets go of the rest, 4 as 2
+ * once that is done. After 4 the next view starts at 2. A cover that nothing can give way to
+ * stays refused. */
+class VoxelGiveWay {
+  private tiles = '';
+  private rejected?: VoxelAttempt;
+  level = 0;
+
+  constructor(private readonly select: VoxelSelect) {}
+
+  /** The cover of these tiles at the present level. `last` starts with the shown cover. */
+  choose(keys: Set<string>, pins: ReadonlySet<string>, last: readonly VoxelCover[]) {
+    const tiles = [...keys].sort().join();
+    if (this.tiles !== tiles) {
+      this.level = 0;
+      this.tiles = tiles;
+    }
+    const cover = this.select(keys, pins, last, this.level);
+    if (this.level !== 3 || cover.signature !== last[0]!.signature) return cover;
+    this.level = 4;
+    return this.select(keys, pins, last, this.level);
+  }
+
+  /** The first cover has nothing kept to give up, so a refused one goes straight to 2. */
+  async first<T>(open: (level: number) => Promise<T>) {
+    try {
+      return await open(0);
+    } catch (error) {
+      if (error instanceof RegionalBudgetError) return open(2);
+      throw error;
+    }
+  }
+
+  /** Loads the cover `next` names, again with less ground for as long as that yields room. */
+  async until<T>(next: () => VoxelCover, load: (cover: VoxelCover) => Promise<T>) {
+    for (;;) {
+      const cover = next();
+      try {
+        return [cover, await load(cover)] as const;
+      } catch (error) {
+        if (!this.yields(error)) throw error;
+      }
+    }
+  }
+
+  /** What to ask for after a refused load: less ground, or else the refusal stands. */
+  answer(error: unknown, attempt: VoxelAttempt, last: readonly VoxelCover[]) {
+    if (this.yields(error)) return this.choose(attempt.cover.keys, attempt.cover.pins, last);
+    // Neither refused pages, a full budget nor a broken program passes on a retry of the same inputs.
+    const same = [VoxelPageError, RegionalBudgetError, RegionalLinkError];
+    if (same.some((kind) => error instanceof kind)) this.rejected = attempt;
+    throw error;
+  }
+
+  /** The failure of this cover, where it was refused at this revision before. */
+  refused(cover: VoxelCover, revision: number) {
+    const { rejected } = this;
+    return rejected?.cover === cover && rejected.revision === revision
+      ? rejected.failure
+      : undefined;
+  }
+
+  forget() {
+    this.rejected = undefined;
+  }
+
+  published() {
+    this.forget();
+    this.level = this.level === 3 ? 4 : Math.min(this.level, 2);
+  }
+
+  /** Ground out of view gives its room before a cover is refused. */
+  private yields(error: unknown) {
+    if (!(error instanceof RegionalBudgetError)) return false;
+    const room = this.level < 3;
+    this.level = room ? this.level + 1 : 2;
+    return room;
+  }
+}
+
 function stageVoxelCover(
   linked: VoxelView,
   open: (
@@ -186,7 +271,8 @@ function stageVoxelCover(
     shown?: VoxelView,
   ) => Promise<VoxelView>,
   active: VoxelCover,
-  select: (keys: Set<string>, pins: ReadonlySet<string>) => VoxelCover,
+  give: VoxelGiveWay,
+  holds: (cover: VoxelCover, key: string, short: number) => boolean,
   current: () => boolean,
   renderer: THREE.WebGLRenderer,
   signal: AbortSignal,
@@ -194,7 +280,6 @@ function stageVoxelCover(
   link: VoxelLink,
 ) {
   let pending: AbortController | undefined;
-  let rejected: { cover: VoxelCover; revision: number; failure: Promise<void> } | undefined;
   let loading: Promise<void> | undefined,
     requested = active;
   const gl = renderer.getContext() as WebGL2RenderingContext;
@@ -210,7 +295,7 @@ function stageVoxelCover(
     'webglcontextlost',
     () => {
       releaseFence();
-      rejected = undefined;
+      give.forget();
       pending?.abort();
       linked.runtime.stopProjection();
       linked.arena.dispose();
@@ -229,7 +314,7 @@ function stageVoxelCover(
     { signal },
   );
   const stage = (keys: Set<string>) => {
-    const cover = select(keys, active.pins);
+    const cover = give.choose(keys, active.pins, [active, requested]);
     // A load in flight lands before the newer one starts. A walking eye changes
     // the wanted cover faster than any cover loads.
     if (requested.signature !== cover.signature) requested = cover;
@@ -265,7 +350,7 @@ function stageVoxelCover(
       linked.runtime.show();
       operations.reindex();
       active = cover;
-      rejected = undefined;
+      give.published();
     };
     return voxelExchange(next, valid, publish, release);
   }
@@ -273,8 +358,10 @@ function stageVoxelCover(
     pending?.abort();
     await loading;
     await voxelWaitForFence(gl, fence, scope, available);
-    const cover = select(requested.keys, pins);
-    const publish = await prepare(cover, AbortSignal.any([signal, scope]));
+    const [cover, publish] = await give.until(
+      () => give.choose(requested.keys, pins, [active, requested]),
+      (next) => prepare(next, AbortSignal.any([signal, scope])),
+    );
     return (accepted: boolean) => {
       if (!accepted) return publish(false);
       pending?.abort();
@@ -288,17 +375,21 @@ function stageVoxelCover(
     const cover = requested;
     const revision = linked.runtime.revision;
     // stage retains the cover identity while its page signature is unchanged.
-    if (rejected?.cover === cover && rejected.revision === revision) return rejected.failure;
+    const failure = give.refused(cover, revision);
+    if (failure) return failure;
     pending = new AbortController();
     const scope = AbortSignal.any([signal, pending.signal]);
     loading = voxelWaitForFence(gl, fence, scope, available)
       .then(() => prepare(cover, scope))
       .then((publish) => publish())
-      .catch((error) =>
-        rejectVoxelCover(error, !scope.aborted && available(), () => {
-          rejected = { cover, revision, failure: loading! };
-        }),
-      )
+      .catch((error) => {
+        // A load that is no longer wanted leaves nothing behind.
+        if (!scope.aborted && available())
+          requested = give.answer(error, { cover, revision, failure: loading! }, [
+            active,
+            requested,
+          ]);
+      })
       .finally(() => {
         pending = undefined;
         loading = undefined;
@@ -314,7 +405,7 @@ function stageVoxelCover(
       await settleVoxelStill(linked, recover);
     },
     replace,
-    has: (key: string) => active.keys.has(key),
+    has: (key: string) => holds(active, key, give.level),
     settled,
   };
 }
@@ -447,8 +538,9 @@ async function loadRegionalVoxels(
   buildings.visible = false;
   root.add(buildings);
   const { groups, terrain, shown, fade } = voxelTerrainGroups(root, tileBlocks);
-  const select = (keys: Set<string>, pins: ReadonlySet<string>) =>
-    voxelCover(residents, keys, sight(), source.index.header, pins);
+  const give = new VoxelGiveWay((keys, pins, last, short) =>
+    voxelCover(residents, keys, sight(), source.index.header, pins, last, short),
+  );
   let initialPins: ReadonlySet<string> = new Set();
   let stream: ReturnType<typeof stageVoxelCover> | undefined;
   spatial.bindRegions(module, async (pins, scope) =>
@@ -460,7 +552,6 @@ async function loadRegionalVoxels(
   );
   const observe = voxelObserver(source, spatial, tileBlocks);
   checkVoxel((await observe(spawn)) === 'ready');
-  const active = voxelCover(residents, initial(), spawn, source.index.header, initialPins);
   const open = async (
     cover: VoxelCover,
     valid: () => boolean,
@@ -523,14 +614,26 @@ async function loadRegionalVoxels(
       throw e;
     }
   };
-  const linked = await open(active, current, signal);
+  const [active, linked] = await give.first(async (short): Promise<[VoxelCover, VoxelView]> => {
+    const cover = voxelCover(
+      residents,
+      initial(),
+      spawn,
+      source.index.header,
+      initialPins,
+      [],
+      short,
+    );
+    return [cover, await open(cover, current, signal)];
+  });
   linked.publish();
   const { contacts, operations } = bindVoxelOperations(linked, spatial, source, data);
   stream = stageVoxelCover(
     linked,
     open,
     active,
-    select,
+    give,
+    (cover, key, short) => voxelHolds(cover, key, residents, sight(), source.index.header, short),
     current,
     renderer,
     signal,

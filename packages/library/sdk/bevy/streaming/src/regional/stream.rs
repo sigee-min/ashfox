@@ -304,14 +304,22 @@ impl RegionalStream {
             }
         }
         let ahead = self.margin && self.preparation.is_none() && !self.recovering();
-        let next = select(reach, if ahead { 2. } else { 1. });
-        self.above.clear();
-        for mut key in next.iter().copied() {
-            while key.level < self.index.header.root_level {
-                key = key.parent();
-                self.above.insert(key);
+        let mut next = select(reach, if ahead { 2. } else { 1. });
+        if ahead {
+            // A shown branch gives way a quarter farther out than it came, so one step does
+            // not cross its border twice.
+            let split = self.above(&select(reach + reach / 4, 2.5));
+            let shown = self.above(&self.shown);
+            let mut open: Vec<_> = next.drain().collect();
+            while let Some(key) = open.pop() {
+                if split.contains(&key) && shown.contains(&key) {
+                    open.extend(key.children(self.record(key).children));
+                } else {
+                    next.insert(key);
+                }
             }
         }
+        self.above = self.above(&next);
         for &key in self
             .roots
             .iter()
@@ -327,6 +335,15 @@ impl RegionalStream {
             }
         }
         self.target = next;
+    }
+
+    /// Every tile above one of `keys`.
+    fn above<'a>(&self, keys: impl IntoIterator<Item = &'a TileKey>) -> HashSet<TileKey> {
+        let mut above = HashSet::new();
+        for &key in keys {
+            self.ancestor(key, |up| !above.insert(up));
+        }
+        above
     }
 
     /// The ring prioritizes existing view coverage. Collision still reads every
@@ -468,7 +485,7 @@ impl RegionalStream {
     }
 
     /// The nearest tile above `key` that `is` accepts.
-    fn ancestor(&self, mut key: TileKey, is: impl Fn(TileKey) -> bool) -> Option<TileKey> {
+    fn ancestor(&self, mut key: TileKey, mut is: impl FnMut(TileKey) -> bool) -> Option<TileKey> {
         while key.level < self.index.header.root_level {
             key = key.parent();
             if is(key) {

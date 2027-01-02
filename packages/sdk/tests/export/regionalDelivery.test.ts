@@ -109,6 +109,12 @@ const readBack = async (root: string): Promise<void> => {
     assert.deepEqual(await regionalPlacements(source, shared, next.signal), rows);
     next.abort();
     cache.resize(normal);
+    const bricks = [...source.index.tiles.values()].find((t) => t.voxels?.packs[0])!.voxels!;
+    for (const asked of [1, 0]) {
+      const before = reads;
+      await source.voxelRanges(bricks, new Set([0, 1]), new AbortController().signal);
+      assert.equal(reads - before, asked, 'a held brick is read again');
+    }
     const scene = spec.readRegionalScene(await source.file(source.index.header.scene));
     if (ranges) {
       const readPlanet = (planet: typeof scene.atmosphere.planet) => {
@@ -499,6 +505,14 @@ const streamed = async (index: spec.RegionalIndex) => {
     await stream.settle(() => 0);
     const gi = shown.filter((key) => index.tiles.get(key)!.sections.gi);
     assert.deepEqual([...lit].sort(), gi, `bricks at ${x}`);
+  }
+  const cut = (x: number) => spec.selectRegionalTiles(index, [x, 0], 100).length;
+  let edge = 1;
+  while (cut(edge) >= cut(edge - 1)) edge += 1;
+  for (const x of [edge - 1, edge]) {
+    stream.retarget([x, 0], 100);
+    await stream.settle(() => 0);
+    assert.equal(drawn.size, cut(edge - 1), 'a step crossed the border twice');
   }
   assert.ok(asked.indexOf('bricks') >= index.header.roots.length, 'bricks went before tiles');
   return { host: silent, bounds };

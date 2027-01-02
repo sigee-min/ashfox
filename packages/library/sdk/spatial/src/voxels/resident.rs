@@ -13,13 +13,14 @@ use crate::{RegionalIndex, RegionalRevision, RegionalVoxelDirectory, TileKey};
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::Arc,
+    task::Poll,
 };
 
 pub(super) struct Payload {
     pub directory: RegionalVoxelDirectory,
     pub demand: Vec<Demand>,
     pub fragments: Vec<(String, usize)>,
-    pub slices: Vec<Option<Vec<u8>>>,
+    pub slices: Vec<Option<Arc<Vec<u8>>>>,
 }
 impl Payload {
     async fn read<S: Delivery>(
@@ -27,8 +28,7 @@ impl Payload {
         d: &RegionalVoxelDirectory,
         demand: Vec<Demand>,
         fragments: Vec<(String, usize)>,
-        trim: Vec<Option<Vec<u8>>>,
-        previous: Option<&Payload>,
+        trim: Vec<Option<Arc<Vec<u8>>>>,
     ) -> Result<Self, S::Failure> {
         let mut needed = vec![false; d.packs.iter().map(|p| p.ranges.len()).sum()];
         for (r, level) in d.bricks.iter().zip(&demand) {
@@ -40,19 +40,7 @@ impl Payload {
                 }
             }
         }
-        let mut reusable = Vec::new();
-        if let Some(prior) = previous {
-            for (i, required) in needed.iter_mut().enumerate() {
-                if *required && let Some(bytes) = &prior.slices[i] {
-                    reusable.push((i, bytes));
-                    *required = false;
-                }
-            }
-        }
         let mut slices = d.read_ranges(source, &needed).await?;
-        for (i, bytes) in reusable {
-            slices[i] = Some(bytes.clone());
-        }
         for (slot, bytes) in slices.iter_mut().zip(trim) {
             if bytes.is_some() {
                 *slot = bytes;
@@ -65,6 +53,31 @@ impl Payload {
             slices,
         })
     }
+}
+/// Runs all reads at once and asks for the earlier ones first. The host bounds how many
+/// requests are open. The first failure ends the rest.
+async fn together<T, E>(
+    reads: impl Iterator<Item = impl Future<Output = Result<T, E>>>,
+) -> Result<Vec<T>, E> {
+    let mut reads: Vec<_> = reads.map(|read| (Box::pin(read), None)).collect();
+    std::future::poll_fn(move |cx| {
+        let mut waiting = false;
+        for (read, out) in reads.iter_mut().filter(|(_, out)| out.is_none()) {
+            match read.as_mut().poll(cx) {
+                Poll::Ready(Ok(value)) => *out = Some(value),
+                Poll::Ready(Err(why)) => return Poll::Ready(Err(why)),
+                Poll::Pending => waiting = true,
+            }
+        }
+        if waiting {
+            return Poll::Pending;
+        }
+        Poll::Ready(Ok(reads
+            .iter_mut()
+            .filter_map(|(_, out)| out.take())
+            .collect()))
+    })
+    .await
 }
 pub struct Input {
     blocks: crate::PackBlocks,
@@ -91,6 +104,34 @@ pub struct Linked<'a> {
     pub ground: Vec<TileKey>,
 }
 
+/// The bridge decks of one leaf, in blocks, half blocks and blocks.
+#[cfg(feature = "projection")]
+async fn read_decks<S: Delivery>(
+    source: &S,
+    key: TileKey,
+    tile: &crate::RegionalTileRecord,
+    side: i32,
+) -> Result<Vec<[i32; 6]>, S::Failure> {
+    use crate::spatial::{Layer, read_spatial};
+    let data = source.sections(tile, &["spatial"]).await?;
+    let spatial = read_spatial(data.get("spatial").ok_or("missing spatial terrain")?)
+        .map_err(|e| e.to_string())?;
+    spatial.media.as_ref().ok_or("missing terrain media")?;
+    let (x, z) = (key.x * side, key.z * side);
+    let decks = spatial.boxes.into_iter().filter(|b| b.0 == Layer::Bridge);
+    Ok(decks
+        .map(|b| {
+            [
+                x + (b.2 / 16.) as i32,
+                (b.3 / 8.) as i32,
+                z + (b.4 / 16.) as i32,
+                x + (b.5 / 16.) as i32,
+                (b.6 / 8.) as i32,
+                z + (b.7 / 16.) as i32,
+            ]
+        })
+        .collect())
+}
 impl Input {
     fn bytes(&self, layout: &Layout) -> usize {
         let sources = self
@@ -101,7 +142,7 @@ impl Input {
         let payload = sources
             .clone()
             .flat_map(|p| p.slices.iter().flatten())
-            .map(Vec::capacity)
+            .map(|bytes| bytes.capacity())
             .sum::<usize>();
         let directory = layout.tiles.len() * (size_of::<super::core::Tile>() + size_of::<u32>());
         // Instances borrow one grid and mask per archetype source.
@@ -125,7 +166,6 @@ impl Input {
         cover: &Cover,
         changes: &BTreeSet<(u64, [i32; 3])>,
         frames: Arc<Instances>,
-        previous: Option<&Input>,
     ) -> Result<Self, S::Failure> {
         let edited: BTreeSet<_> = changes
             .iter()
@@ -134,8 +174,6 @@ impl Input {
         let mut demands = BTreeMap::new();
 
         let h = &index.header;
-        let mut ground = Vec::new();
-        let mut structures = BTreeMap::new();
         if source.generation() != revision.base_digest {
             return Err("stale voxel generation".into());
         }
@@ -199,46 +237,50 @@ impl Input {
         let plan = terrain_demand(&rows, real, &cover.eyes)
             .map_err(|e| format!("invalid voxel cover: {e:?}"))?;
         let mut start = 0;
-        #[cfg(feature = "projection")]
-        let mut decks = Vec::new();
-        for (key, _tile, d) in leaves {
-            #[cfg(feature = "projection")]
-            if cover.draw && _tile.deck_indices != 0 {
-                use crate::spatial::{Layer, read_spatial};
-                let data = source.sections(_tile, &["spatial"]).await?;
-                let spatial = read_spatial(data.get("spatial").ok_or("missing spatial terrain")?)
-                    .map_err(|e| e.to_string())?;
-                spatial.media.as_ref().ok_or("missing terrain media")?;
-                let x = key.x * h.tile_blocks as i32;
-                let z = key.z * h.tile_blocks as i32;
-                for b in spatial.boxes {
-                    if b.0 == Layer::Bridge {
-                        decks.push([
-                            x + (b.2 / 16.) as i32,
-                            (b.3 / 8.) as i32,
-                            z + (b.4 / 16.) as i32,
-                            x + (b.5 / 16.) as i32,
-                            (b.6 / 8.) as i32,
-                            z + (b.7 / 16.) as i32,
-                        ]);
-                    }
-                }
-            }
+        let mut reads = Vec::new();
+        for (key, tile, d) in leaves {
             let end = start + d.bricks.len();
-            let payload = Payload::read(
-                &source,
-                d,
-                plan.baked[start..end].to_vec(),
-                Vec::new(),
-                Vec::new(),
-                previous.map(|p| &p.ground[ground.len()].1),
-            )
-            .await?;
+            let bricks = d.bricks.iter().map(|b| b.at);
+            let wanted =
+                bricks.filter(|at| cover.visible.contains(at) || cover.shadow_only.contains(at));
+            let first = wanted.map(|at| cover.rank(0, at)).min();
+            reads.push((first.unwrap_or((u8::MAX, 0)), key, tile, d, start..end));
             start = end;
-            ground.push((key, payload));
         }
-        for (at, a) in h.archetypes.iter().enumerate() {
-            let Some(d) = &a.voxels else { continue };
+        reads.sort_by_key(|r| (r.0, r.1));
+        let (source, baked) = (&source, &plan.baked);
+        let ground = reads
+            .into_iter()
+            .map(|(_, key, _tile, d, bricks)| async move {
+                #[cfg(feature = "projection")]
+                let decks = if cover.draw && _tile.deck_indices != 0 {
+                    read_decks(source, key, _tile, h.tile_blocks as i32).await?
+                } else {
+                    Vec::new()
+                };
+                #[cfg(not(feature = "projection"))]
+                let decks: Vec<[i32; 6]> = Vec::new();
+                let demand = baked[bricks].to_vec();
+                let payload = Payload::read(source, d, demand, Vec::new(), Vec::new()).await?;
+                Ok::<_, S::Failure>((key, payload, decks))
+            });
+        let mut ground = together(ground).await?;
+        ground.sort_by_key(|r| r.0);
+        #[cfg(feature = "projection")]
+        let decks = ground
+            .iter_mut()
+            .flat_map(|r| std::mem::take(&mut r.2))
+            .collect();
+        let ground = ground
+            .into_iter()
+            .map(|(key, payload, _)| (key, payload))
+            .collect();
+        let (frames_of, plan_of) = (&frames, &plan);
+        let models = h.archetypes.iter().enumerate();
+        let models = models.filter_map(|(at, a)| Some((at, a, a.voxels.as_ref()?)));
+        let built = models.map(|(at, a, d)| async move {
+            let (frames, plan) = (frames_of, plan_of);
+            let mut demands = Vec::new();
             let mut joined = vec![Demand::Absent; d.bricks.len()];
             let list = a.fragments.as_ref().ok_or("missing structure fragments")?;
             let selected: BTreeSet<_> = frames
@@ -259,13 +301,13 @@ impl Input {
                 *needed.get_mut(i).ok_or("invalid trim range")? = true;
                 fragments.push((f.id.clone(), i));
             }
-            let trim = d.read_ranges(&source, &needed).await?;
+            let trim = d.read_ranges(source, &needed).await?;
             let size = serde_json::from_value(d.tables["size"].clone())
                 .map_err(|e| format!("invalid structure size: {e}"))?;
             let mut carriers = BTreeMap::new();
             for f in &fragments {
                 let table = super::trim::Trim::read(std::slice::from_ref(f), Some(size), |i| {
-                    trim[i].as_deref().ok_or(Error::Length)
+                    trim[i].as_deref().map(Vec::as_slice).ok_or(Error::Length)
                 })
                 .map_err(|e| format!("invalid carriers: {e:?}"))?;
                 carriers.insert(
@@ -313,20 +355,15 @@ impl Input {
                 for (required, &level) in joined.iter_mut().zip(&plan) {
                     *required = (*required).max(level);
                 }
-                demands.insert(id, plan);
+                demands.push((id, plan));
             }
-            structures.insert(
-                at,
-                Payload::read(
-                    &source,
-                    d,
-                    joined,
-                    fragments,
-                    trim,
-                    previous.and_then(|p| p.structures.get(&at)),
-                )
-                .await?,
-            );
+            let payload = Payload::read(source, d, joined, fragments, trim).await?;
+            Ok::<_, S::Failure>((at, payload, demands))
+        });
+        let mut structures = BTreeMap::new();
+        for (at, payload, plans) in together(built).await? {
+            structures.insert(at, payload);
+            demands.extend(plans);
         }
         Ok(Self {
             blocks: source.blocks(),
@@ -504,6 +541,31 @@ pub struct Cover {
     pub ahead: Option<[i32; 3]>,
 }
 impl Cover {
+    /// The order of reading and staging one brick of the ground, or of a placement: the
+    /// support under an eye, the way ahead, the ring about the eye, the rest as far as it
+    /// stands, and what only casts shadows.
+    pub fn rank(&self, placement: u64, at: [i32; 3]) -> (u8, u32) {
+        let view = self.structures.get(&placement);
+        let (eyes, ahead) = view.map_or((&self.eyes, &self.ahead), |v| (&v.eyes, &v.ahead));
+        let gap = |to: &[i32; 3]| (0..3).map(|i| at[i].abs_diff(to[i])).max().unwrap_or(0);
+        let away = eyes.iter().map(gap).min().unwrap_or(0);
+        let under = |eye: &[i32; 3]| {
+            at[1] <= eye[1] && at[0].abs_diff(eye[0]) <= 1 && at[2].abs_diff(eye[2]) <= 1
+        };
+        let class = if placement == 0 && self.shadow_only.contains(&at) {
+            4
+        } else if eyes.iter().any(under) {
+            0
+        } else if ahead.as_ref().is_some_and(|to| gap(to) <= 1) {
+            1
+        } else if away <= 1 {
+            2
+        } else {
+            3
+        };
+        (class, away)
+    }
+
     fn near(&self, key: [i32; 3]) -> bool {
         self.eyes
             .iter()
@@ -675,16 +737,6 @@ impl Input {
                     .collect()
             })
             .unwrap_or_default();
-        let previous = prior.as_ref().map(|p| p.live.load_full());
-        Input::read(
-            source,
-            index.clone(),
-            revision,
-            &cover,
-            &edited,
-            frames,
-            previous.as_ref().map(|p| p.borrow_input()),
-        )
-        .await
+        Input::read(source, index.clone(), revision, &cover, &edited, frames).await
     }
 }

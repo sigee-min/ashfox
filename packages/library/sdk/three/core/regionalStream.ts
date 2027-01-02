@@ -282,9 +282,26 @@ class RegionalStream<Loaded, Mounted> {
     if (recovering || (this.replacement && this.error(this.replacement.key) > 1))
       this.replacement = undefined;
     const ahead = this.margin && !recovering && !this.preparation;
-    const next = reach
+    let next = reach
       ? selectRegionalTiles(this.index, eye, reach, (key) => pixels(key) * (ahead ? 2 : 1))
       : this.roots;
+    if (ahead && reach) {
+      // A shown branch gives way a quarter farther out than it came, so one step does
+      // not cross its border twice.
+      const wide = selectRegionalTiles(
+        this.index,
+        eye,
+        reach + Math.floor(reach / 4),
+        (key) => pixels(key) * 2.5,
+      );
+      const split = this.ancestorsOf(wide);
+      const shown = this.ancestorsOf(this.visible);
+      const visit = (key: string): string[] =>
+        split.has(key) && shown.has(key)
+          ? childKeys(this.index.tiles.get(key)!).flatMap(visit)
+          : [key];
+      next = next.flatMap(visit);
+    }
     this.target = new Set(next);
     this.above = this.ancestorsOf(next);
   }

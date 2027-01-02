@@ -76,7 +76,7 @@ export interface RegionalSource {
 }
 
 /** What every reader of a generation has, also one that opened only its directory. */
-type PublishedFiles = Omit<RegionalSource, 'index' | 'residency'>;
+type PublishedFiles = Omit<RegionalSource, 'index' | 'residency' | 'voxelRanges'>;
 
 const failSource = (message: string): never => {
   throw new Error(`Regional world: ${message}`);
@@ -316,38 +316,56 @@ function requestFrom(fetchFn: typeof fetch, limit: number) {
   };
 }
 
+/** Brick ranges lie in the one residency by pack digest and range, pinned while `signal` lasts.
+ * Adjoining absent ones come in one request. */
 async function readBrickRanges(
   directory: RegionalVoxelDirectory,
   ids: ReadonlySet<number>,
   signal: AbortSignal,
+  residency: RegionalResidency,
   get: ReturnType<typeof requestFrom>,
   at: (path: string) => string,
 ) {
   const slices: (DataView | undefined)[] = [];
+  const reads: Promise<void>[] = [];
   for (const { file, ranges } of directory.packs) {
     const first = slices.length;
     slices.length += ranges.length;
+    const key = (r: RegionalRange) => `${file.sha256}:${r.offset}:${r.length}`;
+    const absent = (i: number) => ids.has(first + i) && !residency.has(key(ranges[i]!));
+    const take = (i: number, load: (signal: AbortSignal) => Promise<DataView>) =>
+      residency.acquire(key(ranges[i]!), ranges[i]!.length, signal, load).then((data) => {
+        slices[first + i] = data;
+      });
     for (let i = 0; i < ranges.length;) {
-      if (!ids.has(first + i)) {
+      const start = i;
+      while (i < ranges.length && absent(i)) i++;
+      if (i === start) {
+        if (ids.has(first + i)) reads.push(take(i, () => failSource('absent brick range')));
         i++;
         continue;
       }
-      const start = i;
-      const offset = ranges[i]!.offset;
-      let length = 0;
-      while (i < ranges.length && ids.has(first + i)) length += ranges[i++]!.length;
-      const bytes = await get(at(file.path), signal, { offset, length, bytes: file.bytes });
-      if (bytes.length !== length) failSource('invalid brick range length');
-      await Promise.all(
-        ranges.slice(start, i).map(async (r, k) => {
-          const part = bytes.subarray(r.offset - offset, r.offset - offset + r.length);
+      const offset = ranges[start]!.offset;
+      const length = ranges[i - 1]!.offset + ranges[i - 1]!.length - offset;
+      // The request ends once no range of it is wanted any more.
+      const request = new AbortController();
+      let wanted = i - start;
+      let body: Promise<Bytes> | undefined;
+      for (let k = start; k < i; k++) {
+        const r = ranges[k]!;
+        const load = async (scope: AbortSignal) => {
+          scope.addEventListener('abort', () => --wanted || request.abort(), { once: true });
+          body ??= get(at(file.path), request.signal, { offset, length, bytes: file.bytes });
+          const part = (await body).slice(r.offset - offset, r.offset - offset + r.length);
+          if (part.length !== r.length) failSource('invalid brick range length');
           await verifiedRegionalFile(part, r.sha256, file.path);
-          slices[first + start + k] = new DataView(part.buffer, part.byteOffset, part.byteLength);
-        }),
-      );
-      signal.throwIfAborted();
+          return new DataView(part.buffer);
+        };
+        reads.push(take(k, load));
+      }
     }
   }
+  await Promise.all(reads);
   return slices;
 }
 
@@ -443,7 +461,6 @@ const openRegionalPages = async (
     indexParts,
     stored,
     file: whole,
-    voxelRanges: (directory, ids, signal) => readBrickRanges(directory, ids, signal, get, at),
     sections: async (tile, names, signal) => {
       signal?.throwIfAborted();
       const found = new Map<string, Bytes>();
@@ -461,13 +478,18 @@ const openRegionalPages = async (
     ...files,
     pages,
     readPage: (at: number) => readPage(pages[at] ?? failSource('missing page')),
-    all: async () => ({
-      ...files,
-      index: await all(),
-      residency: new RegionalResidency(
+    all: async (): Promise<RegionalSource> => {
+      const residency = new RegionalResidency(
         options.residentBytes ?? STOCK_QUALITY.balanced.residentMb << 20,
-      ),
-    }),
+      );
+      return {
+        ...files,
+        index: await all(),
+        residency,
+        voxelRanges: (directory, ids, signal) =>
+          readBrickRanges(directory, ids, signal, residency, get, at),
+      };
+    },
     ring: ringReader(pages, readPage, files, options.signal),
   };
 };
@@ -622,7 +644,7 @@ export function regionalFragmentView(
   p: RegionalPlacement,
   eye: FragmentPoint,
   meters: number,
-  sees: (min: FragmentPoint, max: FragmentPoint) => boolean,
+  sees: (min: FragmentPoint, max: FragmentPoint, part: RegionalFragment) => boolean,
   inside = true,
   ahead?: FragmentPoint,
 ) {
@@ -654,7 +676,7 @@ export function regionalFragmentView(
     for (const f of rows) {
       const { min, max, near } = extent(f);
       if (rows === list.interior && !near) continue;
-      if (sees(min, max)) selected.push(f);
+      if (sees(min, max, f)) selected.push(f);
     }
   }
   return selected;

@@ -45,12 +45,12 @@ pub trait Delivery {
         tile: &RegionalTileRecord,
         names: &[&str],
     ) -> impl Future<Output = Result<RegionalSections, Self::Failure>>;
-    /// Read exactly the selected slices of one physical file, in order.
+    /// Read exactly the selected slices of one physical file, in order, each verified.
     fn read_pack(
         &self,
         file: &RegionalFileRef,
         ranges: &[&RegionalRange],
-    ) -> impl Future<Output = Result<Vec<Vec<u8>>, Self::Failure>>;
+    ) -> impl Future<Output = Result<Vec<Arc<Vec<u8>>>, Self::Failure>>;
 }
 impl From<RegionalError> for String {
     fn from(e: RegionalError) -> Self {
@@ -62,7 +62,7 @@ impl RegionalVoxelDirectory {
         &self,
         source: &S,
         needed: &[bool],
-    ) -> Result<Vec<Option<Vec<u8>>>, S::Failure> {
+    ) -> Result<Vec<Option<Arc<Vec<u8>>>>, S::Failure> {
         let mut out = Vec::with_capacity(needed.len());
         for pack in &self.packs {
             let at = out.len();
@@ -85,11 +85,7 @@ impl RegionalVoxelDirectory {
                 .iter_mut()
                 .zip(mask)
                 .filter_map(|(slot, &want)| want.then_some(slot));
-            for ((slot, range), data) in slots.zip(ranges).zip(bytes) {
-                if data.len() as u64 != range.length {
-                    return Err("invalid brick length".into());
-                }
-                verify_regional_bytes(&data, &range.sha256, &pack.file.path)?;
+            for (slot, data) in slots.zip(bytes) {
                 *slot = Some(data);
             }
         }

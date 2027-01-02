@@ -52,20 +52,75 @@ function voxelLocalView(transform: DataView, sight: VoxelSight) {
   };
 }
 
+type VoxelNear = ReturnType<typeof voxelNear>;
+/** What stays drawn whatever way the camera looks: the ground about the eye and about the
+ * support under it. A box in bricks enters at half a finest tile and leaves at a whole one, so
+ * a step or a turn back finds it drawn. `held` says that the last cover drew it. Where memory is
+ * `short` it gives way from the outside: first what is only kept, then all but the bricks touching
+ * the eye and the support. */
+function voxelNear(
+  residents: readonly VoxelResident[],
+  keys: Set<string>,
+  { eye, ahead }: VoxelSight,
+  header: RegionalHeader,
+  short: number,
+) {
+  const side = header.tileBlocks / 16;
+  const admit = short < 2 ? Math.max(1, Math.floor(side / 2)) : 1;
+  const keep = short ? admit : 2 * admit;
+  const [x, y, z] = eye;
+  const key = regionalTileKey(0, Math.floor(x / side), Math.floor(z / side));
+  let under: VoxelPoint | undefined;
+  for (const { tile, directory } of keys.has(key) ? residents : [])
+    if (tile && regionalTileKey(0, tile.x, tile.z) === key)
+      for (const { at } of directory.bricks)
+        if (at[0] === x && at[2] === z && at[1] <= y && at[1] >= (under?.[1] ?? at[1])) under = at;
+  const gap = (at: VoxelPoint | undefined, min: VoxelPoint, max: VoxelPoint) =>
+    at ? Math.max(...at.map((v, i) => Math.max(min[i]! - v - 1, v - max[i]!))) : Infinity;
+  return (min: VoxelPoint, max: VoxelPoint, held: () => boolean) => {
+    const away = Math.min(gap(eye, min, max), gap(under, min, max));
+    return away < admit || gap(ahead, min, max) < 1 || (away < keep && held());
+  };
+}
+
+/** Whether a published cover draws the near ground of one finest tile, so that the tile may
+ * take the place of its parent. */
+function voxelHolds(
+  cover: VoxelCover,
+  key: string,
+  residents: readonly VoxelResident[],
+  sight: VoxelSight,
+  header: RegionalHeader,
+  short: number,
+) {
+  if (!cover.keys.has(key)) return false;
+  const near = voxelNear(residents, cover.keys, sight, header, short);
+  const leaf = residents.find(({ tile }) => tile && regionalTileKey(0, tile.x, tile.z) === key);
+  return !!leaf?.directory.bricks.every(
+    ({ at }) =>
+      (cover.visible.has(at) && !cover.shadowOnly.has(at)) ||
+      !near(at, [at[0] + 1, at[1] + 1, at[2] + 1], () => false),
+  );
+}
+
 function voxelFragmentCover(
   residents: readonly VoxelResident[],
   keys: Set<string>,
   sight: VoxelSight,
   header: RegionalHeader,
+  near: VoxelNear,
+  last: readonly VoxelCover[],
 ) {
   let signature = '';
   const side = header.tileBlocks;
   const fragments = new Map<RegionalFragment, RegionalPlacement[]>();
   const selected = new Map<string, RegionalFragment[]>();
-  const sees = (min: VoxelPoint, max: VoxelPoint) => {
+  const sees = (min: VoxelPoint, max: VoxelPoint, held: () => boolean) => {
     const low: VoxelPoint = [min[0] / 16, min[1] / 16, min[2] / 16];
     const high: VoxelPoint = [max[0] / 16, max[1] / 16, max[2] / 16];
-    return voxelIntersects(keys, side, low, high) && sight.sees(low, high);
+    return (
+      voxelIntersects(keys, side, low, high) && (near(low, high, held) || sight.sees(low, high))
+    );
   };
   for (const { placed, tile } of residents)
     for (const p of tile ? (placed ?? []) : []) {
@@ -76,7 +131,8 @@ function voxelFragmentCover(
         p,
         sight.position,
         header.blockMeters,
-        sees,
+        (min, max, f) =>
+          sees(min, max, () => last.some((c) => !!c.selected.get(p.id)?.includes(f))),
         true,
         sight.target,
       );
@@ -95,10 +151,15 @@ function voxelTerrainCover(
   sight: VoxelSight,
   visible: Set<VoxelPoint>,
   shadowOnly: Set<VoxelPoint>,
+  near: VoxelNear,
+  last: readonly VoxelCover[],
+  only?: VoxelCover,
 ) {
   let signature = '';
   for (const [index, { at }] of directory.bricks.entries()) {
-    if (!sight.sees(at)) {
+    if (only && !only.visible.has(at)) continue;
+    const end: VoxelPoint = [at[0] + 1, at[1] + 1, at[2] + 1];
+    if (!near(at, end, () => last.some((c) => c.visible.has(at))) && !sight.sees(at)) {
       if (!sight.casts(at)) continue;
       shadowOnly.add(at);
       signature += 's';
@@ -108,48 +169,71 @@ function voxelTerrainCover(
   }
   return signature;
 }
+type VoxelChoice = {
+  keys: Set<string>;
+  sight: VoxelSight;
+  side: number;
+  near: VoxelNear;
+  selected: VoxelCover['selected'];
+  last: readonly VoxelCover[];
+  only?: VoxelCover;
+};
+/** Puts the bricks of one resident that the cover draws into it, and names them for the
+ * cover's signature. */
+function voxelResidentCover(
+  { tile, directory, placements, placed }: VoxelResident,
+  { keys, sight, side, near, selected, last, only }: VoxelChoice,
+  { visible, shadowOnly, views }: Pick<VoxelCover, 'visible' | 'shadowOnly' | 'views'>,
+) {
+  let signature = '';
+  if (tile && keys.has(regionalTileKey(0, tile.x, tile.z))) {
+    signature += '|' + tile.x + ',' + tile.z;
+    signature += voxelTerrainCover(directory, sight, visible, shadowOnly, near, last, only);
+  }
+  for (const [slot, transform] of (placements ?? []).entries()) {
+    const { eye, ahead, world } = voxelLocalView(transform, sight);
+    const seen = new Set<VoxelPoint>();
+    views.set(transform, { eye, ahead, visible: seen });
+    signature += JSON.stringify([eye, ahead]);
+    if (!selected.get(placed![slot]!.id)?.length) continue;
+    for (const [index, { at }] of directory.bricks.entries()) {
+      const [x, y, z] = world([at[0] * 16 + 8, at[1] * 16 + 8, at[2] * 16 + 8]);
+      const min: VoxelPoint = [x - 0.5, y - 0.5, z - 0.5];
+      const max: VoxelPoint = [x + 0.5, y + 0.5, z + 0.5];
+      const held = () => last.some((c) => !!c.views.get(transform)?.visible.has(at));
+      if (only && !only.views.get(transform)?.visible.has(at)) continue;
+      if (!near(min, max, held) && !sight.sees(min)) continue;
+      if (!voxelIntersects(keys, side, min, max)) continue;
+      seen.add(at);
+      signature += ':' + index;
+    }
+  }
+  return signature;
+}
 function voxelCover(
   residents: readonly VoxelResident[],
   keys: Set<string>,
   sight: VoxelSight,
   header: RegionalHeader,
   pins: ReadonlySet<string>,
-) {
+  last: readonly VoxelCover[] = [],
+  short = 0,
+): VoxelCover {
+  const near = voxelNear(residents, keys, sight, header, short);
+  const only = short === 3 ? last[0] : undefined;
   const visible = new Set<VoxelPoint>();
   const shadowOnly = new Set<VoxelPoint>();
-  const views = new Map<
-    DataView,
-    { eye: VoxelPoint; ahead: VoxelPoint | undefined; visible: Set<VoxelPoint> }
-  >();
+  const views: VoxelCover['views'] = new Map();
   let signature = JSON.stringify([sight.eye, sight.ahead, ...pins]);
-  const side = header.tileBlocks;
   const {
     fragments,
     selected,
     signature: parts,
-  } = voxelFragmentCover(residents, keys, sight, header);
+  } = voxelFragmentCover(residents, keys, sight, header, near, last);
   signature += parts;
-  for (const { tile, directory, placements, placed } of residents) {
-    if (tile && keys.has(regionalTileKey(0, tile.x, tile.z))) {
-      signature += '|' + tile.x + ',' + tile.z;
-      signature += voxelTerrainCover(directory, sight, visible, shadowOnly);
-    }
-    for (const [slot, transform] of (placements ?? []).entries()) {
-      const { eye, ahead, world } = voxelLocalView(transform, sight);
-      const seen = new Set<VoxelPoint>();
-      views.set(transform, { eye, ahead, visible: seen });
-      signature += JSON.stringify([eye, ahead]);
-      if (!selected.get(placed![slot]!.id)?.length) continue;
-      for (const [index, { at }] of directory.bricks.entries()) {
-        const [x, y, z] = world([at[0] * 16 + 8, at[1] * 16 + 8, at[2] * 16 + 8]);
-        const min: VoxelPoint = [x - 0.5, y - 0.5, z - 0.5];
-        if (!sight.sees(min) || !voxelIntersects(keys, side, min, [x + 0.5, y + 0.5, z + 0.5]))
-          continue;
-        seen.add(at);
-        signature += ':' + index;
-      }
-    }
-  }
+  const choice = { keys, sight, side: header.tileBlocks, near, selected, last, only };
+  for (const resident of residents)
+    signature += voxelResidentCover(resident, choice, { visible, shadowOnly, views });
   return {
     keys,
     pins,
@@ -169,7 +253,18 @@ function voxelIntersects(keys: Set<string>, side: number, min: VoxelPoint, max: 
       if (keys.has(regionalTileKey(0, x, z))) return true;
   return false;
 }
-type VoxelCover = ReturnType<typeof voxelCover>;
+interface VoxelCover {
+  keys: Set<string>;
+  pins: ReadonlySet<string>;
+  signature: string;
+  visible: Set<VoxelPoint>;
+  shadowOnly: Set<VoxelPoint>;
+  eye: VoxelPoint;
+  ahead?: VoxelPoint;
+  views: Map<DataView, { eye: VoxelPoint; ahead?: VoxelPoint; visible: Set<VoxelPoint> }>;
+  fragments: Map<RegionalFragment, RegionalPlacement[]>;
+  selected: Map<string, RegionalFragment[]>;
+}
 
 /** The trim the last cover drew for a resident. The next one builds only what changed. */
 const drawnTrims = new WeakMap<VoxelResident, ReadonlyMap<string, VoxelTrimSource | undefined>>();
@@ -318,5 +413,5 @@ async function openVoxelRegion(
     throw error;
   }
 }
-export { openVoxelRegion, voxelCover };
+export { openVoxelRegion, voxelCover, voxelHolds };
 export type { VoxelCover, VoxelSight };

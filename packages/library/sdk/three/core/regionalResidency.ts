@@ -14,6 +14,9 @@ export function regionalWait<T>(request: Promise<T>, signal: AbortSignal) {
   });
 }
 
+/** The residents in use leave no room for what is asked. */
+export class RegionalBudgetError extends Error {}
+
 interface RegionalEntry {
   readonly controller: AbortController;
   readonly pins: Set<AbortSignal>;
@@ -42,6 +45,10 @@ export class RegionalResidency {
 
   get bytes() {
     return this.used;
+  }
+
+  has(key: string) {
+    return this.entries.has(key);
   }
 
   /** Keep the decoded layer charged until the last consumer has copied its
@@ -104,7 +111,9 @@ export class RegionalResidency {
     if (this.closed) throw new Error('Disposed regional residency');
     this.trim(bytes);
     if (this.used + bytes > this.limit)
-      throw new Error('Regional dependency exceeds resident budget');
+      throw new RegionalBudgetError(
+        `Regional dependency of ${bytes} bytes exceeds the resident budget: ${this.used} of ${this.limit} bytes in use`,
+      );
     this.used += bytes;
   }
 
