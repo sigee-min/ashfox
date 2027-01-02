@@ -15,6 +15,13 @@ import {
 import { executeWorkerTask as executeModel } from '@ashfox/asset-build/entries/model';
 import type { AshfoxSettingsOverride } from '@ashfox/engine-core/exports/nonWorld';
 import { compileDirectoryWorkspace } from '@ashfox/engine-core/exports/workspace';
+import {
+  createDiskCache,
+  pruneDiskCache,
+  readCacheBinary,
+  writeCacheBinary,
+  writeCacheJson,
+} from '../../src/node/diskCache';
 import { planWorkspaceExecution } from '../../src/node/entryPlan';
 import { digest, json } from '../../src/shared/digest';
 import { fixture } from './support/cachefixture';
@@ -70,8 +77,22 @@ withTempDir('ashfox-cache-meta-', async (temp) => {
   const baseline = await compileNodeBundle(snapshot, TOOLCHAIN, undefined, options);
   const files = cacheFiles(buildDir);
   assert.ok(files.length >= 6, `expected populated cache, got ${files.length}`);
-  const warm = await compileNodeBundle(snapshot, TOOLCHAIN, undefined, options);
-  assertBundleParity(warm, baseline);
+  // The warm build is another checkout that names the same directory: paths are in no key.
+  const bytes = () => files.map((file) => digest(fs.readFileSync(file)));
+  const written = bytes();
+  const other = fixture(path.join(temp, 'elsewhere', 'checkout'), 'build');
+  process.env.ASHFOX_CACHE_DIR = buildDir;
+  const env = { sdk: options.sdk, settings: options.settings };
+  assertBundleParity(await compileNodeBundle(other, TOOLCHAIN, undefined, env), baseline);
+  delete process.env.ASHFOX_CACHE_DIR;
+  assert.deepEqual(cacheFiles(buildDir), files, 'a warm build in any checkout writes no entry');
+  assert.deepEqual(bytes(), written);
+  assert.equal(fs.existsSync(path.join(other.root, '.ashfox-cache')), false);
+  // A workspace with other content, planned into the same directory, replaces no entry.
+  const diverged = fixture(path.join(temp, 'diverged'), 'check');
+  const divergedCache = createDiskCache(diverged.root, TOOLCHAIN, options);
+  planWorkspaceExecution(diverged, divergedCache, [], options.settings);
+  assert.deepEqual(bytes(), written, 'another workspace replaces no entry');
 
   const output = path.join(snapshot.root, snapshot.config.build.directory);
   await withOutputLocks(snapshot, async () => {
@@ -102,43 +123,39 @@ withTempDir('ashfox-cache-meta-', async (temp) => {
     }
   });
 
-  // Checkouts that share one directory reuse each other's entries and remove only their own files.
+  // A second writer finishes the same entry while the first still holds its temporary file.
   {
-    const shared = path.join(temp, 'shared-cache');
-    const env = { sdk: options.sdk, settings: options.settings };
-    process.env.ASHFOX_CACHE_DIR = shared;
-    const other = fixture(path.join(temp, 'elsewhere', 'checkout'), 'build');
-    const builds = await Promise.all(
-      [snapshot, other].map((s) => compileNodeBundle(s, TOOLCHAIN, undefined, env)),
-    );
-    assertBundleParity(builds[1]!, baseline);
-    const kept = cacheFiles(shared);
-    const bytes = () => kept.map((file) => digest(fs.readFileSync(file)));
-    const before = bytes();
-    const diverged = fixture(path.join(temp, 'diverged'), 'check');
-    await compileNodeBundle(diverged, TOOLCHAIN, undefined, env);
-    assert.deepEqual(bytes(), before, 'another workspace replaces no entry');
-    const all = cacheFiles(shared);
-    const third = fixture(path.join(temp, 'third'), 'build');
-    assertBundleParity(await compileNodeBundle(third, TOOLCHAIN, undefined, env), baseline);
-    await compileNodeBundle(snapshot, TOOLCHAIN, undefined, env);
-    assert.deepEqual(cacheFiles(shared), all, 'a warm build in any checkout writes no entry');
-    assert.equal(fs.existsSync(path.join(third.root, '.ashfox-cache')), false);
+    const shared = createDiskCache(temp, TOOLCHAIN, { cacheDir: path.join(temp, 'writers') });
+    const blob = Buffer.alloc(8, 7);
+    const read = () =>
+      readCacheBinary(shared, 'entry', (meta): meta is string => typeof meta === 'string')?.meta;
+    let between: string | undefined;
+    const interrupted = {
+      path: 'blob',
+      byteLength: blob.byteLength,
+      get bytes() {
+        writeCacheBinary(shared, 'entry', 'second writer', [blob]);
+        between = read();
+        return blob;
+      },
+    };
+    writeCacheBinary(shared, 'entry', 'first', [interrupted]);
+    assert.deepEqual([between, read()], ['second writer', 'first']);
 
-    const named = ['notes.json', '.ashfox-tmp-1-live.part', '.ashfox-tmp-1-dead.part'].map((name) =>
-      path.join(shared, name),
-    );
-    for (const file of named) fs.writeFileSync(file, '{}');
-    fs.utimesSync(named[2]!, 0, 0);
+    // Pruning removes the cache's own files and abandoned temporaries, never another name.
+    writeCacheJson(shared, 'facts', {});
+    const [notes, live, dead] = ['notes.json', '.ashfox-tmp-1-a.part', '.ashfox-tmp-1-b.part'];
+    for (const name of [notes, live, dead])
+      fs.writeFileSync(path.join(shared.directory, name!), '{}');
+    fs.utimesSync(path.join(shared.directory, dead!), 0, 0);
     process.env.ASHFOX_CACHE_BUDGET_MB = '0';
-    await compileNodeBundle(snapshot, TOOLCHAIN, undefined, env);
+    pruneDiskCache(shared);
     delete process.env.ASHFOX_CACHE_BUDGET_MB;
-    assert.deepEqual(named.map(fs.existsSync), [true, true, false]);
-    assert.deepEqual(cacheFiles(shared), []);
+    assert.deepEqual(fs.readdirSync(shared.directory).sort(), [live, notes]);
 
     process.env.ASHFOX_CACHE_DIR = 'relative';
-    await assert.rejects(checkNodeSnapshot(diverged), { code: 'cache.directory' });
-    await checkNodeSnapshot(diverged, undefined, { noCache: true });
+    assert.throws(() => createDiskCache(temp, TOOLCHAIN), { code: 'cache.directory' });
+    assert.equal(createDiskCache(temp, TOOLCHAIN, { noCache: true }).enabled, false);
     delete process.env.ASHFOX_CACHE_DIR;
   }
 
