@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import * as regional from '../../src/compiler/world/regional';
+import { roadOf } from '../../src/compiler/world/regional/roadGraph';
 import { registerTest } from '../support/pending';
 import { checkTown, inputOf, tilesOf, TOWN, room, cellsOf } from '../support/regionalplan';
 
@@ -30,25 +31,47 @@ const ofRule = (rule: string, from: readonly regional.PlacedObject[]) =>
   from.filter(({ id }) => id.startsWith(`edge:${rule}:`));
 const tileOf = (x: number, z: number) => `${Math.floor(x / 32)},${Math.floor(z / 32)}`;
 
+/** A lit world: its tiles and road lights in id order, which keep their distance. */
+const lit = (blocks: string, over: object = {}, preset = 'flat', size = 64) => {
+  const input = inputOf(1, blocks, { preset, size, bare: true });
+  const [kit, ...rest] = input.packs;
+  const beam = { ...kit!.content.beam!, ...over } as unknown as { separation: number };
+  const packs = [{ ...kit!, content: { ...kit!.content, beam } }, ...rest] as typeof input.packs;
+  const result = regional.planRegionalWorld({ ...input, packs });
+  assert.ok(result.ok, result.ok ? '' : result.error.message);
+  const tiles = tilesOf(result.plan);
+  const lamps = tiles.flatMap((t) => t.objects).filter((o) => o.id.startsWith('light:'));
+  lamps.sort((a, b) => (a.id < b.id ? -1 : 1));
+  for (const [at, { origin: a }] of lamps.entries())
+    for (const { origin: b, id } of lamps.slice(at + 1))
+      assert.ok(Math.hypot(a.x - b.x, a.z - b.z) >= beam.separation, `${id} crowds`);
+  return { tiles, lamps, warnings: result.plan.warnings };
+};
+/** A zone with a lit street between two squares. */
+const road = (id: string, x: number, width: number, a: number[], b: number[]) =>
+  `zone ${id} { on = ground; scale = small; density = k.outer; size = (${width}b, 48b); at = (${x}b, 0b); frame = terrain; loops = 0; civic = ${id}a; walk_width = 2; walk_surface = k.paving; }
+  plaza ${id}a { in = ${id}; size = (3b, 3b); at = (${a[0]}b, ${a[1]}b); frame = zone; tolerance = 4b; style = k.yard; }
+  plaza ${id}b { in = ${id}; size = (3b, 3b); at = (${b[0]}b, ${b[1]}b); frame = zone; tolerance = 4b; style = k.yard; }
+  path ${id}p { in = ${id}; rank = local; street = k.lit; surface = k.paving; from = ${id}a; to = ${id}b; }`;
+const pinAt = (id: number, x: number, y: number, z: number) =>
+  `at p${id} { use = k.post; position = (${x}b, ${y / 2}b, ${z}b); facing = west; mount = floor; }`;
+
 const cases: readonly (() => void)[] = [
   () => checkTown(4),
-  // A way that has to cross water needs the pier its path permits; the deck shows that surface.
+  // A way that has to cross water needs the pier its path permits; the deck shows that surface,
+  // and a lit one has a lamp at each end of the deck and none on it.
   () => {
-    const crossing = () => {
-      const res = regional.planRegionalWorld(
-        inputOf(1, STRAIT.replace('to = b;', 'to = b; pier = k.coped;'), {
-          preset: 'strait',
-          size: 64,
-          bare: true,
-        }),
-      );
-      assert.ok(res.ok);
-      return tilesOf(res.plan).flatMap((tile) => tile.ground);
-    };
-    const laidOver = crossing();
-    assert.deepEqual(crossing(), laidOver);
+    const over = STRAIT.replace('to = b;', 'to = b; pier = k.coped;').replace('k.lane', 'k.lit');
+    const { tiles, lamps } = lit(over, {}, 'strait');
+    const laidOver = tiles.flatMap((tile) => tile.ground);
+    assert.deepEqual(lit(over, {}, 'strait').tiles, tiles);
     const deck = laidOver.filter((cell) => cell.surface === 'bridge');
     assert.ok(deck.length > 0 && deck.every((cell) => cell.paving?.endsWith('coped')), 'no deck');
+    const span = deck.map(({ x }) => x);
+    const beyond = (end: number, way: number) =>
+      lamps.some(({ origin: { x } }) => (x - end) * way > 0 && (x - end) * way <= 6);
+    assert.ok(beyond(Math.min(...span), -1) && beyond(Math.max(...span), 1), 'a dark deck end');
+    assert.ok(lamps.every(({ origin }) => !deck.some((c) => c.x === origin.x && c.z === origin.z)));
   },
   // What a street and a square carry stands beside them, and a run ends in a post.
   () => {
@@ -283,6 +306,79 @@ const cases: readonly (() => void)[] = [
     }
     assert.deepEqual([turns.size, over > 0, seam > 0], [4, true, true], 'turns, corners, seam');
     assert.ok(by > 0, 'nothing with an arm stands by a street');
+  },
+  // Road lights at a T on a slope: by the way, never floating, in any source order.
+  () => {
+    const main = road('q', 0, 56, [-23, 0], [23, 0]);
+    const stem = `plaza c { in = q; size = (3b, 3b); at = (0b, 20b); frame = zone; tolerance = 4b; style = k.yard; }
+      path stem { in = q; rank = local; street = k.lit; surface = k.paving; from = c; to = qp; }`;
+    const plan = (source = `${main} ${stem}`, over = {}) => lit(source, over, 'slope');
+    const { tiles, lamps } = plan();
+    assert.deepEqual(plan(`${stem} ${main}`).lamps, lamps, 'the source order moved a lamp');
+    const rural = plan(undefined, { spacing: undefined }).lamps.map(({ id }) => id);
+    assert.ok(rural.length < lamps.length, 'a long run is not divided');
+    assert.ok(
+      rural.every((id) => lamps.some((l) => l.id === id)),
+      'moved',
+    );
+    const cells = tiles.flatMap((t) => t.ground);
+    const ground = new Map(cells.map((c) => [`${c.x},${c.z}`, c]));
+    const tall = new Map(
+      tiles.flatMap(({ terrain: { minX, minZ, tileBlocks: n }, heights }) =>
+        Array.from(heights, (h, i) => [`${minX + (i % n)},${minZ + Math.floor(i / n)}`, h]),
+      ),
+    );
+    const way = cells.filter((c) => /street|junction|crossing/.test(c.surface));
+    for (const { origin: o, id } of lamps) {
+      const off = Math.min(...way.map((c) => Math.max(Math.abs(c.x - o.x), Math.abs(c.z - o.z))));
+      assert.ok(off === 1 || off === 2, `${id} is ${off} off the way`);
+      assert.ok(!around(o).some((key) => ground.get(key)?.shape === 'stair'), `${id} by a stair`);
+      assert.equal(tall.get(`${o.x},${o.z}`), o.y, `${id} floats or is buried`);
+    }
+    const quarters = lamps
+      .filter(({ origin: o }) => Math.hypot(o.x, o.z) <= 9)
+      .map(({ origin: o }) => `${o.x > 0},${o.z > 0}`);
+    assert.equal(new Set(quarters).size, 4, `quarters ${quarters}`);
+    const onStone = lamps.map(({ origin: o }) => ground.get(`${o.x},${o.z}`)?.paving);
+    assert.ok(onStone.join().includes('wall'), 'no plinth');
+    const { x, y, z } = lamps.find((_, at) => !onStone[at]?.endsWith('wall'))!.origin;
+    const moved = plan(`${main} ${stem} ${pinAt(0, x, y, z)}`).lamps;
+    assert.ok(
+      moved.every(({ origin: o }) => o.x !== x || o.z !== z),
+      'taken',
+    );
+  },
+  // Streets on both sides of a zone seam share one spacing, whichever zone is stated first.
+  () => {
+    const zones = [road('w', -12, 24, [9, -20], [9, 20]), road('e', 12, 24, [-9, -20], [-9, 20])];
+    const order = (of: string[]) => lit(of.join(' '), { separation: 9 }).lamps.map((l) => l.id);
+    const lamps = order(zones);
+    assert.ok(lamps[0]!.includes(':-') && lamps.some((id) => /:\d+:/.test(id)), 'one side is dark');
+    assert.deepEqual(order([...zones].reverse()), lamps, 'the zone order moved a lamp');
+  },
+  // Runs divide by ceil(length / 26): none up to 26, one, then two.
+  () => {
+    const row = (gap: number, more = '') => {
+      const west = -(gap >> 1);
+      const source = `${road('q', 0, 80, [west, 0], [gap + west, 0])} ${more}`;
+      return lit(source, { spacing: 26 }, 'flat', 96);
+    };
+    const counts = [30, 31, 56, 57].map((gap) => row(gap).lamps.length);
+    assert.deepEqual(counts, [2, 3, 3, 4]);
+    const open = row(31).lamps;
+    const pins = [-2, 1, 4].map((x, i) => pinAt(i, x, open[0]!.origin.y, -2));
+    const blocked = row(31, pins.join(' '));
+    assert.deepEqual(blocked.lamps, [open[0], open[1]]);
+    assert.ok(blocked.warnings.some(({ code }) => code === 'light.omitted'));
+  },
+  // Where a street with lamps runs on without them, one anchor marks the mouth on the lit side.
+  () => {
+    const cells = (x: number) => Array.from({ length: 11 }, (_, i) => ({ x: x + i, z: 0 }));
+    const line = (light: string | undefined, x: number) => ({ zone: 0, light, cells: cells(x) });
+    const lines = [line(undefined, 10), line('city', 0)];
+    const { anchors } = roadOf(lines, new Map(), (light) => light === 'city');
+    const marked = anchors.map(({ node }) => `${node.x} ${node.light}`);
+    assert.deepEqual(marked, ['0 city', '10 city', '20 undefined']);
   },
   // Refused worlds: unbridged water, crowded square, blocked/shore/attic doors, cramped/invalid/full zones.
   () => {

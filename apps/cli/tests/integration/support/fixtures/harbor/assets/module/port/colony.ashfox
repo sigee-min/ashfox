@@ -69,11 +69,11 @@ module colony {
     at = [curb]; side = both; density = 1; order = even; attach = ground; clear = 0b;
     item bench { use = seat; weight = 1; }
     item tank { use = tank; weight = 2; }
-    item bollard { use = edges.marker; weight = 1; }
+    item bollard { use = marker; weight = 1; }
   }
   export edge canisters {
     at = [curb]; side = water; density = 0.3; group = (2, 3); order = even; attach = ground; clear = 0b;
-    item bollard { use = edges.marker; weight = 1; }
+    item bollard { use = marker; weight = 1; }
     item tank { use = tank; weight = 2; }
   }
   export edge guard {
@@ -186,6 +186,7 @@ module colony {
     plinth = 2b; foundation = cliffs; vines = [];
   }
 
+  export prop marker = "std/asset/street/modern_bollard";
   export prop crate = "std/asset/furniture/spruce_crate";
   export prop seat = "std/asset/street/modern_bench";
   export prop panel = "../../models/dock_rail.ashfox";

@@ -545,6 +545,18 @@ What stands along a street: slots, spacing, clearance and props.
 | `from` | `{"kind":"enum","values":["foot","top"]}` | true | — | Of attach = wall: where on the wall it starts. |
 | `reach` | `{"kind":"vec2","unit":"block","min":0,"max":64}` | true | — | Of attach = wall: how far it grows from its start. |
 
+### `export_light`
+
+A road light for street.lights, square.center and at.use: its model and where the planner may stand it.
+
+| Field | Type and constraints | Optional | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `spacing` | `{"kind":"number","integer":true,"unit":"block","min":1,"max":256}` | true | — | Urban: most distance between lamps along a run; left out, anchors only. |
+| `separation` | `{"kind":"number","integer":true,"unit":"block","min":1,"max":64}` | false | — | Least distance to any other road light. |
+| `clear` | `{"kind":"number","integer":true,"unit":"block","min":0,"max":8}` | false | — | Free cells round the foot: walks, door views and other things. |
+| `rise` | `{"kind":"number","unit":"block","min":0,"max":1}` | false | — | Most the ground round the foot may differ; a difference takes a plinth. |
+| `plinth` | `{"kind":"ref","target":"export"}` | false | — | Surface of the one-block plinth on a slope. |
+
 ### `export_look`
 
 export look name { preset = sunlit_voxel; ... }. A look block (preset, sun, fog, clouds, weather) for world look.
@@ -598,6 +610,7 @@ A class of streets for path.street: widths, section, steps, ends and edges.
 | `stair` | `{"kind":"ref","target":"export"}` | false | — | Surface of stairs and half steps. |
 | `edges` | `{"kind":"ref","target":"export"}` | true | — | What stands along the street. |
 | `lot_edge` | `{"kind":"ref","target":"export"}` | true | — | What closes the front of a lot, such as a hedge or a wall. |
+| `lights` | `{"kind":"ref","target":"export"}` | true | — | Road lights at junctions, entrances and, with a spacing, between. |
 
 ### `export_structure`
 

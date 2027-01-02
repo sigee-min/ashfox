@@ -12,7 +12,6 @@ module garden {
   export prop maple_autumn = trees.maple_autumn;
   export prop maple_park = trees.maple_park;
   export prop sakura_graceful = trees.sakura_graceful;
-  export prop cross_lamp = "std/asset/street/cross_lamp";
   export prop post = "std/asset/street/post";
   export prop rail = "std/asset/street/rail";
   export prop street_tree = "std/asset/street/urban_street_tree";

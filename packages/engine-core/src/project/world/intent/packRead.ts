@@ -182,7 +182,10 @@ const readOwnExport = (cursor: Cursor): OwnExport | null => {
     return null;
   }
   const file = current(cursor).kind === 'string' ? consume(cursor).value : undefined;
-  if (direct || (file !== undefined && kind.value === 'structure' && isSymbol(cursor, '{'))) {
+  if (
+    direct ||
+    (file !== undefined && ['structure', 'light'].includes(kind.value) && isSymbol(cursor, '{'))
+  ) {
     consume(cursor);
     if (kind.value === 'district') {
       const { body, span } = parseDistrict(cursor, name, start);
@@ -642,7 +645,7 @@ const addSurface = <G extends WorldSolvedStructure>(state: ReadState<G>, body: P
   addExport(state, 'surface', body.name, body.span, content);
 };
 
-type KitKind = 'curve' | 'street' | 'edge' | 'square';
+type KitKind = 'curve' | 'street' | 'edge' | 'square' | 'light';
 
 /** What a table cannot say of one record: how its values must agree with each other. */
 const KIT_CHECKS: Readonly<
@@ -692,19 +695,22 @@ const KIT_CHECKS: Readonly<
       ? undefined
       : 'states from and reach exactly when attach = wall';
   },
+  light: () => undefined,
   square: ({ center, bypass }) =>
     (center === undefined) === (bypass === undefined)
       ? undefined
       : 'states bypass exactly when it has a center',
 };
 
-/** A curve, street, edge or square: its fields and blocks, with the references followed. */
+/** A curve, street, edge, square or light: its fields and blocks, with the references followed. */
 const addKit = <G extends WorldSolvedStructure>(
   state: ReadState<G>,
   kind: KitKind,
   body: ParsedBody,
+  /** The model of a light. */
+  object?: string,
 ) => {
-  const used = new Set([state.path]);
+  const used = new Set(object ? [state.path, object] : [state.path]);
   const record = (table: keyof typeof WORLD_PACK_TABLE, block: ParsedBlock) => {
     const values = resolvePackFields(state, table, block);
     return { ...values, ...followRefs(state, table, values, used) };
@@ -725,7 +731,7 @@ const addKit = <G extends WorldSolvedStructure>(
     state.fail(`world.invalid-${kind}`, msg, body.span, 'Make the values of the block agree.');
   }
   const sources: readonly string[] = [...used];
-  const content = { kind, sources, ...values } as WorldPackContent<G>;
+  const content = { kind, sources, ...values, ...(object && { object }) } as WorldPackContent<G>;
   addExport(state, kind, body.name, body.span, content);
 };
 
@@ -792,6 +798,10 @@ const readFileExport = <G extends WorldSolvedStructure>(
   const target = readTarget(state, file!, files, span);
   if (!target) return;
   const sources = [target];
+  if (kind === 'light') {
+    addKit(state, kind, body ?? { name, span, fields: {}, children: [] }, target);
+    return;
+  }
   if (kind !== 'structure') {
     const content = { kind: kind as 'prop' | 'actor', sources, object: target };
     addExport(state, kind, name, span, content);

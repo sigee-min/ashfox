@@ -3,12 +3,25 @@ module edges {
   import "std/world/prop/garden" as garden;
   import "std/world/prop/countryside" as country;
   import "std/world/block/vegetation" as herbs;
+  import "std/world/surface/masonry" as paving;
 
   export prop bracket = "std/asset/street/wall_lantern";
-  export prop arm_post = "std/asset/street/arm_post";
-  export prop light = "std/asset/street/modern_streetlight";
-  export prop marker = "std/asset/street/modern_bollard";
   export prop board = "std/asset/notice_board";
+
+  // Road lights. A spacing divides the runs of a street; without one they stand at junctions and
+  // entrances only.
+  export light city = "std/asset/street/modern_streetlight" {
+    spacing = 26b; separation = 6b; clear = 1b; rise = 1b; plinth = paving.kerb;
+  }
+  export light lantern = "std/asset/prop/village_lantern" {
+    spacing = 26b; separation = 6b; clear = 1b; rise = 1b; plinth = paving.kerb;
+  }
+  export light waymark = "std/asset/prop/village_lantern" {
+    separation = 6b; clear = 1b; rise = 1b; plinth = paving.kerb;
+  }
+  export light crossroads = "std/asset/street/cross_lamp" {
+    separation = 6b; clear = 1b; rise = 1b; plinth = paving.kerb;
+  }
 
   export edge rails {
     at = [drop, stair]; side = both; density = 1;
@@ -66,19 +79,6 @@ module edges {
     item lantern { use = bracket; weight = 1; }
   }
 
-  export edge stair_lights {
-    at = [stair]; side = alternate; spacing = (14b, 18b);
-    order = even; attach = ground; clear = 1b;
-    item lamp { use = arm_post; weight = 1; }
-  }
-
-  // A corner is a single station, so use a share of corners rather than a run length.
-  export edge corner_lights {
-    at = [corner]; side = both; density = 0.0625;
-    order = even; attach = ground; clear = 1b;
-    item lamp { use = arm_post; weight = 1; }
-  }
-
   export edge crowns {
     at = [verge]; side = alternate; spacing = (7b, 12b);
     order = mixed; attach = ground; clear = 2b;
@@ -108,36 +108,6 @@ module edges {
     item avenue_tree { use = garden.street_tree; weight = 6; }
     item maple_autumn { use = garden.maple_autumn; weight = 1; }
     item pink { use = garden.sakura_graceful; weight = 1; }
-  }
-
-  export edge city_lights {
-    at = [curb]; side = alternate; spacing = (18b, 18b);
-    order = even; attach = ground; clear = 1b;
-    item light { use = light; weight = 1; }
-  }
-
-  export edge hill_lights {
-    at = [verge]; side = alternate; spacing = (18b, 18b);
-    order = even; attach = ground; clear = 1b;
-    item light { use = light; weight = 1; }
-  }
-
-  export edge lane_lights {
-    at = [verge]; side = alternate; spacing = (20b, 24b);
-    order = even; attach = ground; clear = 1b;
-    item lantern { use = country.lantern; weight = 1; }
-  }
-
-  export edge quay_lights {
-    at = [curb]; side = land; spacing = (12b, 16b);
-    order = even; attach = ground; clear = 1b;
-    item lantern { use = country.lantern; weight = 1; }
-  }
-
-  export edge corners {
-    at = [corner]; side = both; density = 1;
-    order = even; attach = ground; clear = 0b;
-    item marker { use = marker; weight = 1; }
   }
 
   export edge border {

@@ -22,7 +22,8 @@ import {
   type RegionalPlan,
   type RegionalResult,
 } from './types';
-import { planZone, type ZoneStats } from './zone';
+import { lightZones } from './roadLights';
+import { dressZone, layZone, type ZoneStats } from './zone';
 
 /** The weather of the look and the sound rules of the audio, where the world names them. */
 const factsOf = ({ intent: { look, audio, span }, packs }: RegionalInput) => ({
@@ -163,11 +164,22 @@ export const planRegionalWorld = (input: RegionalInput): RegionalResult => {
     const zoneOrder = [...input.intent.zones].sort((a, b) => (a.symbol < b.symbol ? -1 : 1));
     const flyers: Flyer[] = [];
     const heard: RegionalPlan['warnings'][number][] = [];
-    for (const zone of ordered(zoneOrder, input.intent.places)) {
-      const planned = planZone(input, terrain, zone, zones, stats);
+    const sited = zones.length;
+    const laid = ordered(zoneOrder, input.intent.places).map((zone) => {
+      const planned = layZone(input, terrain, zone, zones, stats);
       zones.push(planned.zone);
       flyers.push(...planned.flyers);
       heard.push(...planned.warnings);
+      return planned;
+    });
+    const lit = lightZones(input, zones.slice(0, sited), laid);
+    zones.splice(sited, laid.length, ...lit.laid.map(({ zone }) => zone));
+    heard.push(...lit.warnings);
+    for (const [at, planned] of lit.laid.entries()) {
+      const others = zones.filter((_, other) => other !== sited + at);
+      const dressed = dressZone(input, planned, others);
+      zones[sited + at] = dressed.zone;
+      heard.push(...dressed.warnings);
     }
     const flights = planFlights(terrain, zones, flyers);
     const grids = new Map(structureSources(input).map(([id, { grid }]) => [id, grid]));

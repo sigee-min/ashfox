@@ -531,20 +531,21 @@ path는 길입니다.
 월드는 참조를 `별칭.이름`으로 적습니다.
 팩 안에서 `별칭.이름`은 가져온 것이고, 이름만 적으면 같은 팩의 것입니다: `top = lawn;`.
 
-| 내보내기         | 내용                             | 쓰는 곳           |
-| ---------------- | -------------------------------- | ----------------- |
-| `terrain`        | 땅 높이, 바다, landform, 지표    | `terrain.preset`  |
-| `terrain_source` | priority 없는 월드의 지형 하나   | `terrain.source`  |
-| `surface`        | 포장과 땅에 쓰는 블록 배합       | path, 길, 지형    |
-| `curve`          | 거리별로 채우는 길가의 비율      | `zone.density`    |
-| `street`         | 길 등급: 단면, 오르막, 계단, 끝  | `path.street`     |
-| `edge`           | 길이나 광장 가장자리에 서는 것   | 길, 광장          |
-| `square`         | 광장의 바닥, 테두리, 가운데      | `plaza.style`, 길 |
-| `structure`      | 복셀 건물                        | `place.use`       |
-| `prop`           | 움직이지 않는 사물: 등, 배, 나무 | `populate.use`    |
-| `actor`          | 움직이는 것: 사람, 동물, 탈것    | `populate.use`    |
-| `look`           | 하늘, 해, 안개, 구름, 날씨       | `world.look`      |
-| `audio`          | 환경음 규칙                      | `world.audio`     |
+| 내보내기         | 내용                             | 쓰는 곳               |
+| ---------------- | -------------------------------- | --------------------- |
+| `terrain`        | 땅 높이, 바다, landform, 지표    | `terrain.preset`      |
+| `terrain_source` | priority 없는 월드의 지형 하나   | `terrain.source`      |
+| `surface`        | 포장과 땅에 쓰는 블록 배합       | path, 길, 지형        |
+| `curve`          | 거리별로 채우는 길가의 비율      | `zone.density`        |
+| `street`         | 길 등급: 단면, 오르막, 계단, 끝  | `path.street`         |
+| `edge`           | 길이나 광장 가장자리에 서는 것   | 길, 광장              |
+| `light`          | 도로 조명과 그 배치 방침         | `street.lights`, `at` |
+| `square`         | 광장의 바닥, 테두리, 가운데      | `plaza.style`, 길     |
+| `structure`      | 복셀 건물                        | `place.use`           |
+| `prop`           | 움직이지 않는 사물: 등, 배, 나무 | `populate.use`        |
+| `actor`          | 움직이는 것: 사람, 동물, 탈것    | `populate.use`        |
+| `look`           | 하늘, 해, 안개, 구름, 날씨       | `world.look`          |
+| `audio`          | 환경음 규칙                      | `world.audio`         |
 
 팩은 다른 팩의 내보내기를 그대로 다시 내보낼 수 있습니다: `export <kind> <name> = alias.name;`.
 
@@ -555,7 +556,7 @@ std 팩은 `std/world/` 아래에 있습니다.
 | `terrain/landscapes` | `green_coast`, `open_plain`, `meadow`, `earth`, `rock`, `beach`, `pebble_bed`                                                              |
 | `surface/paths`      | `country_lane`, `paved_street`, `stone_quay`                                                                                               |
 | `surface/terrain`    | `GrassTopSurface`, `DirtSurface`, `BeachSandSurface` 같은 지표 텍스처                                                                      |
-| `prop/countryside`   | `lantern`, `bench`, `crate`, `barrel`, `sacks`, `boulder`, `oak`, `birch`, `fruit_tree`, `pine`, `spruce`                                  |
+| `prop/countryside`   | `bench`, `crate`, `barrel`, `sacks`, `boulder`, `oak`, `birch`, `fruit_tree`, `pine`, `spruce`                                             |
 | `block/vegetation`   | `short_grass`, `medium_grass`, `tall_grass`, `wildflowers`, `flower_border`, `silver_grass`, `ferns`, `reeds`, `dry_grass`, `alpine_grass` |
 | `actor/folk`         | `villager`, `sheep`, `seabirds`                                                                                                            |
 | `audio/beds`         | `sea_coast`                                                                                                                                |
@@ -619,6 +620,32 @@ export street market_lane {
   ...
 }
 ```
+
+### light
+
+길의 `lights`는 `light` 하나를 가리킵니다. 플래너는 모든 zone의 등을 한 번에 세웁니다. 이미 서 있는
+조명을 먼저 두고, 교차로(네 사분면에 하나씩, T자도 같습니다)와 진입부(막다른 끝, 광장과 다리의 어귀,
+`spacing`이 있는 길이 `spacing` 없는 길이나 다른 `light`의 길로 이어지는 곳)를 세운 뒤, 그 사이 구간을
+채웁니다. `spacing`보다 긴 구간은 고르게 나누고 좌우를 번갈아 세웁니다. `spacing`이 없으면 교차로와
+진입부에만 등이 섭니다.
+
+등은 길 가장자리에 가장 가까운 허용 칸에 서며, 길에서 두 칸을 넘지 않습니다. 같은 거리에서는 평지가
+받침보다 먼저입니다.
+
+```text
+export light town = "std/asset/street/modern_streetlight" {
+  spacing = 26b; separation = 6b; clear = 1b; rise = 1b; plinth = paving.kerb;
+}
+```
+
+- `separation`: 다른 도로 조명까지의 최소 거리입니다.
+- `clear`: 밑동과 보행로, 다른 사물 사이의 빈 칸입니다. 밑동은 문 앞이나 교차로의 시야에 놓이지
+  않습니다.
+- `rise`: 밑동 주변 지면의 허용 높이차입니다. 높이차가 조금이라도 있으면 등은 `plinth`로 포장한 한
+  블록 받침 위에 섭니다. 더 가파른 땅, 계단, 물에는 세우지 않습니다.
+
+그 거리 안에 세울 수 있는 곳이 없으면 등을 빼고, 빌드는 `light.omitted`로 알립니다. `edge`는 `light`를 받지
+않습니다. `square.center`와 `at`은 가리킬 수 있고, 그 등은 계획된 등과 거리를 둡니다.
 
 ### actor
 

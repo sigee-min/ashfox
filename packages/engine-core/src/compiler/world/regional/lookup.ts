@@ -75,7 +75,19 @@ export const edgeOf = (
   return { name, ...contentOf(packs, ref, 'edge', span) };
 };
 
-/** The id and the file of a prop that an edge rule or a square sets. */
+/** The policy of a road light and the id its lamps carry. */
+export const lightOf = (
+  packs: readonly RegionalPack[],
+  { path, name }: WorldContentRef,
+  span: SourceSpan,
+) => {
+  const pack = packs.find((entry) => entry.module.path === path);
+  const id = pack?.module.exports.find((item) => item.name === name)?.id ?? name;
+  const ref = { kind: 'light' as const, alias: '', packPath: path, name, id };
+  return { ...contentOf(packs, ref, 'light', span), id };
+};
+
+/** The id and the file of a prop or light that an edge rule or a square sets. */
 export const propOf = (
   packs: readonly RegionalPack[],
   { path, name }: WorldContentRef,
@@ -86,8 +98,9 @@ export const propOf = (
     ?.module.exports.find((item) => item.name === name);
   if (entry?.kind === 'block') return { id: entry.id };
   const id = entry?.id ?? name;
-  const ref = { kind: 'prop' as const, alias: '', packPath: path, name, id };
-  return { id, file: contentOf(packs, ref, 'prop', span).object };
+  const kind = entry?.kind === 'light' ? 'light' : 'prop';
+  const ref = { kind, alias: '', packPath: path, name, id } as const;
+  return { id, file: contentOf(packs, ref, kind, span).object };
 };
 
 /**
@@ -100,6 +113,7 @@ export const sectionOf = (
 ) => {
   const street = contentOf(packs, ref, 'street', span);
   const { shoulder, sidewalk, verge, waterfront, end, junction_square: hub } = street;
+  const lights = street.lights && lightOf(packs, street.lights, span);
   const surface = (at?: WorldContentRef) => at && surfaceOf(packs, at, span);
   return {
     surfaces: {
@@ -115,7 +129,9 @@ export const sectionOf = (
       quay: surface(waterfront?.surface),
       face: surface(waterfront?.wall),
       coping: surface(waterfront?.coping),
+      plinth: surface(lights?.plinth),
     },
+    lights,
     end: squareOf(packs, end.square, span),
     junction: hub && squareOf(packs, hub.square, span),
     bands: street.bands.map(({ offset, width, surface: at }) => ({

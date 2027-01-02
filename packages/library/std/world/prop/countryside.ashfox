@@ -1,7 +1,6 @@
 ashfox 1
 // Things of villages, farms and woods for populate.use.
 module countryside {
-  export prop lantern = "std/asset/prop/village_lantern";
   export prop bench = "std/asset/furniture/oak_bench";
   export prop crate = "std/asset/furniture/spruce_crate";
   export prop barrel = "std/asset/furniture/barrel";

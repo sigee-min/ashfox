@@ -147,7 +147,7 @@ export const worldDeclarations = (): readonly RegisteredSchema[] => {
     return declaration(`export_${kind}`, `${form}. ${help}`, table, forms[0]!, true);
   });
   // A street kit: each export with the blocks its body takes.
-  const kit = (['curve', 'street', 'edge', 'square'] as const).flatMap((kind) => {
+  const kit = (['curve', 'street', 'edge', 'light', 'square'] as const).flatMap((kind) => {
     const { help } = WORLD_PACK_KINDS[kind];
     const own = pack(`export_${kind}`, help, WORLD_PACK_TABLE[kind], `export ${kind} name`);
     const children = Object.entries(WORLD_PACK_BODIES[kind]).map(([word, many]) => {

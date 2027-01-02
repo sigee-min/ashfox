@@ -91,6 +91,11 @@ export const WORLD_PACK_KINDS: Readonly<Record<WorldPackKind, WorldPackKindRule>
     forms: ['export edge <name> { ... }'],
     help: 'What stands along a street: slots, spacing, clearance and props.',
   },
+  light: {
+    files: ['model', 'structure'],
+    forms: ['export light <name> = "./lamp.ashfox" { separation = 8b; ... plinth = alias.name; }'],
+    help: 'A road light for street.lights, square.center and at.use: its model and where the planner may stand it.',
+  },
   square: {
     forms: ['export square <name> { ... }'],
     help: 'The frame of a square for plaza.style and for the ends and junctions of streets.',
@@ -120,6 +125,7 @@ export const WORLD_PACK_BODIES = deepFreeze({
     junction_square: 'optional',
   },
   edge: { item: 'some' },
+  light: {},
   square: { ring: 'any' },
 } as const);
 
@@ -337,6 +343,11 @@ export const WORLD_PACK_TABLE = deepFreeze({
       help: 'What stands along the street.',
     },
     lot_edge: linked('edge', 'What closes the front of a lot, such as a hedge or a wall.', false),
+    lights: linked(
+      'light',
+      'Road lights at junctions, entrances and, with a spacing, between.',
+      false,
+    ),
   },
   profile: {
     distance: {
@@ -491,7 +502,7 @@ export const WORLD_PACK_TABLE = deepFreeze({
     field: paved('Surface inside the rings.'),
     center: {
       valueKind: 'ref',
-      packRefs: ['prop'],
+      packRefs: ['prop', 'light'],
       files: ['model', 'structure'],
       help: 'One object in the middle.',
     },
@@ -510,6 +521,19 @@ export const WORLD_PACK_TABLE = deepFreeze({
       required: false,
       needs: ['edges'],
     },
+  },
+  light: {
+    spacing: {
+      ...count(1, 256, 'Urban: most distance between lamps along a run; left out, anchors only.'),
+      required: false,
+    },
+    separation: count(1, 64, 'Least distance to any other road light.'),
+    clear: count(0, 8, 'Free cells round the foot: walks, door views and other things.'),
+    rise: {
+      ...ratio(0, 1, 'Most the ground round the foot may differ; a difference takes a plinth.'),
+      units: ['block'],
+    },
+    plinth: paved('Surface of the one-block plinth on a slope.'),
   },
   audio: {},
   rule: {
