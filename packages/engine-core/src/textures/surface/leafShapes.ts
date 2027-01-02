@@ -1,7 +1,6 @@
-import { clamp01 } from '@ashfox/internal-contracts';
 import type { RecordEntry } from '../../project/stdlib/records';
 
-export type LeafShapeKind = RecordEntry<'leaf_cluster'>['value']['shape'];
+type LeafShapeKind = RecordEntry<'leaf_cluster'>['value']['shape'];
 
 interface BladeSample {
   inside: boolean;
@@ -32,7 +31,12 @@ const writeAxial = (
   out.edge = edgeRaw < 0 ? 0 : edgeRaw > 1 ? 1 : edgeRaw;
   out.cross = v / halfWidth;
   out.along = u;
-  out.vein = midrib + Math.sin((u * 7.5 - av * 3.2) * Math.PI) * 0.24 * (1 - midrib) * veinScale;
+  out.vein =
+    midrib +
+    Math.pow(Math.max(0, Math.cos((u * 8 - av * 1.35) * Math.PI)), 6) *
+      0.5 *
+      (1 - midrib) *
+      veinScale;
   return out;
 };
 
@@ -58,13 +62,20 @@ const writePolar = (out: BladeSample, u: number, v: number, isBlossom: boolean):
   return out;
 };
 
-const writeNeedle = (out: BladeSample, u: number, v: number, density: number): BladeSample => {
+const writeNeedle = (
+  out: BladeSample,
+  u: number,
+  v: number,
+  density: number,
+  pairs = 8.5,
+  sweep = 2.3,
+): BladeSample => {
   const av = v < 0 ? -v : v;
   if (u < 0 || u > 1 || av > 1) return writeMiss(out);
-  const stem = av < 0.1 && u < 0.92;
+  const stem = av < 0.13 && u < 0.98;
   const env = Math.sin(Math.pow(u, 0.58) * Math.PI) * 0.94 + 0.06;
   if (av > env) return writeMiss(out);
-  const splay = u * 16.5 - av * 3.6;
+  const splay = u * pairs - av * sweep;
   const tooth = Math.abs(splay - Math.round(splay));
   const nw = density + (1 - av / (env > 0.12 ? env : 0.12)) * 0.14;
   if (!stem && tooth > nw) return writeMiss(out);
@@ -74,36 +85,6 @@ const writeNeedle = (out: BladeSample, u: number, v: number, density: number): B
   out.cross = Math.sign(v) * (av / (env > 0.12 ? env : 0.12));
   out.along = u;
   out.vein = stem ? 0.85 : 0.32;
-  return out;
-};
-
-const writeFrond = (
-  out: BladeSample,
-  u: number,
-  v: number,
-  freq: number,
-  wr: number,
-): BladeSample => {
-  const av = v < 0 ? -v : v;
-  if (u < 0 || u > 1 || av > 1) return writeMiss(out);
-  const env = Math.sin(Math.pow(u, 0.68) * Math.PI);
-  if (av < 0.065 && u < 0.95) {
-    out.inside = true;
-    out.edge = 0.9;
-    out.cross = v / 0.065;
-    out.along = u;
-    out.vein = 0.72;
-    return out;
-  }
-  if (av > env) return writeMiss(out);
-  const local = u * freq - av * 1.65;
-  const d = Math.abs(local - Math.round(local));
-  if (d > wr) return writeMiss(out);
-  out.inside = true;
-  out.edge = clamp01(1 - d / wr) * clamp01(1 - av / (env > 0.06 ? env : 0.06));
-  out.cross = Math.sign(v) * (av / (env > 0.1 ? env : 0.1));
-  out.along = u;
-  out.vein = 0.25;
   return out;
 };
 
@@ -133,8 +114,8 @@ export const sampleLeafBlade = (
   switch (shape) {
     case 'lobed': {
       if (u < 0 || u > 1 || v < -1 || v > 1) return writeMiss(out);
-      const env = Math.sin(Math.pow(u, 0.78) * Math.PI) * (0.68 + 0.44 * u);
-      const lobe = 0.46 + 0.54 * Math.pow(0.5 + 0.5 * Math.sin(u * 6.4 * Math.PI - 0.85), 0.75);
+      const env = Math.sqrt(4 * u * (1 - u)) * (0.72 + 0.42 * u);
+      const lobe = 0.89 - 0.11 * Math.cos(9 * Math.PI * u);
       return writeAxial(out, u, v, Math.min(1, env * lobe), 1);
     }
     case 'ovate':
@@ -178,9 +159,9 @@ export const sampleLeafBlade = (
     case 'scale':
       return writeNeedle(out, u, v * 1.15, 0.32);
     case 'frond':
-      return writeFrond(out, u, v, 10.5, 0.3);
+      return writeNeedle(out, u, v, 0.31, 5.5, 1.95);
     case 'bipinnate':
-      return writeFrond(out, u, v, 12.5, 0.24);
+      return writeNeedle(out, u, v, 0.3, 4.5, 1.1);
     case 'palmate':
       return writePolar(out, u, v, false);
     case 'blossom':

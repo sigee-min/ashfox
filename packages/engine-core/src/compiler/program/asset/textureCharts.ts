@@ -19,6 +19,7 @@ import {
   readTexelVector,
   texelVector,
   type PaletteRole,
+  chartLeafCluster,
   type TextureExpressionContext,
   type TextureReporter,
 } from './textureBinding';
@@ -140,6 +141,7 @@ const resolveChartRegions = (
   density: 1 | 2 | 4,
   usages: readonly CollectedUsage[],
   report: TextureReporter,
+  tileSize?: number,
 ) => {
   const first = usages[0];
   if (!first)
@@ -173,7 +175,7 @@ const resolveChartRegions = (
     );
   const inferred: readonly [number, number] =
     shape.kind === 'flat'
-      ? [shape.size[0] * density, shape.size[1] * density]
+      ? [tileSize ?? shape.size[0] * density, tileSize ?? shape.size[1] * density]
       : [
           (2 * shape.size[0] + 2 * shape.size[2]) * density,
           (shape.size[1] + shape.size[2]) * density,
@@ -195,7 +197,16 @@ const resolveChartRegions = (
   }
   const regions: readonly TextureRegion[] | null =
     shape.kind === 'flat'
-      ? [{ x: 0, y: 0, width, height, density, pointAt: (x, y) => [x, y, 0] }]
+      ? [
+          {
+            x: 0,
+            y: 0,
+            width,
+            height,
+            density: width / shape.size[0],
+            pointAt: (x, y) => [x, y, 0],
+          },
+        ]
       : boxRegions(shape.size, density);
   if (regions === null || regions.some((r) => r.x + r.width > width || r.y + r.height > height))
     return failUse(
@@ -222,7 +233,8 @@ const readChartOriginAndFill = (
       'asset.texture.missing-property',
       'Every chart requires a fill property.',
     );
-  const selected = readRole(fillEntry.value, palette, true, report, fillEntry.span);
+  const cluster = chartLeafCluster(fillEntry.value);
+  const selected = cluster ?? readRole(fillEntry.value, palette, true, report, fillEntry.span);
   const pbr = readPbrProperties(entries, defaultPbr, context);
   const paintKeyProp = entries.get('paint_key');
   const paintKeyRaw =
@@ -254,7 +266,7 @@ const readChartOriginAndFill = (
     origin,
     originSpan,
     paintKey: paintKeyRaw?.replaceAll('__', ':'),
-    fillRole: selected.name,
+    fill: 'name' in selected ? selected.name : selected,
     pbr,
   };
 };
@@ -268,24 +280,33 @@ const prepareChart = (
   originSpans: Map<ProgramTextureChart, SourceSpan>,
 ): PreparedChart | null => {
   const { report } = env.context;
-  const resolved = resolveChartRegions(chart, contractChart, env.density, usages, report);
   const props = chart.statements.filter((e): e is ProgramProperty => e.kind === 'property');
   const placement = readChartOriginAndFill(chart, props, env);
-  if (resolved === null || placement === null) return null;
-  let coverage: string | null = null;
+  if (!placement) return null;
   const mask = chart.statements.find((e) => e.kind === 'mask');
+  const paint = placement.fill;
+  const tileSize = typeof paint === 'string' ? undefined : paint.size;
+  if (tileSize !== undefined && mask)
+    return report.fail(
+      chart.span,
+      'asset.texture.invalid-mask',
+      'A leaf cluster supplies its own mask.',
+    );
+  const resolved = resolveChartRegions(chart, contractChart, env.density, usages, report, tileSize);
+  if (!resolved) return null;
+  let coverage: string | null = null;
   if (mask && mask.source.kind === 'inline') {
     const result = sampleMask(mask.source.shapes, resolved.width, resolved.height, env.density);
     if (result.ok) coverage = result.bits;
     else report.report(mask.span, 'asset.texture.invalid-mask', result.message);
   }
-  if (coverage === null && contractChart.coverage === 'binary') return null;
+  if (coverage === null && !tileSize && contractChart.coverage === 'binary') return null;
   if (placement.origin !== null) originSpans.set(chart, placement.originSpan);
   return {
     chart,
     abiWidth: resolved.width,
     abiHeight: resolved.height,
-    fillRole: placement.fillRole,
+    paint,
     paintKey: placement.paintKey ?? '@' + ordinal.toString().padStart(8, '0'),
     origin: placement.origin ?? ([0, 0] as const),
     autoPacked: placement.origin === null,

@@ -89,6 +89,8 @@ box 차트 면은 `north`, `south`, `east`, `west`, `up`, `down`입니다. `face
 
 `blotch`, `gradient`, `border`, `stripe`, `edge` 패턴은 `stamp` 배치 앞에 와야 합니다. `ao`는 CPU에서 3D 틈새 차폐를 누적합니다. 조명을 받는 텍스처는 ORM 맵의 차폐 채널에만 담고, 조명을 받지 않는(`emissive`) 텍스처는 `grain` 전 `tone`과 함께 기본 색에 굽습니다.
 
+평면 차트에 `leaf_cluster`를 채울 수 있습니다. `"std/world/leaf/canopy"`를 `leaves`로 가져와 `chart spray { layout = flat; fill = leaves.crown_shrub; }`로 지정하세요. glTF에서는 평면 중심에 접힌 잎가지를 배치합니다. 평면 너비가 칸의 너비와 깊이를, 높이가 칸의 높이를 정합니다. 가지 끝은 칸 밖으로 뻗습니다. 잎 무늬가 자체 타일 해상도로 색과 이진 마스크를 함께 제공하므로 별도의 `mask`는 생략하세요.
+
 flat 차트는 `mask { … }`로 픽셀을 선택합니다. 계약이 `binary`이면 필수이고 `optional`이면 선택이며 `opaque`이면 사용할 수 없습니다.
 좌표는 계약 텍셀 단위입니다. `density`에 따라 샘플 중심 간의 간격이 달라집니다. 샘플 중심에서 계산한 부호 있는 거리가 0 이하이면 해당 샘플은 도형 안에 있습니다.
 

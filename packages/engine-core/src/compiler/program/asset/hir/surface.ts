@@ -1,3 +1,4 @@
+import { chartLeafCluster } from '../textureBinding';
 import type {
   AssetComponentDecl,
   AssetGeometryBlock,
@@ -67,6 +68,9 @@ interface ChartResolver {
   readonly resolve: (owner: AssemblyEntry, chart: SourceChart) => ProgramTextureChart;
   readonly stylePath: AssetUnloweredTextureSource['stylePath'];
 }
+
+const suppliesMask = (s: ProgramChartStatement) =>
+  s.kind === 'mask' || (s.kind === 'property' && s.name === 'fill' && !!chartLeafCluster(s.value));
 
 const stmtWeight = (s: ProgramChartStatement): number =>
   s.kind === 'face'
@@ -397,7 +401,7 @@ const validateConcreteSurfaceCharts = (
       issue(stmt.span, 'asset.duplicate-chart', dupMsg('Surface texture chart')(stmt.id));
     charts.set(stmt.id, {
       layout: stmt.layout,
-      maskSpan: stmt.statements.find((c) => c.kind === 'mask')?.span ?? null,
+      maskSpan: stmt.statements.find(suppliesMask)?.span ?? null,
       ...readChartOrigin(stmt, issue),
       span: stmt.span,
     });
@@ -501,7 +505,7 @@ export const buildSurface = (
               id: ch.id,
               layout: ch.layout,
               size: null,
-              coverage: ch.statements.some((st) => st.kind === 'mask') ? 'binary' : 'opaque',
+              coverage: ch.statements.some(suppliesMask) ? 'binary' : 'opaque',
               span: ch.span,
             })),
         })

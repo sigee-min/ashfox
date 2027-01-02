@@ -11,21 +11,21 @@ module canopy {
     seed = 101;
     shape = lobed;
     density = 0.84;
-    leaf_scale = 0.88;
+    leaf_scale = 0.97;
     relief = 0.014;
     twig_color = #443322;
-    ramp = [#203912, #30501a, #466724, #70963c];
+    ramp = [#172611, #2e4117, #4a6020, #838637];
     roughness = { base = 0.86; from_height = -0.28; };
     translucency = 0.34;
   }
   export design crown_birch : leaf_cluster {
     seed = 202;
     shape = ovate;
-    density = 0.72;
-    leaf_scale = 0.74;
+    density = 0.84;
+    leaf_scale = 0.95;
     relief = 0.011;
     twig_color = #6b5e4c;
-    ramp = [#37481b, #4d6223, #718537, #9bb64b];
+    ramp = [#2d3b18, #45551c, #657329, #999747];
     roughness = { base = 0.86; from_height = -0.28; };
     translucency = 0.42;
   }
@@ -33,32 +33,32 @@ module canopy {
     seed = 303;
     shape = needle;
     density = 0.90;
-    leaf_scale = 0.88;
+    leaf_scale = 0.97;
     relief = 0.016;
     twig_color = #3b2a1e;
-    ramp = [#102d25, #174335, #326c55, #619378];
+    ramp = [#102315, #214b24, #406330, #708342];
     roughness = { base = 0.86; from_height = -0.28; };
     translucency = 0.24;
   }
   export design crown_palm : leaf_cluster {
     seed = 404;
     shape = frond;
-    density = 0.72;
-    leaf_scale = 0.84;
+    density = 0.80;
+    leaf_scale = 1.10;
     relief = 0.014;
     twig_color = #4f6426;
-    ramp = [#2a4212, #3c5c1a, #597932, #84a348];
+    ramp = [#1d3617, #324d1e, #4e6b23, #8a933d];
     roughness = { base = 0.86; from_height = -0.28; };
     translucency = 0.38;
   }
   export design crown_shrub : leaf_cluster {
     seed = 505;
     shape = ovate;
-    density = 0.80;
-    leaf_scale = 0.76;
+    density = 0.84;
+    leaf_scale = 0.97;
     relief = 0.012;
     twig_color = #3b3022;
-    ramp = [#193312, #274919, #3c6020, #598332];
+    ramp = [#132912, #294714, #516927, #9b9a43];
     roughness = { base = 0.86; from_height = -0.28; };
     translucency = 0.30;
   }
@@ -67,22 +67,22 @@ module canopy {
     shape = ovate;
     accent = berry;
     accent_ramp = [#8c2b35, #b33f4a, #cf626c];
-    density = 0.78;
-    leaf_scale = 0.74;
+    density = 0.84;
+    leaf_scale = 0.93;
     relief = 0.015;
     twig_color = #423121;
-    ramp = [#1d3716, #2c4d1c, #426622, #638837];
+    ramp = [#132915, #2c4d1c, #546923, #939342];
     roughness = { base = 0.86; from_height = -0.28; };
     translucency = 0.34;
   }
   export design crown_willow : leaf_cluster {
     seed = 707;
     shape = lanceolate;
-    density = 0.72;
-    leaf_scale = 0.96;
+    density = 0.84;
+    leaf_scale = 1.06;
     relief = 0.012;
     twig_color = #555232;
-    ramp = [#30461c, #465f22, #65812e, #91a649];
+    ramp = [#23371b, #3a511d, #5c7028, #90923f];
     roughness = { base = 0.86; from_height = -0.28; };
     translucency = 0.40;
   }
@@ -90,8 +90,8 @@ module canopy {
     seed = 808;
     shape = blossom;
     accent_ramp = [#f2e4e8, #e5c1cd, #bc788e];
-    density = 0.82;
-    leaf_scale = 0.92;
+    density = 0.84;
+    leaf_scale = 1.01;
     relief = 0.012;
     twig_color = #5b3a34;
     ramp = [#b57289, #d48da7, #e8abc0, #f3c8d5];
@@ -101,8 +101,8 @@ module canopy {
   export design crown_maple_autumn : leaf_cluster {
     seed = 909;
     shape = palmate;
-    density = 0.80;
-    leaf_scale = 0.92;
+    density = 0.84;
+    leaf_scale = 1.02;
     relief = 0.014;
     twig_color = #4b2d22;
     ramp = [#994127, #b55632, #cc6f3e, #db8e56];
@@ -115,7 +115,7 @@ module canopy {
     accent = snow;
     accent_ramp = [#b9c6d0, #cfdbe3, #e0e8ee];
     density = 0.84;
-    leaf_scale = 0.86;
+    leaf_scale = 0.94;
     relief = 0.018;
     twig_color = #36281e;
     ramp = [#1b2f2b, #28423b, #36554b, #45675a];
@@ -125,7 +125,7 @@ module canopy {
   export design crown_larch_gold : leaf_cluster {
     seed = 1111;
     shape = needle;
-    density = 0.74;
+    density = 0.80;
     leaf_scale = 1.02;
     relief = 0.014;
     twig_color = #584020;
@@ -136,22 +136,22 @@ module canopy {
   export design crown_linden_urban : leaf_cluster {
     seed = 1212;
     shape = cordate;
-    density = 0.78;
+    density = 0.80;
     leaf_scale = 0.95;
     relief = 0.013;
     twig_color = #483b28;
-    ramp = [#263e17, #38561e, #516f2a, #789944];
+    ramp = [#263e17, #38561e, #516f2a, #83883a];
     roughness = { base = 0.86; from_height = -0.28; };
     translucency = 0.36;
   }
   export design crown_cypress : leaf_cluster {
     seed = 1313;
     shape = scale;
-    density = 0.84;
-    leaf_scale = 0.88;
+    density = 0.90;
+    leaf_scale = 0.96;
     relief = 0.015;
     twig_color = #2f2820;
-    ramp = [#182920, #23382c, #2e4938, #3c5a46];
+    ramp = [#182920, #23382c, #36573b, #58774b];
     roughness = { base = 0.86; from_height = -0.28; };
     translucency = 0.20;
   }
@@ -159,29 +159,29 @@ module canopy {
     seed = 1414;
     shape = bipinnate;
     density = 0.68;
-    leaf_scale = 0.88;
+    leaf_scale = 1.10;
     relief = 0.012;
     twig_color = #4f402a;
-    ramp = [#39411a, #505923, #737e32, #949e46];
+    ramp = [#192b12, #354617, #657528, #938c3f];
     roughness = { base = 0.86; from_height = -0.28; };
     translucency = 0.38;
   }
   export design crown_moss_vine : leaf_cluster {
     seed = 1515;
     shape = vine;
-    density = 0.72;
-    leaf_scale = 0.86;
+    density = 0.84;
+    leaf_scale = 1.00;
     relief = 0.012;
     twig_color = #36401e;
-    ramp = [#213315, #314a19, #4b6122, #70873a];
+    ramp = [#213315, #314a19, #4b6122, #7d8238];
     roughness = { base = 0.86; from_height = -0.28; };
     translucency = 0.34;
   }
   export design crown_ginkgo_gold : leaf_cluster {
     seed = 1616;
     shape = fan;
-    density = 0.74;
-    leaf_scale = 0.88;
+    density = 0.84;
+    leaf_scale = 1.02;
     relief = 0.013;
     twig_color = #685024;
     ramp = [#8f7432, #ab9042, #c3aa56, #d6bf6e];

@@ -110,6 +110,8 @@ placement. `ao` accumulates pure-CPU 3D crease occlusion. Lit textures carry it
 only in the ORM map's occlusion channel; unlit (`emissive`) textures bake it into
 base colour with `tone` before `grain`.
 
+A plane can use a `leaf_cluster` as its chart fill. Import `"std/world/leaf/canopy"` as `leaves` and write `chart spray { layout = flat; fill = leaves.crown_shrub; }`. In glTF the plane frames a crown of folded sprigs. Its centre anchors the crown, its width sets the cell width and depth, and its height sets the cell height. Sprigs extend beyond the cell. The cluster provides both colour and binary coverage at its own tile resolution. Omit the separate `mask` in this case.
+
 Use a `mask` on a flat chart. A `binary` contract requires one, `optional`
 permits one and `opaque` forbids one. Coordinates are contract texels.
 Density changes the spacing of sample centres. A sample is inside a shape

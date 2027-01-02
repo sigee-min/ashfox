@@ -230,11 +230,10 @@ const mirroredCubeUvs = (uv: CubeUvs): CubeUvs =>
     return [r[2], r[1], r[0], r[3]];
   });
 
-const flatChartRect = (chart: AssetTextureChartPlan, [w, h]: Vec2, textureId: string) => {
+const flatChartRect = (chart: AssetTextureChartPlan, textureId: string) => {
   const [ox, oy] = chart.origin;
-  const d = chart.density;
   return {
-    uv: [ox, oy, ox + w * d, oy + h * d] as UvRect,
+    uv: [ox, oy, ox + chart.width, oy + chart.height] as UvRect,
     coverageId: `${textureId}\u0000${chart.id}`,
   };
 };
@@ -548,20 +547,13 @@ const lowerPlane = (
   const transform = r.transform(true, 'at', offset, null);
   const surface = surfacePlan(node, state, 'flat');
   if (!orig || !size || !transform || !surface) return null;
-  const d = surface.chart.density;
-  if (surface.chart.width !== size[0] * d || surface.chart.height !== size[1] * d)
-    ctx.fail(
-      node,
-      'asset.geometry-surface',
-      'Flat chart dimensions must exactly match the plane size.',
-      node.surface!.span,
-    );
   const textureId = surface.plan.texture.id;
-  const { uv, coverageId } = flatChartRect(surface.chart, size, textureId);
+  const { uv, coverageId } = flatChartRect(surface.chart, textureId);
   const sidedness = surface.material === 'double' ? 'double' : 'front';
   return {
     id: node.id,
     kind: 'plane',
+    ...(surface.chart.leafCluster ? { leafCluster: true } : {}),
     name: node.id,
     parentId,
     size,

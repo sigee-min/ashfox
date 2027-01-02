@@ -387,6 +387,10 @@ const readRampRole = (
   return rampRole(shadow, base, light);
 };
 
+export function chartLeafCluster(expr: ResolvedDesignExpr) {
+  return expr.design?.schema === 'leaf_cluster' ? expr.design.value : undefined;
+}
+
 const readPaletteRole = (
   entry: ProgramProperty,
   context: TextureExpressionContext,
