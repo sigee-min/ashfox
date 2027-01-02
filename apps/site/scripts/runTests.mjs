@@ -19,6 +19,14 @@ const nodeTests = [
   'scripts/landing/parity.test.mjs',
 ];
 
+const clock = () => `${(performance.now() / 1000).toFixed(1)} s`;
+const timed = async (file, run) => {
+  const start = clock();
+  await run();
+  console.log(`${file}: ${start} to ${clock()}`);
+};
+const load = (file) => timed(file, () => import(`../../../${file}`));
+
 const activeChildren = new Set();
 const runScript = (file) =>
   new Promise((resolve, reject) => {
@@ -51,7 +59,7 @@ const runBounded = async (files, concurrency) => {
   const worker = async () => {
     for (let file; !failed && (file = queue.shift());) {
       try {
-        await runScript(file);
+        await timed(file, () => runScript(file));
       } catch (error) {
         failed = true;
         throw error;
@@ -68,15 +76,15 @@ globalThis.__ashfoxSiteChrome = chrome;
 try {
   // Overlap the 15s idle viewer-timeout handshake with non-WebGL checks and stage3d.
   await Promise.all([
-    import('../../../scripts/landing/startup.test.mjs'),
+    load('scripts/landing/startup.test.mjs'),
     (async () => {
       await runBounded(nodeTests, 2);
-      await import('../../../scripts/landing/viewerWorld.test.mjs');
-      await import('./stageAudio.test.mjs');
-      await import('./stage3d.test.mjs');
+      await load('scripts/landing/viewerWorld.test.mjs');
+      await load('apps/site/scripts/stageAudio.test.mjs');
+      await load('apps/site/scripts/stage3d.test.mjs');
     })(),
   ]);
-  await import('../../../scripts/landing/viewer.test.mjs');
+  await load('scripts/landing/viewer.test.mjs');
 } finally {
   delete globalThis.__ashfoxSiteChrome;
   for (const child of activeChildren) child.kill('SIGTERM');
