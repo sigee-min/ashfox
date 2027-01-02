@@ -1,10 +1,11 @@
 import { execFileSync } from 'node:child_process';
-const { REPO, RUN_HEAD, FAMILIES, NM_KEY, ORACLE_KEYS } = process.env;
+const { REPO, RUN_HEAD, FAMILIES, NM_KEY, NATIVE_KEY, SUITES, ORACLE_KEYS } = process.env;
 const gh = (args) => execFileSync('gh', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
 const live = gh(['api', 'repos/' + REPO + '/git/ref/heads/main', '--jq', '.object.sha']).trim();
 if (live !== RUN_HEAD) process.exit(0);
 const main = 'refs/heads/main';
 const retired = [/(^|-)showcase-test-/, /^ci-test-timings-/, /(^|-)oracle-[0-9a-f]{64}$/];
+const typeProject = /^types-([\w.-]+-(?:src|tests|fixtures))-[0-9a-f]{64}$/;
 const families = Object.entries(JSON.parse(FAMILIES)).map(([family, pattern]) => [
   family,
   new RegExp(pattern),
@@ -12,7 +13,7 @@ const families = Object.entries(JSON.parse(FAMILIES)).map(([family, pattern]) =>
 const oracleKeys = JSON.parse(ORACLE_KEYS || '[]');
 if (!Array.isArray(oracleKeys) || oracleKeys.length === 0)
   throw new Error('Missing per-domain ORACLE_KEYS');
-const currentKeys = [NM_KEY, ...oracleKeys];
+const currentKeys = [NM_KEY, NATIVE_KEY, ...oracleKeys];
 const current = new Map();
 for (const [family, pattern] of families) {
   const keys = currentKeys.filter((key) => key && pattern.test(key));
@@ -31,14 +32,19 @@ const entries = gh([
   .filter(Boolean)
   .map((line) => JSON.parse(line));
 const groups = new Map();
+const typeGroups = new Map();
 const doomed = [];
 for (const entry of entries) {
   const family = families.find(([, pattern]) => pattern.test(entry.key))?.[0];
+  const typeMatch = typeProject.exec(entry.key);
   if (entry.ref.startsWith('refs/pull/') || retired.some((pattern) => pattern.test(entry.key))) {
     doomed.push(entry);
   } else if (family) {
     if (!groups.has(family)) groups.set(family, []);
     groups.get(family).push(entry);
+  } else if (typeMatch) {
+    if (!typeGroups.has(typeMatch[1])) typeGroups.set(typeMatch[1], []);
+    typeGroups.get(typeMatch[1]).push(entry);
   }
 }
 for (const [family] of families) {
@@ -47,8 +53,25 @@ for (const [family] of families) {
     (entry) => entry.ref === main && entry.key === current.get(family),
   );
   candidates.sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id - a.id);
-  if (!candidates.length) throw new Error('Current main cache missing: ' + family);
+  if (!candidates.length) {
+    if (family === 'rust-dbg0-native' && SUITES === 'false') continue;
+    throw new Error('Current main cache missing: ' + family);
+  }
   doomed.push(...group.filter((entry) => entry.id !== candidates[0].id));
+}
+const recentCutoff = Date.now() - 24 * 60 * 60 * 1000;
+for (const group of typeGroups.values()) {
+  const mainEntries = group
+    .filter((entry) => entry.ref === main)
+    .sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id - a.id);
+  const newestId = mainEntries[0]?.id;
+  doomed.push(
+    ...group.filter(
+      (entry) =>
+        entry.id !== newestId &&
+        !(entry.ref === main && Date.parse(entry.last_accessed_at) >= recentCutoff),
+    ),
+  );
 }
 if (gh(['api', 'repos/' + REPO + '/git/ref/heads/main', '--jq', '.object.sha']).trim() !== RUN_HEAD)
   process.exit(0);

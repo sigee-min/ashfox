@@ -15,6 +15,7 @@ concurrency:
 
 env:
   NODE_VERSION: '24.22.3'
+  RUST_VERSION: '1.97.1'
   ASHFOX_CI_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
   ASHFOX_CI_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
   CI_ON_MAIN_PUSH: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
@@ -27,6 +28,7 @@ jobs:
       contents: read
     outputs:
       nm_key: ${{ steps.cache-identity.outputs.nm_key }}
+      native_key: ${{ steps.cache-identity.outputs.native_key }}
       cache_families: ${{ steps.select.outputs.cache_families }}
       suites: ${{ steps.select.outputs.suites }}
     steps:
@@ -38,7 +40,10 @@ jobs:
       - id: cache-identity
         env:
           NM_KEY: ${{ runner.os }}-node-${{ env.NODE_VERSION }}-nm-${{ hashFiles('package-lock.json') }}
-        run: echo "nm_key=$NM_KEY" >> "$GITHUB_OUTPUT"
+          NATIVE_KEY: ${{ runner.os }}-${{ runner.arch }}-IMAGE-rust-${{ env.RUST_VERSION }}-dbg0-native-${{ hashFiles('packages/library/sdk/bevy/Cargo.lock', 'packages/library/sdk/voxel-core/Cargo.lock') }}
+        run: |
+          echo "nm_key=$NM_KEY" >> "$GITHUB_OUTPUT"
+          echo "native_key=${NATIVE_KEY/-IMAGE-/-${ImageOS:-linux}-}" >> "$GITHUB_OUTPUT"
       - uses: ./.github/actions/setup-workspace
         with:
           node-version: ${{ env.NODE_VERSION }}
@@ -170,9 +175,34 @@ jobs:
         with:
           name: cli-dist
           path: apps/cli/dist
+      - name: Restore native Cargo foreign-crate cache
+        id: native-cache
+        if: steps.tools.outputs.native == 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: &native-cache-paths |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ${{ runner.temp }}/ashfox-bevy-target/.rustc_info.json
+            ${{ runner.temp }}/ashfox-bevy-target/debug/build/*
+            ${{ runner.temp }}/ashfox-bevy-target/debug/deps/*
+            ${{ runner.temp }}/ashfox-bevy-target/debug/.fingerprint/*
+            !${{ runner.temp }}/ashfox-bevy-target/debug/build/ashfox-*
+            !${{ runner.temp }}/ashfox-bevy-target/debug/deps/*ashfox_*
+            !${{ runner.temp }}/ashfox-bevy-target/debug/.fingerprint/ashfox-*
+          key: ${{ needs.prepare.outputs.native_key }}
       - name: Install pinned native wire toolchains for the assigned shard
         if: steps.tools.outputs.native == 'true'
         run: bash .github/scripts/native-wire.sh "${{ env.SHARD }}"
+      - uses: ./.github/actions/live-main
+        id: live
+        if: steps.tools.outputs.native == 'true' && env.CI_ON_MAIN_PUSH == 'true'
+      - name: Save native Cargo foreign-crate cache
+        if: steps.tools.outputs.native == 'true' && steps.native-cache.outputs.cache-hit != 'true' && env.CI_ON_MAIN_PUSH == 'true' && steps.live.outputs.current == 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: *native-cache-paths
+          key: ${{ steps.native-cache.outputs.cache-primary-key }}
       - name: Locate Chrome
         if: steps.tools.outputs.chrome == 'true'
         run: echo "ASHFOX_CHROME_PATH=$(command -v google-chrome || command -v chromium)" >> "$GITHUB_ENV"
@@ -277,5 +307,7 @@ jobs:
           RUN_HEAD: ${{ github.sha }}
           FAMILIES: ${{ needs.prepare.outputs.cache_families }}
           NM_KEY: ${{ needs.prepare.outputs.nm_key }}
+          NATIVE_KEY: ${{ needs.prepare.outputs.native_key }}
+          SUITES: ${{ needs.prepare.outputs.suites }}
           ORACLE_KEYS: ${{ needs.products.outputs.oracle_keys }}
         run: node "$RUNNER_TEMP/ci-prune.mjs" >> "$GITHUB_STEP_SUMMARY"
