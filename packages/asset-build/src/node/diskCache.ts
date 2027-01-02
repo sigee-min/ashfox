@@ -32,10 +32,10 @@ const ABANDONED_TEMP_MS = 3_600_000;
 
 /**
  * Default size budget for one cache directory; least recently used entries go first.
- * The single budget source (#516): 1.5x the measured clean showcase live set (387,911,749 B,
- * 267 entries, Linux scratch run 48502455931 on main 86db8102), rounded up to 256 MiB.
+ * The single budget source (#516): 1.5x the measured clean showcase live set (740 MiB,
+ * 776,055,064 B in 1,960 entries, #5257), rounded up to 256 MiB.
  */
-const DEFAULT_CACHE_BUDGET_MB = 768;
+const DEFAULT_CACHE_BUDGET_MB = 1280;
 /** Default per-file admission limit for one JSON cache entry. */
 const DEFAULT_MAX_CACHE_JSON_BYTES = 16 * 1024 * 1024;
 /** Default per-file admission limit for one binary cache entry. */

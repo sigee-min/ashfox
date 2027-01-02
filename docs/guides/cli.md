@@ -177,7 +177,7 @@ counts as unset. A relative path or a path through a symbolic link stops the bui
 `noCache` and `ASHFOX_NO_CACHE=1` win over all of them: nothing is read, created or removed.
 
 Entries are named by their inputs and the compiler that made them, not by the checkout, so share only
-between checkouts you trust. When the directory outgrows `ASHFOX_CACHE_BUDGET_MB` (768 by default),
+between checkouts you trust. When the directory outgrows `ASHFOX_CACHE_BUDGET_MB` (1280 by default),
 the entries used longest ago go first, but never one that the running build used: a build that
 needs more than the budget says so in one line and leaves the directory over it. One set of the
 showcase is about 740 MB, and each different compiler version keeps its own set: allow about 8192
