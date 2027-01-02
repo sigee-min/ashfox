@@ -2,7 +2,9 @@
 //! Never overwrite a range referenced by the current picture.
 //! Bevy owns view, shadow and depth draws.
 use super::{ready::Bank, trim::DetailSet};
-use ashfox_voxel_core::{Budget, CELLS, Error, Geometry, Lighting, Projection, Tile, WorldDiff};
+use ashfox_voxel_core::{
+    Budget, CELLS, Error, Face, Geometry, Lighting, Projection, SPRIGS, Tile, WorldDiff, sprig_tier,
+};
 use bevy::{
     camera::primitives::Aabb,
     mesh::MeshTag,
@@ -41,6 +43,9 @@ pub(super) struct Draw {
     kept: Option<(u32, f32)>,
     /// Plant quads of the terrain span, which its shadow caster does not draw.
     plants: u32,
+    /// Sprigs turn to every eye, so they and the masked faces before them share two groups:
+    /// one for every distance and one for the sprigs of a near eye.
+    sprigs: bool,
     end: usize,
     address: u32,
     /// Six spans each for terrain, opaque and masked blocks, glass, then solid casters.
@@ -52,6 +57,15 @@ impl Draw {
     /// span: Bevy draws once for each mesh, and bricks of ground alone would scatter over many.
     pub fn mesh_quads(&self, group: usize) -> u32 {
         self.counts[group] + if group == CASTERS { self.plants } else { 0 }
+    }
+    /// How far an eye sees all of a group at once, and nothing where the group has one side.
+    pub(super) fn reach(&self, group: usize) -> Option<f32> {
+        match group {
+            0 if self.crossed => Some(f32::INFINITY),
+            12 if self.sprigs => Some(f32::INFINITY),
+            13 if self.sprigs => Some(f32::from_bits(SPRIGS[3])),
+            _ => None,
+        }
     }
     pub(super) fn bounds(&self, group: usize) -> Option<Aabb> {
         self.shell
@@ -168,7 +182,8 @@ impl Arena {
             .peekable();
         let mut total = 0;
         while drawable.peek().is_some() || banks.is_empty() {
-            let mut size = 0;
+            // Every bank begins with the sprigs its pages refer to.
+            let mut size = SPRIGS.len();
             let mut count = 0;
             while let Some(&(i, tile)) = drawable.peek() {
                 let (brick, quads, _) = world.geometry(i).ok_or(Error::Unavailable)?;
@@ -187,10 +202,13 @@ impl Arena {
                 if drawable.peek().is_some() {
                     return Err(Error::Capacity);
                 }
-                size = capacity.min(edit);
+                size = capacity.min(size + edit);
             }
             total += count;
-            banks.push(Bank::new(device, 0..size));
+            let bank = Bank::new(device, SPRIGS.len()..size);
+            let sprigs: Vec<_> = SPRIGS.iter().flat_map(|n| n.to_le_bytes()).collect();
+            queue.write_buffer(&bank.buffer, 0, &sprigs);
+            banks.push(bank);
         }
         Ok(Self {
             writes: AtomicU64::new(0),
@@ -257,12 +275,12 @@ impl Arena {
             put(HEADER + 1 + i, f.to_bits())
         }
         draw.crossed = false;
-        let crossed = |uv: u32| uv & 255 == ashfox_voxel_core::Face::CROSSED;
+        let crossed = |uv: u32| uv & 255 == Face::CROSSED;
         for (i, f) in palette.faces().iter().enumerate() {
             let material = *rows.get(f.material as usize).ok_or(Error::Palette)?;
             if crossed(f.uv) {
                 draw.crossed = true;
-            } else if !matches!(f.uv, 0 | 1 | 128) {
+            } else if !matches!(f.uv & !Face::BACKING, 0 | 1 | 128) {
                 return Err(Error::Palette);
             }
             let surface = if f.rule > 1 {
@@ -277,7 +295,7 @@ impl Arena {
                 .map_or(0, |&row| (row & 255) + 1);
             put(
                 FACES + i,
-                surface | f.uv << 31 | (f.uv & 192) << 8 | support << 16,
+                surface | f.uv << 31 | (f.uv & 224) << 8 | support << 16,
             );
         }
         // Crossed records end the terrain span. Shadows leave them out.
@@ -293,6 +311,15 @@ impl Arena {
             let count = ends[5];
             ends[..6].fill(count);
         }
+        let tiers = quads[..ends[17] as usize].iter().rev();
+        let tiers: Vec<_> = tiers.map_while(|&q| sprig_tier(q)).collect();
+        let near = tiers.iter().filter(|&&t| t == 0).count() as u32;
+        draw.sprigs = !tiers.is_empty();
+        if draw.sprigs {
+            let end = ends[17];
+            ends[12..17].fill(end);
+            ends[12] = end - near;
+        }
         draw.counts = std::array::from_fn(|g| {
             // Shadow cascades use the entire contiguous material, never a camera subset.
             let (first_span, last_span) = if g >= CASTERS {
@@ -306,7 +333,12 @@ impl Arena {
             } else {
                 ends[first_span - 1]
             };
-            let shaded = if g == CASTERS { plants } else { 0 };
+            let shaded = match g {
+                CASTERS => plants,
+                // The far sprigs cast for the near ones between them.
+                _ if g == CASTERS + 2 => near,
+                _ => 0,
+            };
             let count = ends[last_span] - start - shaded;
             let samples = light as u32 + if ground { 4 * start } else { 0 };
             put(4 * g, count);

@@ -76,6 +76,8 @@ impl Surface {
             ext.layers.glow_from = tex.glow_from;
             ext.layers.surfaces = tex.surfaces;
         }
+        let [frequency, power] = [5, 6].map(|i| f32::from_bits(ashfox_voxel_core::SPRIGS[i]));
+        base.extension.layers.flora = Vec4::new(0., frequency, power, 1.);
         let mut mask = base.clone();
         mask.base.alpha_mode = AlphaMode::Mask(0.5);
         let mut pane = AshfoxGlassMaterial::default();
@@ -144,7 +146,10 @@ pub fn install(app: &mut App) {
         .resource_mut::<Assets<Shader>>()
         .insert(
             SHADER.id(),
-            Shader::from_wesl(include_str!("voxel.wgsl"), "ashfox_voxel.wesl"),
+            Shader::from_wesl(
+                ashfox_bevy_look::wet_material::flora_vertex_shader(include_str!("voxel.wgsl")),
+                "ashfox_voxel.wesl",
+            ),
         )
         .unwrap();
     super::voxel_material::register::<Shell>(app);
@@ -237,14 +242,14 @@ use bevy::{
 struct FacePlane {
     normal: Vec3,
     minimum: f32,
-    crossed: bool,
+    reach: Option<f32>,
 }
 
 #[derive(Component)]
 struct CasterRange;
 
 impl FacePlane {
-    fn new(group: usize, yaw: u8, crossed: bool) -> Self {
+    fn new(group: usize, yaw: u8, reach: Option<f32>) -> Self {
         let mut normal = Vec3::AXES[group % 6 / 2];
         if group.is_multiple_of(2) {
             normal = -normal;
@@ -254,7 +259,7 @@ impl FacePlane {
         }
         Self {
             normal,
-            crossed,
+            reach,
             minimum: if group.is_multiple_of(2) { -16. } else { 0. },
         }
     }
@@ -270,7 +275,7 @@ fn select_faces(
         Has<ashfox_bevy_foundation::FloatingOriginObserver>,
     )>,
     primary: super::visibility::Primary,
-    spans: Query<(&GlobalTransform, &FacePlane)>,
+    spans: Query<(&GlobalTransform, &FacePlane, &Aabb)>,
     casters: Query<(), With<CasterRange>>,
 ) {
     let class = std::any::TypeId::of::<FacePlane>();
@@ -287,13 +292,16 @@ fn select_faces(
             .flatten();
         meshes.retain(|&id| !casters.contains(id));
         meshes.extend(faces.drain(..).filter(|&id| {
-            let Ok((transform, plane)) = spans.get(id) else {
+            let Ok((transform, plane, bounds)) = spans.get(id) else {
                 return false;
             };
-            if plane.crossed {
-                return true;
-            }
             let local = transform.affine().inverse();
+            if let Some(reach) = plane.reach {
+                let eye = bevy::math::Vec3A::from(local.transform_point3(camera.translation()));
+                let gap = (eye - bounds.center).abs() - bounds.half_extents;
+                return matches!(projection, Projection::Orthographic(_))
+                    || gap.max(Vec3::ZERO.into()).length() * transform.scale().x < reach;
+            }
             let distance = match projection {
                 Projection::Perspective(_) => {
                     plane
@@ -383,7 +391,7 @@ impl Buckets {
             classes.clear();
             classes.push(std::any::TypeId::of::<FacePlane>());
             world.entity_mut(id).insert((
-                FacePlane::new(group, yaw, group == 0 && draw.crossed),
+                FacePlane::new(group, yaw, draw.reach(group)),
                 bevy::light::NotShadowCaster,
             ));
         } else if group == GLASS {
@@ -405,8 +413,8 @@ impl Buckets {
         let count = draw.counts[group];
         let bucket = self.select(world, draw.mesh_quads(group));
         let mut row = world.entity_mut(entity);
-        if group == 0 {
-            row.get_mut::<FacePlane>().unwrap().crossed = draw.crossed;
+        if let Some(mut plane) = row.get_mut::<FacePlane>() {
+            plane.reach = draw.reach(group);
         }
         *row.get_mut::<bevy::mesh::MeshTag>().unwrap() = draw.tag(group);
         if let Some(bounds) = draw.bounds(group) {
@@ -424,16 +432,24 @@ impl Buckets {
 }
 
 use ashfox_bevy_look::impact_lights::{FixtureCaster, LightInstance, LightOwnerId};
-use ashfox_voxel_core::{Geometry, Quad, quad_owner};
+use ashfox_voxel_core::{Geometry, Quad, quad_owner, sprig_tier};
 // The packed ranks are monotonic within a brick. Decode only the two
 // extreme corners per material group, in the same signed basis as voxel.wgsl.
 #[derive(Clone, Copy)]
 struct QuadBounds {
     low: UVec3,
     high: UVec3,
+    sprigs: bool,
 }
 impl QuadBounds {
     fn include(&mut self, [lo, hi]: Quad) {
+        if sprig_tier([lo, hi]).is_some() {
+            let cell = (UVec3::new(lo, lo >> 8, lo >> 4) & UVec3::splat(15)) * 64;
+            self.low = self.low.min(cell);
+            self.high = self.high.max(cell + UVec3::splat(64));
+            self.sprigs = true;
+            return;
+        }
         if lo >> 30 == 3 {
             return;
         }
@@ -470,7 +486,8 @@ impl QuadBounds {
         };
         let (a, b) = (corner(self.low), corner(self.high));
         // Round outwards across the center/half-extent conversion on a 16-cell brick.
-        let margin = Vec3::splat(32. * f32::EPSILON);
+        // Sprigs reach out of their cells, and the wind moves their tips.
+        let margin = Vec3::splat(if self.sprigs { 0.5 } else { 32. * f32::EPSILON });
         Aabb::from_min_max(a.min(b) - margin, a.max(b) + margin)
     }
 }
@@ -484,6 +501,7 @@ pub(super) fn shell_bounds((brick, quads, ends): Geometry, yaw: u8) -> [Aabb; 2]
         let mut bounds = QuadBounds {
             low: UVec3::MAX,
             high: UVec3::ZERO,
+            sprigs: false,
         };
         for &quad in &quads[span] {
             bounds.include(quad);

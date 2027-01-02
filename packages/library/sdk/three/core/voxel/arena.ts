@@ -139,6 +139,9 @@ class VoxelBank {
   blockReach = 0;
   /** Crossed records at the end of the terrain span. */
   plants = 0;
+  /** Sprig records at the end of the masked span, and those only a near eye needs. */
+  sprigs = 0;
+  near = 0;
   has(surface: number) {
     if (surface === 0 || surface === 4)
       return this.ends[5]! > 0 && this.plants > 0 === (surface === 4);
@@ -162,12 +165,9 @@ class VoxelBank {
   ) {
     Object.assign(this.geometry.attributes, layout.attributes);
     this.geometry.setIndex(layout.index);
-    this.geometry.boundingBox = new THREE.Box3(new THREE.Vector3(), new THREE.Vector3(16, 16, 16));
-    this.geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(8, 8, 8), 8 * Math.sqrt(3));
-    if (trim) {
-      this.geometry.boundingBox.union(trim.source.bounds);
-      this.geometry.boundingBox.getBoundingSphere(this.geometry.boundingSphere);
-    }
+    this.geometry.boundingBox = new THREE.Box3();
+    this.geometry.boundingSphere = new THREE.Sphere();
+    this.bound();
     this.geometry.setDrawRange(0, 0);
     this.rows = voxelTexture(renderer, true, first + Math.max(1, Math.ceil(count / 128)));
     this.rows.image.data![1] = first;
@@ -175,6 +175,15 @@ class VoxelBank {
     if (terrain)
       for (const name of ['_sky_edge', '_light_st'])
         this.geometry.setAttribute(name, layout.lighting);
+  }
+  get casterBounds() {
+    return this.sprigs ? sprigCasterBounds : brickCasterBounds;
+  }
+  bound() {
+    const { boundingBox, boundingSphere } = this.geometry;
+    boundingBox!.copy(this.casterBounds);
+    if (this.trim) boundingBox!.union(this.trim.source.bounds);
+    boundingBox!.getBoundingSphere(boundingSphere!);
   }
   private splitOpaque(memory: Uint32Array, words: number) {
     const opaque = this.ends[11]!;
@@ -234,6 +243,8 @@ class VoxelBank {
 // A page replacement changes the brick. Authored trim extending beyond it is
 // published separately by the exact carrier row that changed.
 const brickCasterBounds = new THREE.Box3(new THREE.Vector3(), new THREE.Vector3(16, 16, 16));
+/** Sprigs reach out of their cells, and the wind moves their tips. */
+const sprigCasterBounds = brickCasterBounds.clone().expandByScalar(0.5);
 const voxelInverse = new THREE.Matrix4();
 const voxelEye = new THREE.Vector3();
 function voxelDirections(camera: THREE.Camera, world: THREE.Matrix4) {
@@ -264,7 +275,7 @@ function voxelFaceRow(faces: readonly VoxelFace[], memory: Uint32Array, src: num
   return {
     face,
     rule,
-    uv: face.uv[packed & 1]! | (packed & 192),
+    uv: face.uv[packed & 1]! | (packed & 224),
     tint: face.crop === undefined ? (face.tint ?? 0xffffff) : face.crop + support * 2 ** 24,
     surface: rule > 1 ? 3 : face.ground ? 0 : 1,
   };
@@ -316,6 +327,7 @@ class VoxelSlot {
     layout: ReturnType<typeof voxelLayout>,
     count: number,
     first: number,
+    private readonly sprigs: VoxelTables['voxelSprigs'],
   ) {
     this.live = new VoxelBank(mount.renderer, count, first, draw.terrain, layout, draw.trim);
     this.reserve = this.live;
@@ -325,7 +337,8 @@ class VoxelSlot {
         value: new THREE.Vector3(draw.at[0] * 16, draw.at[1] * 16, draw.at[2] * 16),
       },
       voxelCount: { value: 0 },
-      voxelGaps: { value: new Int32Array(14) },
+      voxelGaps: { value: new Int32Array(16) },
+      voxelSprigs: sprigs,
       voxelRows: { value: this.live.rows },
       voxelLight: { value: this.live.light },
     };
@@ -404,6 +417,7 @@ class VoxelSlot {
       after.call(mesh, ...args);
     };
     if (surface === 4) this.bindCasterRange(mesh);
+    if (surface === 2) this.bindSprigCasters(mesh);
     return { mesh, publish };
   }
   /** Small plants receive shadows but cast none. Only ground enters a shadow map. */
@@ -420,6 +434,33 @@ class VoxelSlot {
       mesh.geometry.setDrawRange(0, this.live.count * 6);
       after.call(mesh, ...args);
     };
+  }
+  /** The far sprigs cast for the near ones between them. */
+  private bindSprigCasters(mesh: THREE.Mesh) {
+    const gaps = this.tables.voxelGaps.value;
+    const before = mesh.onBeforeShadow;
+    mesh.onBeforeShadow = (...args) => {
+      before.call(mesh, ...args);
+      const { ends, near, count } = this.live;
+      gaps[0] = ends[17]! - near;
+      gaps[1] = near;
+      mesh.geometry.setDrawRange(0, (count - near) * 6);
+    };
+    const after = mesh.onAfterShadow;
+    mesh.onAfterShadow = (...args) => {
+      gaps.fill(0);
+      mesh.geometry.setDrawRange(0, this.live.count * 6);
+      after.call(mesh, ...args);
+    };
+  }
+  /** Whether the eye stands so near this brick that its crowns need every sprig. */
+  private nearby(camera: THREE.Camera, world: THREE.Matrix4) {
+    if (!this.live.near || !(camera instanceof THREE.PerspectiveCamera)) return true;
+    const table = this.sprigs.value!.image.data!.buffer as ArrayBuffer;
+    const reach = new Float32Array(table, 12, 1)[0]! / this.mount.meters;
+    voxelEye.setFromMatrixPosition(camera.matrixWorld);
+    voxelEye.applyMatrix4(voxelInverse.copy(world).invert());
+    return brickCasterBounds.distanceToPoint(voxelEye) < reach;
   }
   private bindRanges(material: THREE.Material, surface: number) {
     const before = material.onBeforeRender;
@@ -448,11 +489,18 @@ class VoxelSlot {
         cursor = 0;
       for (let i = base; i < end; i++) {
         const start = i ? ends[i - 1]! : 0;
-        const length = ends[i]! - start;
+        // Sprigs face every eye, wherever the span before them faces.
+        const length = ends[i]! - start - (i === 17 ? this.live.sprigs : 0);
         if (!length || visible & (1 << (i % 6))) continue;
         gaps[cursor++] = start;
         gaps[cursor++] = length;
         skipped += length;
+      }
+      const { near } = this.live;
+      if (surface === 2 && near && !this.nearby(camera, object.matrixWorld)) {
+        gaps[cursor++] = last - near;
+        gaps[cursor++] = near;
+        skipped += near;
       }
       // Solid trim follows the packed quads, after panes.
       if (surface !== 0 && this.live.trim?.opaque) {
@@ -477,7 +525,7 @@ class VoxelSlot {
         mesh.geometry = this.live.geometry;
         if (!mesh.parent) this.root.add(mesh);
         publish?.(surface === 0 || surface === 4 ? this.live.groundReach : this.live.blockReach);
-        if (mesh.castShadow) publishPageCaster(mesh, brickCasterBounds);
+        if (mesh.castShadow) publishPageCaster(mesh, this.live.casterBounds);
       }
       this.reserve = old === this.live ? undefined : old;
     } else {
@@ -524,6 +572,7 @@ class VoxelArena implements VoxelPageSink {
   uploaded = 0;
   private previousUpload = 0;
   uploadPeak = 0;
+  private readonly sprigs: VoxelTables['voxelSprigs'] = { value: null };
   get gpuBytes() {
     let bytes = this.slots.reduce((sum, slot) => sum + slot.gpuBytes, 0);
     for (const trim of this.details.values()) bytes += trim.supports.image.data!.byteLength;
@@ -597,8 +646,10 @@ class VoxelArena implements VoxelPageSink {
     empty: boolean,
     ends: number,
     capacity: number,
+    sprigs: Uint32Array,
   ) {
     if (this.disposed || this.gl.isContextLost()) return false;
+    if (!this.sprigTable(sprigs)) return false;
     const draw = this.draws[tile] ?? {
       at,
       terrain: true,
@@ -632,6 +683,15 @@ class VoxelArena implements VoxelPageSink {
     if (draw.terrain && !bytes) return true;
     return this.lattice(bank, memory, shade || light, bytes || 4096, (prior ?? bank).order);
   }
+  private sprigTable(words: Uint32Array) {
+    if (this.sprigs.value) return true;
+    const height = Math.ceil(words.length / 256);
+    const table = voxelTexture(this.mount.renderer, true, height);
+    table.image.data!.set(words);
+    this.sprigs.value = table;
+    this.uploaded += height * 1024;
+    return voxelWrite(this.mount.renderer, table, height);
+  }
   private slot(
     tile: number,
     draw: VoxelDraw,
@@ -642,7 +702,7 @@ class VoxelArena implements VoxelPageSink {
     let slot = this.slots[tile];
     if (!slot || slot.draw.at.some((v, i) => v !== draw.at[i])) {
       if (slot) this.retiring.add(tile);
-      slot = new VoxelSlot(this.mount, draw, layout, size, first);
+      slot = new VoxelSlot(this.mount, draw, layout, size, first, this.sprigs);
       this.created.set(tile, slot);
     } else this.retiring.delete(tile);
     return slot;
@@ -664,6 +724,13 @@ class VoxelArena implements VoxelPageSink {
     bank.plants = 0;
     bank.groundReach = 0;
     bank.blockReach = bank.trim?.source.reach ?? 0;
+    bank.sprigs = bank.near = 0;
+    for (let q = bank.ends[17]! - 1; q >= 0; q--, bank.sprigs++) {
+      const word = memory[words / 4 + 2 * q]!;
+      if (word >>> 29 !== 7) break;
+      if (!((word >>> 26) & 3)) bank.near++;
+    }
+    bank.bound();
     for (let q = 0; q < bank.ends[17]!; q++) {
       const i = words / 4 + 2 * q;
       if (memory[i]! >>> 30 === 3) continue;
@@ -820,6 +887,7 @@ class VoxelArena implements VoxelPageSink {
     this.slots.length = 0;
     this.draws.length = 0;
     this.pending.length = 0;
+    this.sprigs.value?.dispose();
     for (const view of this.trims) view.points.dispose();
     this.trims.clear();
     for (const trim of this.details.values()) trim.supports.dispose();

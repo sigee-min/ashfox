@@ -473,31 +473,44 @@ impl<'a> Projection<'a> {
             *n = self.lookup(key)?;
         }
         let halos = neighbors.map(|n| n.map(|t| self.page(t).brick.clone()));
+        let own = &self.page(i).brick;
+        let crowns = own.palette.states.iter().any(|s| s.crown).then(|| {
+            let mut halo = [const { None }; 27];
+            for (key, [x, y, z]) in incident(self.tiles[i].index()) {
+                let n = self.lookup(key).ok().flatten();
+                halo[(13 + x + 3 * y + 9 * z) as usize] = n.map(|t| self.page(t).brick.clone());
+            }
+            (self.tiles[i], halo)
+        });
         let page = if initial {
             &mut self.live[i]
         } else {
             &mut self.staged[self.slots[self.live.slots[i] as usize].unwrap()]
         };
         self.mesher.target = Some((i, self.directory.tiles[i].index(), PageStage::Mesh));
-        page.mesh(self.directory.blocks, halos, &mut self.mesher, extra)
+        page.mesh(
+            self.directory.blocks,
+            halos,
+            crowns,
+            &mut self.mesher,
+            extra,
+        )
     }
-    // A flush slab and a full solid have the same contact but only the latter backs leaves.
-    fn contact(&self, id: u16, d: usize) -> impl Iterator<Item = ([[f32; 2]; 2], u32, bool)> + '_ {
-        let shape = id.checked_sub(1).and_then(|index| {
-            let block = self.blocks[index as usize];
-            let p = block.palette?;
-            let state = p.state(block.state)?;
-            Some((p, state, state.opaque || block.crown(p, state)))
-        });
+    fn shape(&self, id: u16) -> Option<(Block<'a>, &'a Palette, &'a State)> {
+        let block = self.blocks[id.checked_sub(1)? as usize];
+        let p = block.palette?;
+        Some((block, p, p.state(block.state)?))
+    }
+    fn contact(&self, id: u16, d: usize) -> impl Iterator<Item = ([[f32; 2]; 2], u32)> + '_ {
         let axis = d / 2;
-        shape.into_iter().flat_map(move |(p, state, backing)| {
+        self.shape(id).into_iter().flat_map(move |(_, p, state)| {
             state.boxes().iter().filter_map(move |b| {
                 if [b.low, b.high][d % 2][axis] != 64 * (d % 2) as u8 {
                     return None;
                 }
                 let sides = [(axis + 1) % 3, (axis + 2) % 3];
                 let bounds = [b.low, b.high].map(|end| sides.map(|a| fraction(p, end[a])));
-                Some((bounds, p.faces[b.faces[d] as usize].rule, backing))
+                Some((bounds, p.faces[b.faces[d] as usize].rule))
             })
         })
     }
@@ -519,6 +532,25 @@ impl<'a> Projection<'a> {
                 None => return Err(Error::Unavailable),
             };
             self.touch(i, true)?.ids.to_mut()[j] = after;
+            // Leaves open toward anything but leaves and solid blocks. The next leaf shows a strip
+            // of its wall beside such a side, so an edit reaches the crowns across one edge.
+            let [old, new] = [e.before, after].map(|id| {
+                self.shape(id).map_or(0, |(b, p, s)| {
+                    u8::from(b.crown(p, s)) * 2 + u8::from(s.opaque)
+                })
+            });
+            if old != new {
+                for (near, _) in incident(e.cell) {
+                    let (key, j) = near.address();
+                    if key != k
+                        && let Ok(Some(n)) = self.lookup(key)
+                        && self.tiles[n].demand == Demand::Draw
+                        && self.live[n].brick.at(j).is_some_and(|s| s.crown)
+                    {
+                        self.touch(n, true)?;
+                    }
+                }
+            }
             for d in 0..6 {
                 let (key, j) = adjacent(e.cell, d)?.address();
                 if key != k {
@@ -652,6 +684,7 @@ pub fn check_pages(bricks: Vec<([i32; 3], Brick)>) -> Result<(), Error> {
         page.ends = worker.page(
             &page.brick,
             neighbors.each_ref().map(Option::as_ref),
+            None,
             &mut page.quads,
         )?;
     }

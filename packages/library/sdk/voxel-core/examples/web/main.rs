@@ -638,7 +638,7 @@ pub extern "C" fn page(slot: usize) -> i32 {
         let &Dirty { tile: i, geometry } = s.uploads.get(slot).ok_or(Error::Coordinate)?;
         s.summary.clear();
         let Some((b, quads, ends)) = w.geometry(i) else {
-            s.summary.resize(16, 0);
+            s.summary.resize(18, 0);
             s.summary[0] = i as u32;
             s.summary[13] = 1;
             return Ok(s.summary.as_ptr() as usize);
@@ -685,6 +685,8 @@ pub extern "C" fn page(slot: usize) -> i32 {
             u32::from(geometry && b.occupancy().iter().all(|&v| v == 0)),
             ends.as_ptr() as u32,
             w.quad_capacity() as u32,
+            SPRIGS.as_ptr() as u32,
+            SPRIGS.len() as u32,
         ]);
         Ok(s.summary.as_ptr() as usize)
     })

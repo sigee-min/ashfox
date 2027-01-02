@@ -28,6 +28,8 @@ interface VoxelPageSink {
     empty: boolean,
     ends: number,
     capacity: number,
+    /** The one sprig table of the module, in rows of eight words. */
+    sprigs: Uint32Array,
   ): boolean;
   anchor(id: number, visible: boolean): void;
   supportChanged(changed: ReadonlyMap<bigint, boolean>): void;
@@ -280,7 +282,9 @@ export class VoxelRuntime {
       z = v[12]!,
       empty = v[13]!,
       ends = v[14]!,
-      capacity = v[15]!;
+      capacity = v[15]!,
+      sprigs = v[16]!,
+      sprigWords = v[17]!;
     const memory = new Uint32Array(v.buffer);
     const n = memory.byteLength;
     if (
@@ -311,6 +315,8 @@ export class VoxelRuntime {
       !!empty,
       ends,
       capacity,
+      // Both instances of the module keep the table at the same address.
+      new Uint32Array(this.instance!.memory.buffer, sprigs, sprigWords),
     );
   }
   block(
@@ -985,7 +991,7 @@ class VoxelProjectionKernel {
   private page(i: number, available: number) {
     const ptr = this.result(this.abi.page(i));
     const source = this.abi.memory.buffer;
-    const row = new Int32Array(source, ptr, 16);
+    const row = new Int32Array(source, ptr, 18);
     const fields = [
       [1, row[2]! * 8],
       [3, row[4]! * 4],
@@ -994,12 +1000,12 @@ class VoxelProjectionKernel {
       [8, row[9]!],
       [14, row[1] ? 52 : 0],
     ] as const;
-    const size = fields.reduce((sum, [, n]) => sum + n, 64);
+    const size = fields.reduce((sum, [, n]) => sum + n, 72);
     if (size > available) throw new Error('Voxel staging capacity exceeded');
     const data = new ArrayBuffer(size);
-    const header = new Int32Array(data, 0, 16);
+    const header = new Int32Array(data, 0, 18);
     header.set(row);
-    let at = 64;
+    let at = 72;
     for (const [k, n] of fields) {
       if (n) new Uint8Array(data, at, n).set(new Uint8Array(source, row[k]!, n));
       header[k] = (n || k === 1) && row[k] ? at : 0;

@@ -356,7 +356,15 @@ pub(crate) fn sync_surfaces(
         update(&mut materials, |m| changed(&m.base), |m| bind(&mut m.base));
     }
     if let Some(mut materials) = assets.shells {
-        update(&mut materials, |m| changed(&m.base), |m| bind(&mut m.base));
+        let sway = plan.wind * f32::from_bits(ashfox_voxel_core::SPRIGS[4]);
+        update(
+            &mut materials,
+            |m| changed(&m.base) || m.base.extension.layers.flora.x != sway,
+            |m| {
+                bind(&mut m.base);
+                m.base.extension.layers.flora.x = sway;
+            },
+        );
     }
     if let Some(mut materials) = assets.details {
         update(&mut materials, |m| changed(&m.base), |m| bind(&mut m.base));

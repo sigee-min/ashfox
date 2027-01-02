@@ -603,7 +603,9 @@ fn fragment(
             in.uv_b.x = voxel_fixture(room,in.world_position.xyz,in.world_normal);
         }
         let visibility = voxel_visibility(get_tag(in.instance_index), in.color.rgb, u32(round(in.uv_b.y)), fixture_layer);
-        in.color = vec4<f32>(vec3<f32>(visibility.x), in.color.a);
+        // A sprig and the wall behind it dim their light by what the face number lacks.
+        let lit = 1. - abs(in.uv_b.y - round(in.uv_b.y)) / 0.49;
+        in.color = vec4<f32>(vec3<f32>(visibility.x * lit), in.color.a);
         sky = visibility.z;
         covered_fixture = visibility.w > 0.;
         here.surface_wetness *= visibility.y;
