@@ -80,7 +80,6 @@ uniform float uWavePrevTime;
 uniform float uIsWater;
 uniform float uEntityWetExposure;
 uniform float uAtlasUvScale;
-uniform vec4 uTerrainAtlas;
 
 #ifdef ASHFOX_CELL_LIGHT
 attribute float ashfoxCellLight;
@@ -97,10 +96,7 @@ attribute float aAshfoxWetExposure;
 #if defined(ASHFOX_GBUF_ATLAS_LAYER) && !defined(ASHFOX_ATLAS_COUNT)
 attribute float ashfoxAtlasLayer;
 #endif
-#ifdef ASHFOX_GBUF_UV1_LAYER
-attribute vec2 uv1;
-#endif
-#if defined(ASHFOX_GBUF_ARRAY_LAYER) && !defined(ASHFOX_ARCHETYPE_ARRAY) && !defined(ASHFOX_GROUND_ARRAY)
+#if defined(ASHFOX_GBUF_SURFACE) && !defined(ASHFOX_ARCHETYPE_ARRAY) && !defined(ASHFOX_GROUND_ARRAY)
 attribute uint ashfoxLayer;
 #endif
 
@@ -194,19 +190,11 @@ void main() {
   #ifdef ASHFOX_GBUF_ATLAS_LAYER
     vAtlasLayer = ashfoxAtlasLayer;
     vTileUv = uv;
-  #elif defined(ASHFOX_GBUF_SCATTER)
-    vec2 gbufGrid = max(uTerrainAtlas.xy, vec2(1.0));
-    vec2 gbufCell = floor(uv * gbufGrid);
-    vAtlasLayer = dot(gbufCell, vec2(1.0, gbufGrid.x));
-    vTileUv = uv * gbufGrid - gbufCell;
-  #elif defined(ASHFOX_GBUF_UV1_LAYER)
-    vAtlasLayer = floor(uv1.y * 255.0 + 0.5);
-    vTileUv = uv * uAtlasUvScale;
-  #elif defined(ASHFOX_GBUF_ARRAY_LAYER)
+  #elif defined(ASHFOX_GBUF_SURFACE)
     vAtlasLayer = float(ashfoxLayer);
     vTileUv = uv * uAtlasUvScale;
   #else
-    vAtlasLayer = uTerrainAtlas.x > 0.5 ? 0.0 : -1.0;
+    vAtlasLayer = -1.0;
     vTileUv = uv * uAtlasUvScale;
   #endif
   vCurrClip = uCurrUnjitteredViewProj * motionWorldPos;
@@ -224,22 +212,17 @@ uniform float uWetExposureMode;
 uniform float uHasPackedOrmh;
 uniform float uHasLayerWetTex;
 uniform sampler2D uLayerWetTex;
-uniform vec4 uTerrainAtlas;
-uniform vec2 uAtlasFlipY;
 uniform float uAlphaTest;
 uniform float uFoliage;
 uniform float uHasMap;
 uniform sampler2D uMap;
 uniform float uHasRoughnessMap;
-#ifdef ASHFOX_GBUF_ARR_ORMH
-uniform highp sampler2DArray uRoughnessMap;
-#else
-uniform sampler2D uRoughnessMap;
-#endif
 uniform float uHasNormalMap;
-#ifdef ASHFOX_GBUF_ARR_NORM
+#ifdef ASHFOX_GBUF_SURFACE
+uniform highp sampler2DArray uRoughnessMap;
 uniform highp sampler2DArray uNormalMap;
 #else
+uniform sampler2D uRoughnessMap;
 uniform sampler2D uNormalMap;
 #endif
 #define normalMap uNormalMap
@@ -250,12 +233,7 @@ uniform vec2 normalScale;
 #endif
 uniform vec3 uRippleParams;
 uniform float uHasEmissiveMap;
-uniform vec2 uEmissiveArrGrid;
-#ifdef ASHFOX_GBUF_ARR_EMISSIVE
-uniform highp sampler2DArray uEmissiveMap;
-#else
 uniform sampler2D uEmissiveMap;
-#endif
 uniform vec3 uReceiverColor;
 uniform float toneMappingExposure;
 uniform vec3 uEmissiveColor;
@@ -296,33 +274,8 @@ layout(location = 1) out vec4 outMaterial;
 layout(location = 2) out vec4 outEmissive;
 layout(location = 3) out vec4 outVelocity;
 
-#if !defined(ASHFOX_GBUF_ARR_NORM) || !defined(ASHFOX_GBUF_ARR_ORMH)
-vec4 gbufSampleAtlas2d(vec2 localUv, vec2 dx, vec2 dy, float layerIdx, sampler2D tex, vec4 atlasMeta, float flipY) {
-  float cols = max(atlasMeta.x, 1.0);
-  float layer = clamp(floor(layerIdx + 0.5), 0.0, max(atlasMeta.w - 1.0, 0.0));
-  float col = mod(layer, cols);
-  float row = floor(layer / cols);
-  vec2 texSize = max(vec2(textureSize(tex, 0)), vec2(1.0));
-  float tilePx = max(atlasMeta.z, 1.0);
-  vec2 scale = vec2(tilePx) / texSize;
-  float mipFoot = max(1.0, max(length(dx), length(dy)) * tilePx);
-  vec2 inset = clamp(vec2(0.5 * mipFoot) / tilePx, vec2(0.0), vec2(0.45));
-  if (tilePx <= 1.0) inset = vec2(0.5);
-  vec2 safeLocal = clamp(fract(localUv), inset, vec2(1.0) - inset);
-  vec2 uv = (vec2(col, row) * tilePx + safeLocal * tilePx) / texSize;
-  vec2 gdx = dx * scale;
-  vec2 gdy = dy * scale;
-  if (flipY > 0.5) {
-    uv.y = 1.0 - uv.y;
-    gdx.y = -gdx.y;
-    gdy.y = -gdy.y;
-  }
-  return textureGrad(tex, uv, gdx, gdy);
-}
-#endif
-
 vec3 gbufSampleRipple(vec2 uv, float gain) {
-  #ifndef ASHFOX_GBUF_ARR_NORM
+  #ifndef ASHFOX_GBUF_SURFACE
   if (uHasNormalMap > 0.5) {
     vec3 m = texture(uNormalMap, uv).xyz * 2.0 - 1.0;
     return normalize(vec3(m.x * gain, 1.0, m.y * gain));
@@ -421,11 +374,7 @@ void main() {
     int lFlags = int(floor(lp.r * 255.0 + 0.5));
     layerWet = (lFlags & 1) != 0;
     #ifdef ASHFOX_GBUF_SURFACE
-    bool gridded = true;
-    #else
-    bool gridded = uTerrainAtlas.x > 0.5;
-    #endif
-    if ((lFlags & 4) != 0 && gridded) {
+    if ((lFlags & 4) != 0) {
       vec3 surfN = normalize(vWorldNormal);
       vec3 absN = abs(surfN);
       vec3 vT;
@@ -444,6 +393,7 @@ void main() {
       tileDx = vec2(dot(wpDx, vT), dot(wpDx, vB));
       tileDy = vec2(dot(wpDy, vT), dot(wpDy, vB));
     }
+    #endif
     {
       tileUv *= lp.b;
       tileDx *= lp.b;
@@ -453,13 +403,11 @@ void main() {
       wallCoating = texelFetch(uLayerWetTex, ivec2(row % 256, 1 + row / 256), 0).w;
       rainResponse = texelFetch(uLayerWetTex, ivec2(row % 256 + 1, 1 + row / 256), 0);
       if (uHasNormalMap > 0.5) {
-        #ifdef ASHFOX_GBUF_ARR_NORM
-            float arrLayer = clamp(floor(vAtlasLayer + 0.5), 0.0, float(textureSize(uNormalMap, 0).z - 1));
+        #ifdef ASHFOX_GBUF_SURFACE
+          float arrLayer = clamp(floor(vAtlasLayer + 0.5), 0.0, float(textureSize(uNormalMap, 0).z - 1));
           float rawBasin = textureGrad(uNormalMap, vec3(tileUv, arrLayer), tileDx, tileDy).a;
         #else
-          float rawBasin = uTerrainAtlas.x > 0.5
-            ? gbufSampleAtlas2d(tileUv, tileDx, tileDy, vAtlasLayer, uNormalMap, uTerrainAtlas, uAtlasFlipY.x).a
-            : texture(uNormalMap, surfaceUv).a;
+          float rawBasin = texture(uNormalMap, surfaceUv).a;
         #endif
         basinPot = clamp(rawBasin, 0.0, 1.0);
       }
@@ -469,13 +417,11 @@ void main() {
   float metal = uMetalness;
   float rough = uRoughness;
   if (uHasRoughnessMap > 0.5) {
-    #ifdef ASHFOX_GBUF_ARR_ORMH
-        float arrOrmhLayer = clamp(floor(vAtlasLayer + 0.5), 0.0, float(textureSize(uRoughnessMap, 0).z - 1));
+    #ifdef ASHFOX_GBUF_SURFACE
+      float arrOrmhLayer = clamp(floor(vAtlasLayer + 0.5), 0.0, float(textureSize(uRoughnessMap, 0).z - 1));
       vec4 orm = textureGrad(uRoughnessMap, vec3(tileUv, arrOrmhLayer), tileDx, tileDy);
     #else
-      vec4 orm = uTerrainAtlas.x > 0.5
-        ? gbufSampleAtlas2d(tileUv, tileDx, tileDy, vAtlasLayer, uRoughnessMap, uTerrainAtlas, uAtlasFlipY.y)
-        : texture(uRoughnessMap, surfaceUv);
+      vec4 orm = texture(uRoughnessMap, surfaceUv);
     #endif
     rough *= orm.g;
     if (uHasPackedOrmh > 0.5) metal *= orm.b;
@@ -508,19 +454,7 @@ void main() {
   float reflectMask = uFoliage > 0.5 ? 0.0 : clamp(max(uReflectMask, uIsTransparent), 0.0, 1.0);
 
   vec3 em = uEmissiveColor * uEmissiveIntensity;
-  if (uHasEmissiveMap > 0.5) {
-    #ifdef ASHFOX_GBUF_ARR_EMISSIVE
-      vec2 emGrid = max(uEmissiveArrGrid, vec2(1.0));
-      vec2 emScaled = fract(vUv) * emGrid;
-      vec2 emCell = clamp(floor(emScaled), vec2(0.0), emGrid - 1.0);
-      float emLayer = dot(emCell, vec2(1.0, emGrid.x));
-      vec2 emLocal = emScaled - emCell;
-      vec2 emGrad = vUv * emGrid;
-      em *= textureGrad(uEmissiveMap, vec3(emLocal, emLayer), dFdx(emGrad), dFdy(emGrad)).rgb;
-    #else
-      em *= texture(uEmissiveMap, vUv).rgb;
-    #endif
-  }
+  if (uHasEmissiveMap > 0.5) em *= texture(uEmissiveMap, vUv).rgb;
   #ifdef ASHFOX_GBUF_SURFACE
     int surfaceLayer = clamp(int(vAtlasLayer + 0.5), 0, ASHFOX_GBUF_SURFACE - 1);
     em = vAtlasLayer > uSurfaceGlowFrom - 0.5 ? em * surfaceBase.rgb : vec3(0.0);

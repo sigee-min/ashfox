@@ -36,28 +36,11 @@ interface TerrainLayerWetEntry extends Partial<SurfaceResponse> {
 
 interface TerrainArrayMeta {
   readonly layers?: readonly TerrainLayerWetEntry[];
-  readonly cols?: number;
-  readonly rows?: number;
-  readonly tilePx?: number;
-  readonly layerCount?: number;
-  readonly uvScale?: number;
-  readonly scatter?: boolean;
-  readonly rects?: readonly (readonly [number, number, number, number])[];
-}
-
-interface GridAtlasMeta extends TerrainArrayMeta {
-  readonly cols: number;
-  readonly rows: number;
-  readonly tilePx: number;
-  readonly layerCount: number;
 }
 
 interface MaterialUserData {
   ashfoxReflectMask?: number;
   ashfoxTerrainArray?: TerrainArrayMeta;
-  __ashfoxNormalTex?: THREE.Texture;
-  __ashfoxEmissiveArrSlot?: string;
-  __ashfoxEmissiveArrGrid?: readonly [number, number];
   pomDepthM?: number;
   ashfoxEmissive?: { intensity?: number; color?: readonly [number, number, number] };
 }
@@ -76,19 +59,6 @@ const DEFAULT_WET_RIPPLE = new THREE.Vector4(
   WETNESS_TUNING.skyExposureDryCutoff,
 );
 
-const isPositiveFinite = (v: number | undefined): v is number =>
-  typeof v === 'number' && Number.isFinite(v) && v > 0;
-
-const isGridAtlas = (meta: TerrainArrayMeta | undefined): meta is GridAtlasMeta =>
-  Boolean(
-    meta &&
-    !meta.rects &&
-    isPositiveFinite(meta.cols) &&
-    isPositiveFinite(meta.rows) &&
-    isPositiveFinite(meta.tilePx) &&
-    isPositiveFinite(meta.layerCount),
-  );
-
 /** Geometry supplied by the source material has to deform the depth and
  * velocity proxy as well. The binding lives as long as that material. */
 const geometryPrograms = new WeakMap<THREE.Material, (proxy: THREE.ShaderMaterial) => void>();
@@ -100,114 +70,26 @@ export const bindGbufferProgram = (
   geometryPrograms.set(source, apply);
 };
 
-/** Layer mode: 0 = none, 1 = ashfoxAtlasLayer, 2 = scatter grid, 3 = uv1.y * 255, 4 = ashfoxLayer. */
-const resolveLayerMode = (
-  geometry: THREE.BufferGeometry,
-  meta: TerrainArrayMeta | undefined,
-  surface: ArraySurface | undefined,
-  isWater: boolean,
-): number => {
-  if (surface) return 4;
-  if (isWater || !meta) return 0;
-  if (geometry.getAttribute('ashfoxAtlasLayer')) return 1;
-  if (isGridAtlas(meta) && meta.scatter) return 2;
-  if (isGridAtlas(meta) && geometry.getAttribute('uv1')) return 3;
-  return 0;
-};
-
-const findAtlasEntryByKey = (
-  obj: THREE.Object3D,
-  mapKey: '__ashfoxArrCache' | '__ashfoxArrOwners',
-  key: string | undefined,
-): THREE.Texture | null => {
-  if (!key) return null;
-  for (let cur: THREE.Object3D | null = obj; cur; cur = cur.parent) {
-    const map = (cur.userData as Record<string, Map<string, THREE.Texture> | undefined>)[mapKey];
-    const tex = map?.get(key);
-    if (tex) return tex;
-  }
-  return null;
-};
-
-const findAtlasEntry = (
-  obj: THREE.Object3D,
-  mapKey: '__ashfoxArrCache' | '__ashfoxArrOwners',
-  prefix: 'terrain_ormh' | 'terrain_normal',
-  meta: GridAtlasMeta | null,
-): THREE.Texture | null =>
-  meta
-    ? findAtlasEntryByKey(obj, mapKey, `${prefix}|${meta.cols}|${meta.layerCount}|${meta.tilePx}|0`)
-    : null;
-
-const isArrayTex = (tex: THREE.Texture | null | undefined): tex is THREE.DataArrayTexture =>
-  Boolean(tex && (tex as THREE.DataArrayTexture).isDataArrayTexture);
-
 interface ResolvedTerrainSources {
   readonly surface: ArraySurface | undefined;
-  readonly gridAtlas: GridAtlasMeta | null;
   readonly ormhTex: THREE.Texture | null;
   readonly basinNorm: THREE.Texture | null;
   readonly emissiveTex: THREE.Texture | null;
-  readonly emissiveGrid: readonly [number, number] | null;
-  readonly arrOrmh: boolean;
-  readonly arrNorm: boolean;
-  readonly arrEmissive: boolean;
 }
 
 const resolveTerrainSources = (
-  obj: THREE.Mesh,
   std: THREE.MeshStandardMaterial | undefined,
-  ud: MaterialUserData,
   isWater: boolean,
 ): ResolvedTerrainSources => {
   const surface = !isWater && std ? getArraySurface(std) : undefined;
   if (surface) {
-    return {
-      surface,
-      gridAtlas: null,
-      ormhTex: surface.mr,
-      basinNorm: surface.normal,
-      emissiveTex: null,
-      emissiveGrid: null,
-      arrOrmh: true,
-      arrNorm: true,
-      arrEmissive: false,
-    };
+    return { surface, ormhTex: surface.mr, basinNorm: surface.normal, emissiveTex: null };
   }
-  const meta = ud.ashfoxTerrainArray;
-  const hasPackedAtlas = Boolean(meta);
-  const gridAtlas = !isWater && isGridAtlas(meta) ? meta : null;
-  const ormhTex = isWater
-    ? null
-    : hasPackedAtlas
-      ? (findAtlasEntry(obj, '__ashfoxArrCache', 'terrain_ormh', gridAtlas) ??
-        std?.roughnessMap ??
-        findAtlasEntry(obj, '__ashfoxArrOwners', 'terrain_ormh', gridAtlas))
-      : (std?.roughnessMap ?? null);
-  const basinNorm =
-    !isWater && hasPackedAtlas
-      ? (findAtlasEntry(obj, '__ashfoxArrCache', 'terrain_normal', gridAtlas) ??
-        std?.normalMap ??
-        ud.__ashfoxNormalTex ??
-        findAtlasEntry(obj, '__ashfoxArrOwners', 'terrain_normal', gridAtlas))
-      : (std?.normalMap ?? null);
-  const emissiveTex = isWater
-    ? null
-    : (std?.emissiveMap ??
-      findAtlasEntryByKey(obj, '__ashfoxArrCache', ud.__ashfoxEmissiveArrSlot));
-  const arrOrmh = isArrayTex(ormhTex);
-  const arrNorm = isArrayTex(basinNorm);
-  const arrEmissive = isArrayTex(emissiveTex);
   return {
-    surface: undefined,
-    gridAtlas,
-    ormhTex,
-    basinNorm,
-    emissiveTex,
-    emissiveGrid: arrEmissive ? (ud.__ashfoxEmissiveArrGrid ?? null) : null,
-    arrOrmh,
-    arrNorm,
-    arrEmissive,
+    surface,
+    ormhTex: (!isWater && std?.roughnessMap) || null,
+    basinNorm: std?.normalMap ?? null,
+    emissiveTex: (!isWater && std?.emissiveMap) || null,
   };
 };
 
@@ -315,13 +197,6 @@ const resolveWetExposureMode = (obj: THREE.Object3D, geometry: THREE.BufferGeome
   return ud.__ashfoxEntityWetExposureRef ? 3 : 0;
 };
 
-const LAYER_MODE_DEFINE: Record<number, string> = {
-  1: 'ASHFOX_GBUF_ATLAS_LAYER',
-  2: 'ASHFOX_GBUF_SCATTER',
-  3: 'ASHFOX_GBUF_UV1_LAYER',
-  4: 'ASHFOX_GBUF_ARRAY_LAYER',
-};
-
 const waterProxyUniforms = (
   source: THREE.Material,
   defines: Record<string, number>,
@@ -335,41 +210,16 @@ const waterProxyUniforms = (
 const buildProxyDefines = (
   isWater: boolean,
   wetMode: number,
-  layerMode: number,
-  sources: ResolvedTerrainSources,
+  atlasLayer: boolean,
+  surface: ArraySurface | undefined,
 ): Record<string, number> => {
   const defines: Record<string, number> = {};
   if (isWater) return defines;
   if (wetMode === 1) defines.ASHFOX_GBUF_SKY_EDGE = 1;
   if (wetMode === 2) defines.ASHFOX_GBUF_WET_EXP = 1;
-  const layerDefine = LAYER_MODE_DEFINE[layerMode];
-  if (layerDefine) defines[layerDefine] = 1;
-  if (sources.surface) defines.ASHFOX_GBUF_SURFACE = sources.surface.layers.length;
-  if (sources.arrOrmh) defines.ASHFOX_GBUF_ARR_ORMH = 1;
-  if (sources.arrNorm) defines.ASHFOX_GBUF_ARR_NORM = 1;
-  if (sources.arrEmissive) defines.ASHFOX_GBUF_ARR_EMISSIVE = 1;
+  if (atlasLayer) defines.ASHFOX_GBUF_ATLAS_LAYER = 1;
+  if (surface) defines.ASHFOX_GBUF_SURFACE = surface.layers.length;
   return defines;
-};
-
-const syncTerrainAtlasUniforms = (
-  u: Record<string, PostUniformValue>,
-  std: THREE.MeshStandardMaterial | undefined,
-  sources: ResolvedTerrainSources,
-): void => {
-  const { surface, gridAtlas, ormhTex, basinNorm } = sources;
-  const uvScale = gridAtlas
-    ? typeof gridAtlas.uvScale === 'number' && Number.isFinite(gridAtlas.uvScale)
-      ? gridAtlas.uvScale
-      : (std?.map?.repeat.x ?? 1)
-    : 1;
-  (u.uTerrainAtlas!.value as THREE.Vector4).set(
-    gridAtlas ? gridAtlas.cols : 0,
-    gridAtlas ? gridAtlas.rows : 0,
-    gridAtlas ? gridAtlas.tilePx : 0,
-    gridAtlas ? gridAtlas.layerCount : 0,
-  );
-  u.uAtlasUvScale!.value = surface?.uvScale ?? uvScale;
-  (u.uAtlasFlipY!.value as THREE.Vector2).set(basinNorm?.flipY ? 1 : 0, ormhTex?.flipY ? 1 : 0);
 };
 
 const syncProxyWetness = (
@@ -526,16 +376,14 @@ export class PostGbufferPass {
     source: THREE.Material,
     isWater: boolean,
     wetMode: number,
-    layerMode: number,
+    atlasLayer: boolean,
     sources: ResolvedTerrainSources,
     joints: boolean,
   ): THREE.ShaderMaterial {
-    const arrBits =
-      (sources.arrOrmh ? 1 : 0) | (sources.arrNorm ? 2 : 0) | (sources.arrEmissive ? 4 : 0);
-    const key = (isWater ? 'w' : `${wetMode}|${layerMode}|${arrBits}`) + Number(joints);
+    const key = (isWater ? 'w' : `${wetMode}|${Number(atlasLayer)}`) + Number(joints);
     const existing = variants.byKey.get(key);
     if (existing) return existing;
-    const defines = buildProxyDefines(isWater, wetMode, layerMode, sources);
+    const defines = buildProxyDefines(isWater, wetMode, atlasLayer, sources.surface);
     const mat = new THREE.ShaderMaterial({
       glslVersion: THREE.GLSL3,
       vertexShader: this.vertShader,
@@ -575,21 +423,18 @@ export class PostGbufferPass {
         uHasPackedOrmh: { value: 0 },
         uHasLayerWetTex: { value: 0 },
         uLayerWetTex: { value: this.fallbackTex },
-        uTerrainAtlas: { value: new THREE.Vector4(0, 0, 0, 0) },
-        uAtlasUvScale: { value: 1 },
-        uAtlasFlipY: { value: new THREE.Vector2(0, 0) },
+        uAtlasUvScale: { value: sources.surface?.uvScale ?? 1 },
         uAlphaTest: { value: 0 },
         uFoliage: { value: 0 },
         uHasMap: { value: 0 },
         uMap: { value: this.fallbackTex },
         uHasRoughnessMap: { value: 0 },
-        uRoughnessMap: { value: sources.arrOrmh ? sources.ormhTex! : this.fallbackTex },
+        uRoughnessMap: { value: sources.surface?.mr ?? this.fallbackTex },
         uHasNormalMap: { value: 0 },
-        uNormalMap: { value: sources.arrNorm ? sources.basinNorm! : this.fallbackTex },
+        uNormalMap: { value: sources.surface?.normal ?? this.fallbackTex },
         uRippleParams: { value: new THREE.Vector3(0, 0, 0) },
         uHasEmissiveMap: { value: 0 },
-        uEmissiveMap: { value: sources.arrEmissive ? sources.emissiveTex! : this.fallbackTex },
-        uEmissiveArrGrid: { value: new THREE.Vector2(1, 1) },
+        uEmissiveMap: { value: this.fallbackTex },
         uEmissiveColor: { value: new THREE.Color(0, 0, 0) },
         uEmissiveIntensity: { value: 0 },
         uReceiverColor: { value: new THREE.Color() },
@@ -683,22 +528,22 @@ export class PostGbufferPass {
     const wetMode = isWater ? 0 : resolveWetExposureMode(obj, geometry);
     const std = src instanceof THREE.MeshStandardMaterial ? src : undefined;
     const ud = src.userData as MaterialUserData;
-    const sources = resolveTerrainSources(obj, std, ud, isWater);
-    const layerMode = resolveLayerMode(geometry, ud.ashfoxTerrainArray, sources.surface, isWater);
+    const sources = resolveTerrainSources(std, isWater);
+    const atlasLayer =
+      !sources.surface && !!ud.ashfoxTerrainArray && geometry.hasAttribute('ashfoxAtlasLayer');
     const variants = this.variantsFor(src);
     const proxy = this.getOrCreateProxy(
       variants,
       src,
       isWater,
       wetMode,
-      layerMode,
+      atlasLayer,
       sources,
       regionalPoses.has(obj),
     );
     if (!params) return proxy;
     const { windTime, prevWindTime, resetMotion } = params;
     const u = proxy.uniforms as Record<string, PostUniformValue>;
-    syncTerrainAtlasUniforms(u, std, sources);
     const isTransparent = isWater || Boolean(src.transparent && (std ? std.opacity < 0.99 : true));
     const reflectMask =
       typeof ud.ashfoxReflectMask === 'number' ? ud.ashfoxReflectMask : isWater ? 1 : 0;
@@ -731,12 +576,6 @@ export class PostGbufferPass {
     u.uWindPrevTime!.value = (resetMotion ? windTime : prevWindTime) * wind.swayFrequency;
     setTexUniform(u, 'uHasMap', 'uMap', std?.map, this.fallbackTex);
     syncProxyNormals(u, src, isWater, sources.basinNorm, params, this.fallbackTex);
-    if (sources.emissiveGrid) {
-      (u.uEmissiveArrGrid!.value as THREE.Vector2).set(
-        sources.emissiveGrid[0],
-        sources.emissiveGrid[1],
-      );
-    }
     setTexUniform(u, 'uHasEmissiveMap', 'uEmissiveMap', sources.emissiveTex, this.fallbackTex);
     const receiver = u.uReceiverColor!.value as THREE.Color;
     if (std) receiver.copy(std.color);

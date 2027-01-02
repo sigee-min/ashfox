@@ -11,7 +11,6 @@ export interface BindWorldPomOptions {
 
 type RefreshPom = (options: BindWorldPomOptions) => void;
 
-// Keep live programs even when deduplication already released the source textures.
 const worldPomPrograms = new WeakMap<THREE.Object3D, Map<THREE.Material, RefreshPom>>();
 const pomOwners = new WeakMap<
   THREE.Material,
@@ -42,7 +41,6 @@ export function updateWorldPomQuality(root: THREE.Object3D, quality: LookQuality
 export function bindPomTier(
   root: THREE.Object3D | null,
   material: THREE.Material,
-  relief: boolean,
   initial: BindWorldPomOptions = {},
 ) {
   let tag = '';
@@ -60,8 +58,7 @@ export function bindPomTier(
     program.sunElevation = options.sunElevation ?? program.sunElevation;
     const cutoff = program.waterTuning.pomMidTierMaxM;
     const distance = cutoff === WORLD_WATER_TUNING.pomMidTierMaxM ? '' : '|mid:' + cutoff;
-    const suffix =
-      relief && quality.pomSteps ? `|pom:${quality.pomSteps}:${quality.pomShadowSteps}` : '';
+    const suffix = quality.pomSteps ? `|pom:${quality.pomSteps}:${quality.pomShadowSteps}` : '';
     const next = (tier === 'balanced' ? 'terrainArr' : `terrainArr:${tier}`) + distance + suffix;
     if (tag === next) return;
     tag = next;

@@ -5,12 +5,6 @@ import type { LookQualitySpec } from '../../spec/look';
 import * as THREE from 'three';
 import { cloneSharingUserData, collectRootMeshes } from './helpers';
 import { threeAdapter } from './adapter';
-import {
-  copyLeafArrayBinding,
-  getLeafArrayBinding,
-  patchLeafDepthShader,
-  type LeafArrayBinding,
-} from './worldWaterPom';
 import { copyArraySurface, getArrayCutout, patchArrayCutout } from './arraySurface';
 import {
   LEAF_BLOCK_SSS_FRAG_BODY,
@@ -131,9 +125,8 @@ function patchFloraSway(
 function floraCutoutBindings(source: THREE.Material) {
   if (source.userData.ashfoxRole === 'scatter_solid' || !(source.alphaTest > 0)) return;
   const std = source as THREE.MeshStandardMaterial;
-  const leafBinding = getLeafArrayBinding(source);
   const arrayCut = getArrayCutout(source);
-  if (std.map || std.alphaMap || leafBinding || arrayCut) return { leafBinding, arrayCut };
+  if (std.map || std.alphaMap || arrayCut) return { arrayCut };
 }
 
 function resolveFloraDepthSpec(source: THREE.Material, environment?: FloraEnvironment) {
@@ -148,10 +141,9 @@ function resolveFloraDepthSpec(source: THREE.Material, environment?: FloraEnviro
   const kind = isLeafBlock ? 'leaf_block' : 'flora';
   const cutout = floraCutoutBindings(source);
   if (!windSway && !cutout) return undefined;
-  const leafArr = isLeafBlock ? cutout?.leafBinding : undefined;
   const arrayCut = cutout?.arrayCut;
   const envKey = windSway ? floraEnvId(environment) : 0;
-  const patchMap = Boolean(cutout && map && !leafArr);
+  const patchMap = Boolean(cutout && map);
   return {
     windSway,
     base,
@@ -163,10 +155,9 @@ function resolveFloraDepthSpec(source: THREE.Material, environment?: FloraEnviro
     shadowSide,
     isLeafBlock,
     patchMap,
-    leafArr,
     arrayCut,
-    key: `${kind}:${windSway ? 1 : 0}:${envKey}:${base}:${freq}:${alphaTest}:${side}:${shadowSide ?? -1}:${cutout ? 1 : 0}:${map?.uuid ?? ''}:${alphaMap?.uuid ?? ''}:${leafArr?.key ?? ''}:${arrayCut?.base.uuid ?? ''}`,
-    shaderKey: `ashfox_${kind}_depth_${windSway ? 1 : 0}_${patchMap ? 1 : 0}_${leafArr ? 1 : 0}_${arrayCut ? 1 : 0}_${alphaTest > 0 ? 1 : 0}_${alphaMap ? 1 : 0}_${side}_${shadowSide ?? -1}`,
+    key: `${kind}:${windSway ? 1 : 0}:${envKey}:${base}:${freq}:${alphaTest}:${side}:${shadowSide ?? -1}:${cutout ? 1 : 0}:${map?.uuid ?? ''}:${alphaMap?.uuid ?? ''}:${arrayCut?.base.uuid ?? ''}`,
+    shaderKey: `ashfox_${kind}_depth_${windSway ? 1 : 0}_${patchMap ? 1 : 0}_${arrayCut ? 1 : 0}_${alphaTest > 0 ? 1 : 0}_${alphaMap ? 1 : 0}_${side}_${shadowSide ?? -1}`,
   };
 }
 
@@ -205,14 +196,13 @@ function getFloraDepthMaterial(
         );
       }
       if (spec.arrayCut) patchArrayCutout(shader, spec.arrayCut);
-      if (spec.leafArr) patchLeafDepthShader(shader, spec.leafArr);
-      else if (spec.patchMap) threeAdapter().shaders.flora.patchMap(shader);
+      if (spec.patchMap) threeAdapter().shaders.flora.patchMap(shader);
     },
   });
   const targets: (THREE.Texture | THREE.Material)[] = [];
   if (spec.map) targets.push(spec.map);
   if (spec.alphaMap && spec.alphaMap !== spec.map) targets.push(spec.alphaMap);
-  if (targets.length === 0) targets.push(spec.leafArr?.base ?? spec.arrayCut?.base ?? source);
+  if (targets.length === 0) targets.push(spec.arrayCut?.base ?? source);
   let released = false;
   const release = (): void => {
     if (released) return;
@@ -254,11 +244,9 @@ function patchLeafBlockCompile(
   sunRef: { value: THREE.Vector3 },
   environment: FloraEnvironment | undefined,
   sssCfg: FloraSssSpec | undefined,
-  leafArr: LeafArrayBinding | undefined,
-  leafSssBody: string,
 ): void {
   if (typeof shader.fragmentShader !== 'string') return;
-  if (!leafArr) threeAdapter().shaders.flora.patchMap(shader);
+  threeAdapter().shaders.flora.patchMap(shader);
   Object.assign(shader.uniforms, {
     uSunDir: sunRef,
     uLeafSunColor: environment?.sunColor ?? { value: new THREE.Color(1, 1, 1) },
@@ -270,27 +258,8 @@ function patchLeafBlockCompile(
   });
   shader.fragmentShader = `${LEAF_BLOCK_SSS_FRAG_PARS}\n${shader.fragmentShader}`.replace(
     '#include <lights_fragment_end>',
-    leafSssBody,
+    LEAF_BLOCK_SSS_FRAG_BODY,
   );
-}
-
-function resolveLeafSssBody(
-  src: THREE.Material,
-  dst: THREE.Material,
-): {
-  readonly leafArr: LeafArrayBinding | undefined;
-  readonly body: string;
-} {
-  const leafArr = getLeafArrayBinding(src);
-  if (!leafArr) return { leafArr: undefined, body: LEAF_BLOCK_SSS_FRAG_BODY };
-  copyLeafArrayBinding(src, dst);
-  return {
-    leafArr,
-    body: LEAF_BLOCK_SSS_FRAG_BODY.replace('#ifdef USE_MAP', '#if 1').replace(
-      'vMapUv',
-      'vAshfoxLeafUv',
-    ),
-  };
 }
 
 function prepareFloraMaterialClone(
@@ -311,7 +280,6 @@ function prepareFloraMaterialClone(
   if (existing) return existing;
   const cloned = cloneSharingUserData(mat);
   copyArraySurface(mat, cloned);
-  const { leafArr, body: leafSssBody } = resolveLeafSssBody(mat, cloned);
   const isGroundMat = mat.userData.ashfoxRole === 'flora_ground';
   const isLeafBlock = mat.userData.ashfoxRole === 'leaf_block';
   const isScatter = mat.userData.ashfoxRole === 'scatter_solid';
@@ -331,8 +299,7 @@ function prepareFloraMaterialClone(
     compile: (shader, r) => {
       if (prevCompile) prevCompile.call(cloned, shader, r);
       if (isLeafBlock) {
-        if (!ud.ashfoxArray)
-          patchLeafBlockCompile(shader, sunRef, environment, sssCfg, leafArr, leafSssBody);
+        if (!ud.ashfoxArray) patchLeafBlockCompile(shader, sunRef, environment, sssCfg);
         if (windSway) {
           patchFloraSway(shader, true, timeUniform, amplitude, freq);
         }
@@ -502,11 +469,8 @@ function matScalarSignature(mat: THREE.Material): string {
 export function matNonTexKey(mat: THREE.Material, isLod12: boolean): string {
   const ud = mat.userData as RegionalMaterialExtras & {
     ashfoxTerrainArray?: unknown;
-    ashfoxScatterGrid?: unknown;
     ashfoxPatches?: unknown;
     pomDepthM?: number;
-    __ashfoxLeafArrKey?: string;
-    __ashfoxScatterArrKey?: string;
   };
   const progKey = threeAdapter().materialHooks.read(mat).cacheKey;
   return JSON.stringify([
@@ -522,12 +486,9 @@ export function matNonTexKey(mat: THREE.Material, isLod12: boolean): string {
     ud.ashfoxEmissionOnly,
     ud.ashfoxWater,
     ud.ashfoxTerrainArray,
-    ud.ashfoxScatterGrid,
     ud.ashfoxFlora,
     ud.ashfoxSss,
     ud.ashfoxPatches,
     ud.pomDepthM,
-    ud.__ashfoxLeafArrKey,
-    ud.__ashfoxScatterArrKey,
   ]);
 }

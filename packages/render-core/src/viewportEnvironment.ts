@@ -54,7 +54,7 @@ export interface StudioEnvironment {
 }
 
 // worldAtmoMaterials clones materials via Three's clone() and immediately overwrites clone.userData;
-// skip serializing userData textures (e.g. 4096x4608 __ashfoxNormalTex) through toDataURL during clone.
+// skip serializing userData textures through toDataURL during clone.
 const prepareStudioMaterials = (root: THREE.Object3D, run: () => void) => {
   const restore: Array<() => void> = [];
   const seen = new Set<THREE.Material>();

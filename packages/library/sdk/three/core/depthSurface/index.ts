@@ -1,17 +1,11 @@
 /**
  * Zero-alloc-per-frame pre-water linear color + depth snapshot pool and SSR handoff binder
- * for Three.js WebGL2 (Look P2-C), owning all per-instance POM scratch and depth proxies.
+ * for Three.js WebGL2 (Look P2-C), owning all per-instance POM scratch.
  */
 import * as THREE from 'three';
 import { threeAdapter } from '../adapter';
 import { bindWaterMedium, createWaterMedium, sceneWaterMedium } from '../worldUnderwater';
-import {
-  createPomPassState,
-  releaseDepthProxies,
-  renderDecoupledNearScene,
-  restorePomState,
-  selectScenePomDepthVariants,
-} from './pomVariantPass';
+import { createPomPassState, restorePomState, selectScenePomDepthVariants } from './pomVariantPass';
 
 export interface WaterSnapshotStats {
   readonly width: number;
@@ -622,28 +616,9 @@ export class ThreeWaterSnapshotPool extends SampleableDepthTarget {
           }
           renderer.toneMapping = THREE.NoToneMapping;
           renderer.setRenderTarget(target);
-          if (
-            selectScenePomDepthVariants(
-              this.pomState,
-              renderer,
-              scene,
-              camera,
-              this.captures > 0,
-            ) &&
-            this.captures > 0
-          ) {
-            renderDecoupledNearScene(
-              this.pomState,
-              renderer,
-              scene,
-              camera,
-              prevShadowAutoUpdate,
-              prevShadowNeedsUpdate,
-            );
-          } else {
-            renderer.clear(true, true, false);
-            renderer.render(scene, camera);
-          }
+          selectScenePomDepthVariants(this.pomState, renderer, scene, camera);
+          renderer.clear(true, true, false);
+          renderer.render(scene, camera);
           this.captures += 1;
         },
         scene,
@@ -819,7 +794,6 @@ export class ThreeWaterSnapshotPool extends SampleableDepthTarget {
     this.disposed = true;
     this.view = undefined;
     this.blended.clear();
-    releaseDepthProxies(this.pomState, true);
     this.blitMat?.dispose();
     this.blitGeo?.dispose();
     this.blitScene = this.blitCam = this.blitMat = this.blitGeo = undefined;

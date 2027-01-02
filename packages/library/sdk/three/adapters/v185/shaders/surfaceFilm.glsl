@@ -47,12 +47,11 @@ AshfoxWeatherField ashfoxEvalWeatherField(
   vec3 worldNormal,
   float ao,
   float surfHeight,
-  bool hasOrmh,
   vec2 macroScales
 ) {
   AshfoxWeatherField f;
   f.signal = ashfoxSurfaceMacroSignal(worldPos, macroScales);
-  float crevice = hasOrmh ? ashfoxCreviceFactor(ao, surfHeight) : 0.0;
+  float crevice = ashfoxCreviceFactor(ao, surfHeight);
   f.moisture = 1.0 - smoothstep(-0.62, 0.18, f.signal);
   f.dirt = clamp(
     f.moisture * 0.65 + (1.0 - smoothstep(-0.35, 0.45, f.signal)) * 0.35,

@@ -17,10 +17,7 @@ import type { ThreeGltf } from '../../../library/sdk/three/core/adapter';
 import { createTemplateCache } from '../../../library/sdk/three/core/assets';
 import * as post from '../../../library/sdk/spec/post';
 import { validateTextures } from '../../../engine-core/src/validation/document/textures';
-import {
-  floraCoverage,
-  patchThreeTerrainArrayShaderSource,
-} from '../../../library/sdk/three/adapters/v185';
+import { floraCoverage } from '../../../library/sdk/three/adapters/v185';
 import type {
   Phase2VoxelGiBrick,
   Phase2VoxelGiChunkInput,
@@ -37,13 +34,13 @@ import {
   runBrowserModule,
   runWebgl2Probes,
 } from '../../../engine-core/tests/support/chromeHarness';
-import { checkLayerDecoder } from '../../../engine-core/tests/support/layerdecoder';
 import { registerTest } from '../../../engine-core/tests/support/pending';
 import { regionalFixture, REGIONAL_PAGE } from '../support/regionalworld';
 import { readEmbeddedSource } from '../../../engine-core/src/sdk/library';
 import { readRepo } from '../../../engine-core/tests/project/harness';
 import vectors from '../../../library/sdk/spec/regionalVectors.json';
 
+import { sourceTable } from '../../../engine-core/src/export/targets/gltf/world/surfaceRegistry';
 import { testSurfaceCatalog } from '../../../engine-core/tests/support/look';
 const { loadSpecContract } = require('../../../../scripts/quality/sdkParityBindings') as {
   readonly loadSpecContract: () => Record<
@@ -52,15 +49,6 @@ const { loadSpecContract } = require('../../../../scripts/quality/sdkParityBindi
   >;
 };
 // 1. Terrain POM shader contract & texture validation.
-const { fragmentShader: threePom } = patchThreeTerrainArrayShaderSource(
-  THREE.ShaderLib.standard.vertexShader,
-  THREE.ShaderLib.standard.fragmentShader,
-  undefined,
-  undefined,
-  [testSurfaceCatalog.surfaces[0]!.family],
-);
-checkLayerDecoder(threePom);
-
 const pomFunctions = [
   ...readRepo('packages/library/sdk/shader-core/terrainPom.core.glsl').matchAll(
     /(?:float|vec2) (ashfoxPom\w+)\(/g,
@@ -806,12 +794,12 @@ registerTest(
     }
 
     const compiled = await runBrowserModule<{
-      readonly threwBadDepth: boolean;
       readonly glErr: number;
     }>(`
       import * as THREE from 'three';
       import { STOCK_QUALITY, type LookQualityTier } from './packages/library/sdk/spec/look';
       import { POM_BOUNDS_ATTRIBUTE } from './packages/library/sdk/spec/surface';
+      import { namedArrayMaterial, texelArray, withLayer } from './packages/sdk/tests/support/terrainpixels';
       import { bindWorldRootPom, bindChunkFloraMeshes, floraCoverage } from './packages/library/sdk/three/adapters/v185';
       export async function run() {
         const renderer = new THREE.WebGLRenderer({ antialias: false });
@@ -819,18 +807,16 @@ registerTest(
         renderer.debug.onShaderError = (gl, _p, vs, fs) => { throw new Error('Shader error: ' + gl.getShaderInfoLog(vs) + ' ' + gl.getShaderInfoLog(fs)); };
         const cam = new THREE.PerspectiveCamera(50, 1, 0.1, 100);
         cam.position.set(0, 0, 4);
-        let threwBadDepth = false;
         try {
           for (const tier of Object.keys(STOCK_QUALITY) as LookQualityTier[]) {
-            const map = new THREE.DataTexture(new Uint8Array(64).fill(180), 4, 4);
-            map.needsUpdate = true;
-            const mat = new THREE.MeshPhysicalMaterial({ map, roughnessMap: map });
-            mat.userData.ashfoxTerrainArray = { cols: 2, rows: 2, tilePx: 2, layerCount: 2, layers:Array(2).fill({family:${JSON.stringify(testSurfaceCatalog.surfaces[0]!.family)}}), pomDepthM: [0.05, 0.015] };
-            const mesh = new THREE.Mesh(new THREE.BoxGeometry(), mat);
-            const scene = new THREE.Scene(); scene.add(new THREE.DirectionalLight(0xffffff, 1)); scene.add(mesh);
-            bindWorldRootPom(mesh, mesh, { quality: tier });
+            const scene = new THREE.Scene(); scene.add(new THREE.DirectionalLight(0xffffff, 1));
+            const maps = { base: texelArray(Array(8).fill(180)), mr: texelArray(Array(8).fill(180)), normal: texelArray(Array(8).fill(180)) };
+            const layers = [0.05, 0.015].map((reliefDepthM) => ({ ...${JSON.stringify(sourceTable(testSurfaceCatalog).layers[0])}, reliefDepthM }));
+            const mesh = new THREE.Mesh(withLayer(new THREE.BoxGeometry(), 1), namedArrayMaterial(scene, layers, maps));
+            scene.add(mesh);
+            bindWorldRootPom(scene, scene, { quality: tier });
             renderer.render(scene, cam);
-            mesh.geometry.dispose(); (mesh.material as THREE.Material).dispose(); map.dispose();
+            mesh.geometry.dispose(); (mesh.material as THREE.Material).dispose(); for (const map of Object.values(maps)) map.dispose();
 
             // Atlas-array structure route (ASHFOX_ATLAS_COUNT) and standalone atlas POM route (USE_AOMAP).
             for (const withLayers of [true, false]) {
@@ -854,13 +840,6 @@ registerTest(
               ageo.dispose(); (amesh.material as THREE.Material).dispose(); amat.dispose(); amap.dispose();
             }
           }
-          try {
-            const map = new THREE.DataTexture(new Uint8Array(64), 4, 4);
-            const mat = new THREE.MeshPhysicalMaterial({ map, roughnessMap: map });
-            mat.userData.ashfoxTerrainArray = { cols: 2, rows: 2, tilePx: 2, layerCount: 2, layers:Array(2).fill({family:${JSON.stringify(testSurfaceCatalog.surfaces[0]!.family)}}), pomDepthM: [0.0501, 0.015] };
-            bindWorldRootPom(new THREE.Mesh(new THREE.BoxGeometry(), mat), new THREE.Group(), { quality: 'high' });
-          } catch (err) { threwBadDepth = /Invalid terrain layer relief depths/.test(String(err)); }
-
           const env = { windSpeed: 1, sunColor: { value: new THREE.Color(1, 0.6, 0.25) }, alphaToCoverage: floraCoverage(STOCK_QUALITY.high, 2) };
           const mat = new THREE.MeshStandardMaterial({ alphaTest: 0.5, userData: { ashfoxRole: 'leaf_block' } });
           mat.userData.ashfoxFlora = { windSway: true, swayAmplitude: 0.1 };
@@ -870,7 +849,7 @@ registerTest(
           bindChunkFloraMeshes(mesh, { value: 0 }, new Map(), undefined, env);
           renderer.render(scene, cam);
           mesh.customDepthMaterial?.dispose(); mesh.geometry.dispose(); (mesh.material as THREE.Material).dispose(); mat.dispose();
-          return { threwBadDepth, glErr: renderer.getContext().getError() };
+          return { glErr: renderer.getContext().getError() };
         } finally { renderer.dispose(); renderer.forceContextLoss(); }
       }
     `);
@@ -1382,7 +1361,6 @@ registerTest(
       'film grade applies and resets to neutral',
     );
     assert.equal(compiled.glErr, 0);
-    assert.equal(compiled.threwBadDepth, true);
     assert.ok(Math.abs(wRows![0]![0]!) > 0.1, 'water motion uses independent waveTime');
     const prettierCfg = require(
       path.resolve(__dirname, '../../../../scripts/config/prettier.config.js'),

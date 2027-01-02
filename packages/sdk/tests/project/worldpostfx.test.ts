@@ -35,11 +35,14 @@ import { createWaterSurfaceRegistry } from './packages/library/sdk/three/core/wo
 import { renderSky, skyModes } from './packages/sdk/tests/support/skypixels';
 import { registerWorldSunVisibilityPass } from './packages/library/sdk/three/core/sunVisibility';
 import { ThreeWaterSnapshotPool } from './packages/library/sdk/three/core/depthSurface';
-import { createAshfoxWorldAtmosphere, AshfoxPostGraph, createCrowdGroup, loadPoseModule, createWorldWeatherController, withRenderState } from './packages/library/sdk/three/adapters/v185';
+import { bindWorldRootPom, createAshfoxWorldAtmosphere, AshfoxPostGraph, createCrowdGroup, loadPoseModule, createWorldWeatherController, withRenderState } from './packages/library/sdk/three/adapters/v185';
 import { createWorldPointShadows } from './packages/library/sdk/three/core/worldPointShadows';
 import { WetnessController } from './packages/library/sdk/spec/wetness';
 import { PostTargetPool } from './packages/library/sdk/three/core/postTargets';
 import { PostGbufferPass } from './packages/library/sdk/three/core/postGbuffer';
+import { POM_BOUNDS_ATTRIBUTE } from './packages/library/sdk/spec/surface';
+import { setArraySurface } from './packages/library/sdk/three/core/arraySurface';
+import { withLayer } from './packages/sdk/tests/support/terrainpixels';
 import { WATER_BODY_KINDS } from './packages/library/sdk/spec/water';
 import {
   createPhase2FrameController,
@@ -312,14 +315,12 @@ export async function run({ worldMeta, weatherTint }) {
   if (waterShadows !== 1 || renderer.shadowMap.needsUpdate || renderer.shadowMap.autoUpdate) throw new Error('Expected one requested water shadow draw, got ' + waterShadows);
   renderer.shadowMap.autoUpdate = true; renderer.shadowMap.enabled = oSky.castShadow = false;
   oSc.remove(oSun); oSun.shadow.dispose();
-  // Again with a near parallax surface, which the capture draws in its own split passes.
-  const oOrmh = new THREE.DataArrayTexture(new Uint8Array([255, 128, 0, 128]), 1, 1, 1); oOrmh.needsUpdate = true;
+  // Again with a near parallax surface, which writes the depth of its own relief.
+  const oOrmh = new THREE.DataTexture(new Uint8Array([255, 128, 0, 128]), 1, 1); oOrmh.needsUpdate = true;
   const oPomGeo = new THREE.PlaneGeometry(2, 4, 4, 4).rotateX(-Math.PI / 2);
-  oPomGeo.setAttribute('uv1', new THREE.Float32BufferAttribute(new Float32Array(50), 2)); oPomGeo.setDrawRange(0, oPomGeo.index!.count);
-  const oPomMat = new THREE.MeshStandardMaterial({ color: 0x887766, userData: { ashfoxTerrainArray: { pomDepthM: [0.08] } } });
-  oPomMat.customProgramCacheKey = () => 'once|pom:8';
-  oPomMat.onBeforeCompile = (sh) => { Object.assign(sh.uniforms, { uAshfoxTerrainOrmhArr: { value: oOrmh }, uAshfoxHasOrmhArr: { value: 1 }, uAshfoxPomDepth: { value: Array.from({ length: 64 }, () => new THREE.Vector4(0.08, 0, 0, 0)) }, uAshfoxTerrainUvScale: { value: 1 } }); sh.fragmentShader += '\\n#define ASHFOX_POM_STEPS 8\\n#define ASHFOX_POM_SHADOW_STEPS 0\\n#define ASHFOX_POM_DEPTH_WRITE 1\\n// @ashfox:frag-depth-start\\n// @ashfox:frag-depth-end\\n'; };
-  const oPom = oPut(oPomGeo, oPomMat, 1.5, -0.3, 1); let oPomDraws = 0; oPom.onBeforeRender = () => { oPomDraws += 1; };
+  oPomGeo.setAttribute(POM_BOUNDS_ATTRIBUTE.toLowerCase(), new THREE.BufferAttribute(new Uint16Array(100).map((_, i) => (i % 4 < 2 ? 0 : 65535)), 4, true));
+  const oPomMat = new THREE.MeshStandardMaterial({ color: 0x887766, map: oOrmh, roughnessMap: oOrmh, userData: { pomDepthM: 0.04 } });
+  const oPom = oPut(oPomGeo, oPomMat, 1.5, -0.3, 1); bindWorldRootPom(oPom, oPom, { quality: 'high' }); let oPomDraws = 0; oPom.onBeforeRender = () => { oPomDraws += 1; };
   oFrame(); const oNear = oFrame(); oPomDraws = 0; const oNext = oFrame();
   const once = { off: oOff(oWith.px, oRef.px), sky: [oWith.sky, oRef.sky, oNext.sky], repeat: oOff(oNear.px, oNext.px), pomDraws: oPomDraws };
   const pool = { id: 'pool', body: 0, surface: 0, direction: [0,0,0], outlet: null, effect: null };
@@ -794,26 +795,26 @@ export async function run({ worldMeta, weatherTint }) {
   // #3202: packed terrain basin potential in real WebGL2 MRT material attachment.
   const bPass = new PostGbufferPass(renderer, postGlsl.split('// @section gbufferVert')[1]!.split('// @section gbufferFrag')[0]!, postGlsl.split('// @section postCore')[1]!.split('// @section quadVert')[0]! + '\\n' + postGlsl.split('// @section gbufferFrag')[1]!.split('// @section gtaoFrag')[0]!, (() => { const t = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1); t.needsUpdate = true; return t; })(), new THREE.Matrix4(), new THREE.Matrix4());
   const bRt = new THREE.WebGLRenderTarget(16, 4, { count: 4, type: THREE.UnsignedByteType, format: THREE.RGBAFormat });
-  const bNormD = new Uint8Array([128,128,255,255, 128,128,255,0, 128,128,255,255, 128,128,255,255, 128,128,255,255, 128,128,255,0, 128,128,255,255, 128,128,255,255]);
-  const bOrmD = new Uint8Array([255,230,0,13, 255,230,0,13, 255,230,0,13, 255,230,0,13, 255,230,0,13, 255,230,0,13, 255,230,0,13, 255,230,0,13]);
+  const bNormD = new Uint8Array([128,128,255,255, 128,128,255,0, 128,128,255,255, 128,128,255,0]);
+  const bOrmD = new Uint8Array([255,230,0,13, 255,230,0,13, 255,230,0,13, 255,230,0,13]);
   const mkT = (d: Uint8Array, w: number, h: number) => { const t = new THREE.DataTexture(d, w, h); t.minFilter = t.magFilter = THREE.NearestFilter; t.needsUpdate = true; return t; };
-  const bNorm = mkT(bNormD, 4, 2), bOrm = mkT(bOrmD, 4, 2);
+  const bNorm = mkT(bNormD, 2, 2), bOrm = mkT(bOrmD, 2, 2);
   let bBorrowedDisp = 0; [bNorm, bOrm].forEach((t) => t.addEventListener('dispose', () => { bBorrowedDisp += 1; }));
   const bArrN = new THREE.DataArrayTexture(new Uint8Array([128,128,255,255, 128,128,255,0, 128,128,255,255, 128,128,255,0, 128,128,255,255, 128,128,255,255, 128,128,255,255, 128,128,255,255]), 2, 2, 2);
   const bArrO = new THREE.DataArrayTexture(new Uint8Array(32).fill(13).map((v, i) => (i % 4 === 0 ? 255 : i % 4 === 1 ? 230 : i % 4 === 2 ? 0 : v)), 2, 2, 2);
   bArrN.minFilter = bArrN.magFilter = bArrO.minFilter = bArrO.magFilter = THREE.NearestFilter; bArrN.needsUpdate = bArrO.needsUpdate = true;
   [bArrN, bArrO].forEach((t) => t.addEventListener('dispose', () => { bBorrowedDisp += 1; }));
-  const bMeta = { cols: 2, rows: 1, tilePx: 2, layerCount: 2, uvScale: 1, atlasVersion: 2, layers: [{ wet: true, porosity: 0.25, patchScaleM: 0 }, { wet: false, porosity: 0.25, patchScaleM: 0 }] };
+  const bMeta = { rects: [[0, 0, 1, 1], [0, 0, 1, 1]], layers: [{ wet: true, porosity: 0.25, patchScaleM: 0 }, { wet: false, porosity: 0.25, patchScaleM: 0 }] };
   const bMat = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, normalMap: bNorm, roughnessMap: bOrm, userData: { ashfoxTerrainArray: bMeta } });
-  const bGeo = (layer: number, sky: number, horiz = true) => { const g = new THREE.PlaneGeometry(4, 4); if (horiz) g.rotateX(-Math.PI / 2); const n = g.getAttribute('position').count; g.setAttribute('uv1', new THREE.BufferAttribute(new Float32Array(n * 2).map((_, i) => (i % 2 ? layer / 255 : 0)), 2)); g.setAttribute('_sky_edge', new THREE.BufferAttribute(new Float32Array(n * 4).fill(sky), 4)); return g; };
+  const bGeo = (layer: number, sky: number, horiz = true) => { const g = new THREE.PlaneGeometry(4, 4); if (horiz) g.rotateX(-Math.PI / 2); const n = g.getAttribute('position').count; g.setAttribute('uv1', new THREE.BufferAttribute(new Float32Array(n * 2).map((_, i) => (i % 2 ? layer / 255 : 0)), 2)); g.setAttribute('ashfoxAtlasLayer', new THREE.BufferAttribute(new Float32Array(n).fill(layer), 1)); g.setAttribute('_sky_edge', new THREE.BufferAttribute(new Float32Array(n * 4).fill(sky), 4)); return withLayer(g, layer); };
   const bCam = new THREE.OrthographicCamera(-2, 2, 2, -2, 0.1, 10); bCam.position.set(0, 4, 0); bCam.lookAt(0, 0, 0); bCam.updateMatrixWorld(true);
   const bVCam = new THREE.OrthographicCamera(-2, 2, 2, -2, 0.1, 10); bVCam.position.set(0, 0, 4); bVCam.lookAt(0, 0, 0); bVCam.updateMatrixWorld(true);
-  const bReadMat = (m: THREE.Mesh, w: number, p: number, root?: THREE.Group, cam: THREE.Camera = bCam) => { const sc = new THREE.Scene(); if (root) { root.add(m); sc.add(root); } else sc.add(m); bPass.render(bRt, sc, cam, w, p, 0, 0, 0, 0, true); const buf = new Uint8Array(16 * 4 * 4); gl.bindFramebuffer(gl.FRAMEBUFFER, renderer.properties.get(bRt).__webglFramebuffer); gl.readBuffer(gl.COLOR_ATTACHMENT1); gl.readPixels(0, 0, 16, 4, gl.RGBA, gl.UNSIGNED_BYTE, buf); gl.readBuffer(gl.COLOR_ATTACHMENT0); gl.bindFramebuffer(gl.FRAMEBUFFER, null); const px = (x: number) => [...buf.slice((2 * 16 + x) * 4, (2 * 16 + x) * 4 + 4)]; return [px(3), px(12)]; };
+  const bReadMat = (m: THREE.Mesh, w: number, p: number, cam: THREE.Camera = bCam) => { const sc = new THREE.Scene(); sc.add(m); bPass.render(bRt, sc, cam, w, p, 0, 0, 0, 0, true); const buf = new Uint8Array(16 * 4 * 4); gl.bindFramebuffer(gl.FRAMEBUFFER, renderer.properties.get(bRt).__webglFramebuffer); gl.readBuffer(gl.COLOR_ATTACHMENT1); gl.readPixels(0, 0, 16, 4, gl.RGBA, gl.UNSIGNED_BYTE, buf); gl.readBuffer(gl.COLOR_ATTACHMENT0); gl.bindFramebuffer(gl.FRAMEBUFFER, null); const px = (x: number) => [...buf.slice((2 * 16 + x) * 4, (2 * 16 + x) * 4 + 4)]; return [px(3), px(12)]; };
   const bM0 = new THREE.Mesh(bGeo(0, 1), bMat), bMS = new THREE.Mesh(bGeo(0, 0), bMat), bM1 = new THREE.Mesh(bGeo(1, 1), bMat), bMV = new THREE.Mesh(bGeo(0, 1, false), bMat);
-  const bWet = bReadMat(bM0, 0.9, 0.9), bDry = bReadMat(bM0, 0, 0.9), bSh = bReadMat(bMS, 0.9, 0.9), bOff = bReadMat(bM1, 0.9, 0.9), bVert = bReadMat(bMV, 0.9, 0.9, undefined, bVCam);
-  const bOwnerMat = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, userData: { ashfoxTerrainArray: bMeta } });
-  const bRoot = new THREE.Group(); bRoot.userData.__ashfoxArrCache = new Map([['terrain_normal|2|2|2|0', bArrN], ['terrain_ormh|2|2|2|0', bArrO]]);
-  const bArr = bReadMat(new THREE.Mesh(bGeo(0, 1), bOwnerMat), 0.9, 0.9, bRoot);
+  const bWet = bReadMat(bM0, 0.9, 0.9), bDry = bReadMat(bM0, 0, 0.9), bSh = bReadMat(bMS, 0.9, 0.9), bOff = bReadMat(bM1, 0.9, 0.9), bVert = bReadMat(bMV, 0.9, 0.9, bVCam);
+  const bOwnerMat = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0 });
+  setArraySurface(bOwnerMat, { base: bArrO, mr: bArrO, normal: bArrN, uvScale: 1, layers: bMeta.layers, glowFrom: 2, emission: new Float32Array(6) });
+  const bArr = bReadMat(new THREE.Mesh(bGeo(0, 1), bOwnerMat), 0.9, 0.9);
   const bSlots = (v: THREE.Vector4) => ({ value: WATER_BODY_KINDS.map((_, i) => i === 1 ? v : new THREE.Vector4()) });
   const bWatMat = new THREE.ShaderMaterial({ uniforms: { uBodyWaves: bSlots(new THREE.Vector4(10, 0.2, 0, 0)), uBodyMotion: bSlots(new THREE.Vector4(1, 0, 0.065, 0)), uBodyFoamColor: bSlots(new THREE.Vector4(1, 1, 1, 0.06)) }, vertexShader: 'void main(){gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'void main(){gl_FragColor=vec4(0.);}' });
   const bWatM = new THREE.Mesh(bGeo(1, 1), bWatMat); bWatM.userData.ashfoxRole = 'water';
@@ -1250,7 +1251,10 @@ const runSkyWebgl = async (): Promise<void> => {
   assert.ok(r.dsReusePx[0] === 0 && r.dsReusePx[2]! > 100 && r.dsReusePx[3]! < 200);
   assert.ok(r.once.off <= 1, `blended once over sky, wall and under water: off by ${r.once.off}`);
   assert.deepEqual(r.once.sky, [1, 1, 1], 'the sky is drawn once with and without water');
-  assert.ok(r.once.repeat === 0 && r.once.pomDraws === 2, 'split near parallax frames repeat');
+  assert.ok(
+    r.once.repeat === 0 && r.once.pomDraws === 2,
+    `near parallax frames: ${JSON.stringify(r.once)}`,
+  );
   assert.ok(
     r.shaftCompositeCalls === 0 && r.svNoTaa[1]! > 200 && r.svTaa[1]! > 200,
     `direct half-res shaft sampling: calls=${r.shaftCompositeCalls} noTaa=${r.svNoTaa} taa=${r.svTaa}`,
@@ -1472,7 +1476,7 @@ const runSkyWebgl = async (): Promise<void> => {
     assert.ok(core === 255 && near! > mid! && mid! > far! && far! > 0, JSON.stringify(row));
     assert.ok(detail! > 12 && Math.abs(saturated! / hot![5]! - 1) < 0.4, JSON.stringify(row));
   }
-  // #3202: packed terrain basin potential pools only in basin across 2D and DataArrayTexture paths.
+  // #3202: packed terrain basin potential pools only in basin on packed tiles and named arrays.
   const br = r.basinRes;
   for (const [tag, px] of [
     ['2d', br.wet],

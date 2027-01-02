@@ -111,221 +111,33 @@ function forEachSceneMaterial(root: THREE.Object3D, visit: (mat: THREE.Material)
 function forEachSceneTexture(root: THREE.Object3D, visit: (tex: THREE.Texture) => void): void {
   forEachSceneMaterial(root, (mat) => {
     for (const value of Object.values(mat)) if (isLoadedTexture(value)) visit(value);
-    const normal: unknown = mat.userData?.__ashfoxNormalTex;
-    if (isLoadedTexture(normal)) visit(normal);
   });
 }
 
-interface OwnedBitmapState {
-  readonly bitmap: ImageBitmap;
-  users: number;
-  closed: boolean;
-}
-
-export interface OwnedBitmapReloadDescriptor {
-  readonly key: string;
-  readonly url: string;
-  readonly version: string;
-  readonly width?: number;
-  readonly height?: number;
-  readonly reload: () => Promise<ImageBitmap | null>;
-}
-
-const ownedBitmaps = new WeakMap<object, OwnedBitmapState>();
-const bitmapReleaseListeners = new WeakMap<object, Set<() => void>>();
-const detachBitmapCallbacks = new WeakMap<THREE.Texture, () => void>();
-const textureReloadDescriptors = new WeakMap<THREE.Texture, OwnedBitmapReloadDescriptor>();
-interface InflightReloadEntry {
-  readonly promise: Promise<ImageBitmap | null>;
-  waiters: number;
-  released: boolean;
-}
-
-const inflightBitmapReloads = new Map<string, InflightReloadEntry>();
+const bitmapUsers = new WeakMap<ImageBitmap, number>();
+const bitmapTextures = new WeakSet<THREE.Texture>();
 
 function isImageBitmapLike(value: unknown): value is ImageBitmap {
   return typeof ImageBitmap !== 'undefined' && value instanceof ImageBitmap;
 }
 
-const skippedTextureEntry = { key: '__ashfox_skipped_terrain__' };
-let skippedPlaceholderTex: THREE.DataTexture | null = null;
-
-const stripTexUrlQuery = (url: string): string => url.split(/[?#]/u)[0] ?? url;
-
-const normalizeSkipUrls = (urls: readonly string[] | undefined): ReadonlySet<string> | undefined =>
-  urls?.length ? new Set(urls.map(stripTexUrlQuery)) : undefined;
-
-const skipScopeKey = (urls: readonly string[] | undefined): string =>
-  urls?.length ? `\0skip:${[...new Set(urls.map(stripTexUrlQuery))].sort().join('\0')}` : '';
-
-/** Returns a shared 1x1 placeholder texture for skipped terrain atlas PNG URIs (zero fetch/upload). */
-function getSkippedPlaceholderTexture(): THREE.DataTexture {
-  if (skippedPlaceholderTex) return skippedPlaceholderTex;
-  const tex = new THREE.DataTexture(new Uint8Array(4), 1, 1, THREE.RGBAFormat);
-  tex.source.dataReady = false;
-  tex.needsUpdate = false;
-  skippedPlaceholderTex = tex;
-  return tex;
-}
-
-function isSkippedTextureUrl(store: SharedTexStore, rawUrl: string, identityUrl: string): boolean {
-  if (!store.skipUrls?.size) return false;
-  return (
-    store.skipUrls.has(stripTexUrlQuery(rawUrl)) ||
-    store.skipUrls.has(stripTexUrlQuery(identityUrl))
-  );
-}
-function registerOwnedBitmap(bitmap: ImageBitmap): OwnedBitmapState {
-  const existing = ownedBitmaps.get(bitmap);
-  if (existing) {
-    existing.users += 1;
-    return existing;
-  }
-  const state: OwnedBitmapState = { bitmap, users: 1, closed: false };
-  ownedBitmaps.set(bitmap, state);
-  return state;
-}
-
-export function isOwnedBitmap(img: unknown): img is ImageBitmap {
-  return typeof img === 'object' && img !== null && ownedBitmaps.has(img);
-}
-
-export function retainOwnedBitmap(img: unknown): boolean {
-  if (typeof img !== 'object' || img === null) return false;
-  const state = ownedBitmaps.get(img);
-  if (!state || state.closed) return false;
-  state.users += 1;
-  return true;
-}
-
-export function releaseOwnedBitmap(img: unknown): void {
-  if (typeof img !== 'object' || img === null) return;
-  const state = ownedBitmaps.get(img);
-  if (!state || state.closed) return;
-  state.users -= 1;
-  if (state.users > 0) return;
-  state.closed = true;
-  ownedBitmaps.delete(state.bitmap);
-  state.bitmap.close();
-  const listeners = bitmapReleaseListeners.get(state.bitmap);
-  if (listeners) {
-    bitmapReleaseListeners.delete(state.bitmap);
-    for (const fn of listeners) fn();
-  }
-}
-
+/** Closes the bitmap once the last texture that holds it is disposed. */
 function attachOwnedBitmapToTexture(tex: THREE.Texture, bitmap: ImageBitmap): void {
-  detachBitmapCallbacks.get(tex)?.();
-  registerOwnedBitmap(bitmap);
-  let detached = false;
+  if (bitmapTextures.has(tex)) return;
+  bitmapTextures.add(tex);
+  bitmapUsers.set(bitmap, (bitmapUsers.get(bitmap) ?? 0) + 1);
   const close = () => {
-    if (detached) return;
-    detached = true;
-    detachBitmapCallbacks.delete(tex);
     tex.removeEventListener('dispose', close);
-    releaseOwnedBitmap(bitmap);
+    bitmapTextures.delete(tex);
+    const users = bitmapUsers.get(bitmap)! - 1;
+    bitmapUsers.set(bitmap, users);
+    if (!users) bitmap.close();
   };
-  detachBitmapCallbacks.set(tex, close);
   tex.addEventListener('dispose', close);
-}
-
-const textureOwner = (tex: THREE.Texture): THREE.Texture =>
-  sharedTexEntryOf.get(tex)?.texture ?? tex;
-
-export function getTextureReloadDescriptor(
-  tex: THREE.Texture,
-): OwnedBitmapReloadDescriptor | undefined {
-  return textureReloadDescriptors.get(textureOwner(tex));
-}
-
-export function releaseTextureImageAfterUpload(tex: THREE.Texture): boolean {
-  const owner = textureOwner(tex);
-  const detach = detachBitmapCallbacks.get(owner);
-  const desc = textureReloadDescriptors.get(owner);
-  if (!detach || !desc) return false;
-  const img = tex.image as { width?: number; height?: number } | null;
-  if (img?.width && img?.height && (!desc.width || !desc.height)) {
-    textureReloadDescriptors.set(owner, {
-      ...desc,
-      width: img.width,
-      height: img.height,
-    });
-  }
-  tex.image = null;
-  detach();
-  return true;
-}
-
-async function fetchReloadBitmap(url: string, fetchFn?: typeof fetch): Promise<ImageBitmap> {
-  const read = fetchFn ?? (typeof fetch === 'function' ? fetch : undefined);
-  if (!read || typeof createImageBitmap !== 'function') {
-    throw new Error(`Texture reload unavailable: ${url}`);
-  }
-  const res = await read(url);
-  if (!res.ok) throw new Error(`Texture reload failed (${res.status}): ${url}`);
-  const blob = await res.blob();
-  const bitmap = await createImageBitmap(blob, {
-    premultiplyAlpha: 'none',
-    colorSpaceConversion: 'none',
-  });
-  registerOwnedBitmap(bitmap);
-  return bitmap;
-}
-
-function reloadDescriptorKey(desc: OwnedBitmapReloadDescriptor): string {
-  return desc.version && desc.version !== desc.key ? `${desc.key}\0${desc.version}` : desc.key;
-}
-
-/** Coalesces concurrent reloads for the same versioned descriptor; caller receives a retained bitmap. */
-export async function reloadTextureSource(
-  desc: OwnedBitmapReloadDescriptor,
-): Promise<ImageBitmap | null> {
-  const cacheKey = reloadDescriptorKey(desc);
-  let entry = inflightBitmapReloads.get(cacheKey);
-  if (!entry) {
-    entry = {
-      promise: desc.reload(),
-      waiters: 0,
-      released: false,
-    };
-    const created = entry;
-    const clear = () => {
-      if (inflightBitmapReloads.get(cacheKey) === created) {
-        inflightBitmapReloads.delete(cacheKey);
-      }
-    };
-    void created.promise.then(clear, clear);
-    inflightBitmapReloads.set(cacheKey, entry);
-  }
-  entry.waiters += 1;
-  let shared: ImageBitmap | null = null;
-  try {
-    shared = await entry.promise;
-    if (shared && !retainOwnedBitmap(shared)) return null;
-    return shared;
-  } finally {
-    entry.waiters -= 1;
-    if (entry.waiters === 0 && !entry.released) {
-      entry.released = true;
-      if (inflightBitmapReloads.get(cacheKey) === entry) {
-        inflightBitmapReloads.delete(cacheKey);
-      }
-      if (shared) releaseOwnedBitmap(shared);
-      else
-        void entry.promise.then(
-          (bmp) => bmp && releaseOwnedBitmap(bmp),
-          () => {},
-        );
-    }
-  }
 }
 
 let nextFetchScopeId = 0;
 const fetchScopeIds = new WeakMap<typeof fetch, number>();
-
-function isEphemeralUrl(url: string): boolean {
-  return /^(blob:|data:)/i.test(url);
-}
 
 function fetchScopeToken(fetchFn?: typeof fetch): string {
   if (!fetchFn) return '';
@@ -336,22 +148,6 @@ function fetchScopeToken(fetchFn?: typeof fetch): string {
     fetchScopeIds.set(fetchFn, id);
   }
   return `\0s${id}`;
-}
-
-function createBitmapReloadDescriptor(
-  key: string,
-  identityUrl: string,
-  resolvedUrl: string,
-  fetchFn?: typeof fetch,
-): OwnedBitmapReloadDescriptor | undefined {
-  if (isEphemeralUrl(identityUrl)) return undefined;
-  if (isEphemeralUrl(resolvedUrl) && !fetchFn) return undefined;
-  return {
-    key,
-    url: identityUrl,
-    version: key,
-    reload: () => fetchReloadBitmap(identityUrl, fetchFn),
-  };
 }
 
 function canonicalSamplerKey(
@@ -365,8 +161,6 @@ function canonicalSamplerKey(
     wrapT: sampler?.wrapT ?? 10497,
   });
 }
-
-const DEFAULT_ATLAS_SAMPLER_KEY = canonicalSamplerKey(null);
 
 function configureLosslessImageBitmapLoader(loader: unknown): void {
   if (
@@ -403,23 +197,6 @@ function resolveTextureLoader(parser: ThreeGltfParser, effUri: string) {
   return { loader, ownsBitmap };
 }
 
-async function loadTextureUrl(
-  loader: ReturnType<typeof resolveTextureLoader>['loader'],
-  url: string,
-) {
-  const result = await new Promise<unknown>((resolve, reject) =>
-    loader.load(url, resolve, undefined, reject),
-  );
-  if (isLoadedTexture(result)) return result;
-  const bitmap = isImageBitmapLike(result);
-  if (!bitmap && !(typeof HTMLImageElement !== 'undefined' && result instanceof HTMLImageElement)) {
-    throw new TypeError('Unsupported terrain texture load result');
-  }
-  const texture = new THREE.Texture(result);
-  texture.needsUpdate = true;
-  return texture;
-}
-
 interface SharedTexView {
   readonly texture: THREE.Texture;
   refs: number;
@@ -445,7 +222,6 @@ interface SharedTexStore {
   readonly drafts: Map<() => void, SharedTexture>;
   readonly fetchFn?: typeof fetch;
   readonly query?: string;
-  readonly skipUrls?: ReadonlySet<string>;
 }
 
 function retainRef(owned: Set<SharedRef>, ref: SharedRef): void {
@@ -489,7 +265,7 @@ function registerSourceBucket(entry: SharedTexture, tex: THREE.Texture) {
 
 function cacheSharedTexture(
   parser: ThreeGltfParser,
-  { effUri, identityUrl, resolvedUrl }: ReturnType<typeof resolveSharedTexUrl>,
+  { effUri, identityUrl }: ReturnType<typeof resolveSharedTexUrl>,
   samplerKey: string,
   fetchFn: typeof fetch | undefined,
   load: (loader: ReturnType<typeof resolveTextureLoader>['loader']) => Promise<THREE.Texture>,
@@ -515,13 +291,7 @@ function cacheSharedTexture(
     sharedTexEntryOf.set(tex, entry);
     if (tex.source && !sharedTexKeyOfSource.has(tex.source))
       sharedTexKeyOfSource.set(tex.source, key);
-    if (ownsBitmap && isImageBitmapLike(tex.image)) {
-      attachOwnedBitmapToTexture(tex, tex.image);
-      if (!textureReloadDescriptors.has(tex)) {
-        const desc = createBitmapReloadDescriptor(key, identityUrl, resolvedUrl, fetchFn);
-        if (desc) textureReloadDescriptors.set(tex, desc);
-      }
-    }
+    if (ownsBitmap && isImageBitmapLike(tex.image)) attachOwnedBitmapToTexture(tex, tex.image);
     registerSourceBucket(entry, tex);
     tex.addEventListener('dispose', evict);
     if (!entry.refs) entry.release();
@@ -551,58 +321,11 @@ function resolveSharedTexUrl(store: SharedTexStore, parser: ThreeGltfParser, uri
   return { effUri, rawUrl, resolvedUrl, identityUrl };
 }
 
-function loadSharedExtraUri(store: SharedTexStore, parser: ThreeGltfParser, uri: string) {
-  const urls = resolveSharedTexUrl(store, parser, uri);
-  if (isSkippedTextureUrl(store, urls.rawUrl, urls.identityUrl)) {
-    return Promise.resolve(getSkippedPlaceholderTexture());
-  }
-  const entry = cacheSharedTexture(
-    parser,
-    urls,
-    DEFAULT_ATLAS_SAMPLER_KEY,
-    store.fetchFn,
-    async (loader) => {
-      const tex = await loadTextureUrl(loader, urls.resolvedUrl);
-      tex.flipY = false;
-      tex.wrapS = THREE.RepeatWrapping;
-      tex.wrapT = THREE.RepeatWrapping;
-      return tex;
-    },
-  );
-  retainRef(store.owned, entry);
-  return entry.pending;
-}
-
-async function attachTerrainNormals(
-  store: SharedTexStore,
-  parser: ThreeGltfParser,
-  scene: THREE.Object3D,
-  isFailed: () => boolean,
-): Promise<void> {
-  const jobs: Promise<void>[] = [];
-  forEachSceneMaterial(scene, (mat) => {
-    const ud = mat.userData as {
-      ashfoxTerrainArray?: { normalUri?: string };
-      __ashfoxNormalTex?: THREE.Texture;
-    };
-    const uri = ud?.ashfoxTerrainArray?.normalUri;
-    if (!uri || (mat as THREE.MeshStandardMaterial).normalMap || ud.__ashfoxNormalTex) return;
-    const { rawUrl, identityUrl } = resolveSharedTexUrl(store, parser, uri);
-    if (isSkippedTextureUrl(store, rawUrl, identityUrl)) return;
-    jobs.push(
-      loadSharedExtraUri(store, parser, uri).then((tex) => {
-        if (!isFailed()) ud.__ashfoxNormalTex = tex;
-      }),
-    );
-  });
-  await Promise.all(jobs);
-}
-
 function attachEmbeddedBitmaps(scene: THREE.Object3D, parser: ThreeGltfParser): void {
   if (THREE.Cache.enabled || !('isImageBitmapLoader' in parser.textureLoader)) return;
   const seen = new Set<THREE.Texture>();
   forEachSceneTexture(scene, (tex) => {
-    if (seen.has(tex) || isSharedTexture(tex) || detachBitmapCallbacks.has(tex)) return;
+    if (seen.has(tex) || isSharedTexture(tex) || bitmapTextures.has(tex)) return;
     seen.add(tex);
     if (isImageBitmapLike(tex.image)) attachOwnedBitmapToTexture(tex, tex.image);
   });
@@ -621,11 +344,6 @@ function loadSharedTexture(store: SharedTexStore, parser: ThreeGltfParser, index
     return null;
   }
   const urls = resolveSharedTexUrl(store, parser, uri);
-  if (isSkippedTextureUrl(store, urls.rawUrl, urls.identityUrl)) {
-    const placeholder = getSkippedPlaceholderTexture();
-    sharedTexEntryOf.set(placeholder, skippedTextureEntry);
-    return Promise.resolve(placeholder);
-  }
   const sampler = def?.sampler === undefined ? null : (json.samplers?.[def.sampler] ?? null);
   const entry = cacheSharedTexture(
     parser,
@@ -701,13 +419,8 @@ function bindMaterialSharedViews(mat: THREE.Material, store: SharedTexStore): vo
 function restoreEntrySourceVersion(ref: SharedRef): void {
   if (!('views' in ref)) return;
   const src = ref.texture?.source;
-  if (
-    src &&
-    ref.sourceVersion !== undefined &&
-    (src.data === ref.sourceData || (ref.sourceData !== null && src.data === null))
-  ) {
+  if (src && ref.sourceVersion !== undefined && src.data === ref.sourceData)
     src.version = ref.sourceVersion;
-  }
 }
 
 async function finalizeSharedRoot(
@@ -726,15 +439,12 @@ async function finalizeSharedRoot(
   forEachSceneMaterial(scene, (mat) => bindMaterialSharedViews(mat, store));
   for (const ref of store.owned) restoreEntrySourceVersion(ref);
   attachEmbeddedBitmaps(scene, parser);
-  await attachTerrainNormals(store, parser, scene, isFailed);
-  if (isFailed()) return releaseClaims(store);
   sharedTexOwned.set(scene, store.owned);
 }
 
 interface SharedTexturePluginOptions {
   readonly fetchFn?: typeof fetch;
   readonly query?: string;
-  readonly skipTextureUrls?: readonly string[];
 }
 
 const sharedTexKeyOfSource = new WeakMap<THREE.Source<unknown>, string>();
@@ -758,7 +468,6 @@ function createSharedTexturePlugin(options?: SharedTexturePluginOptions) {
       drafts: new Map(),
       fetchFn: options?.fetchFn,
       query: options?.query,
-      skipUrls: normalizeSkipUrls(options?.skipTextureUrls),
     };
     // Geometry and other dependencies can fail before afterRoot runs.
     const parse = parser.parse.bind(parser);
@@ -1029,23 +738,6 @@ function reclaimTemplateEntry(s: TemplateCacheState, tpl: AshfoxTemplate): boole
   return true;
 }
 
-function trackBitmapRelease(s: TemplateCacheState, key: object): void {
-  if (!ownedBitmaps.has(key)) return;
-  let listeners = bitmapReleaseListeners.get(key);
-  if (!listeners) {
-    listeners = new Set();
-    bitmapReleaseListeners.set(key, listeners);
-  }
-  listeners.add(() => {
-    const resource = s.resources.get(key);
-    if (!resource) return;
-    s.resources.delete(key);
-    s.heldBytes = Math.max(0, s.heldBytes - resource.bytes);
-    for (const tpl of resource.owners) s.ready.get(tpl)?.charges.delete(key);
-    notifyTemplatePressure(s);
-  });
-}
-
 function evictUnpinnedTemplates(s: TemplateCacheState, addBytes: number, addSlots: number): void {
   for (const [url, entry] of s.entries) {
     if (hasCacheCapacity(s, addBytes, addSlots)) break;
@@ -1114,7 +806,6 @@ function admitLoadedTemplate(
       resource = { bytes, owners: new Set() };
       s.resources.set(key, resource);
       added += bytes;
-      trackBitmapRelease(s, key);
     }
     resource.owners.add(tpl);
   }
@@ -1144,9 +835,6 @@ function disposeCacheState(s: TemplateCacheState): void {
 export interface AshfoxTemplateAcquireOptions extends AshfoxGlbLoadOptions {
   readonly load?: (url: string, signal?: AbortSignal) => Promise<ThreeGltf>;
 }
-
-const templateCacheKey = (url: string, skipUrls?: readonly string[]): string =>
-  `${url}${skipScopeKey(skipUrls)}`;
 
 // async: a loader that throws synchronously settles like a rejected load.
 const invokeTemplateLoad = async (
@@ -1181,11 +869,11 @@ export function createTemplateCache(
     if (entry?.refs) return;
     maybeReclaim(tpl);
   };
-  const load = (key: string, url: string, opts?: AshfoxTemplateAcquireOptions): TemplateEntry => {
-    const hit = s.entries.get(key);
+  const load = (url: string, opts?: AshfoxTemplateAcquireOptions): TemplateEntry => {
+    const hit = s.entries.get(url);
     if (hit) {
-      s.entries.delete(key);
-      s.entries.set(key, hit);
+      s.entries.delete(url);
+      s.entries.set(url, hit);
       return hit;
     }
     trackSharedTexUrlQuery(url);
@@ -1196,7 +884,7 @@ export function createTemplateCache(
       s.inflightLoads = Math.max(0, s.inflightLoads - 1);
     };
     const entry: TemplateEntry = {
-      key,
+      key: url,
       ac,
       waiters: 0,
       refs: 0,
@@ -1211,7 +899,7 @@ export function createTemplateCache(
           throw err;
         }),
     };
-    s.entries.set(key, entry);
+    s.entries.set(url, entry);
     return entry;
   };
   const acquire = async (
@@ -1220,9 +908,8 @@ export function createTemplateCache(
   ): Promise<AshfoxTemplate> => {
     if (opts?.signal?.aborted) throw ABORT_ERROR();
     if (s.disposed) throw DISPOSED_ERROR();
-    const key = templateCacheKey(url, opts?.skipTextureUrls);
-    const start = () => attachTemplateWaiter(s, load(key, url, opts), opts?.signal);
-    return s.entries.has(key) ? start() : queueTemplateAcquire(s, key, start, opts?.signal);
+    const start = () => attachTemplateWaiter(s, load(url, opts), opts?.signal);
+    return s.entries.has(url) ? start() : queueTemplateAcquire(s, url, start, opts?.signal);
   };
   const instantiate = async (
     url: string,
@@ -1243,11 +930,10 @@ export function createTemplateCache(
       () => {},
     );
   };
-  const invalidate = (url?: string, skipUrls?: readonly string[]): void => {
+  const invalidate = (url?: string): void => {
     if (url !== undefined) {
-      const key = templateCacheKey(url, skipUrls);
-      const prev = s.entries.get(key);
-      s.entries.delete(key);
+      const prev = s.entries.get(url);
+      s.entries.delete(url);
       retireEntry(prev);
       return notifyTemplatePressure(s);
     }

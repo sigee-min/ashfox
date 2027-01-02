@@ -39,7 +39,7 @@ export function terrainVariationToMask(variation?: AshfoxTerrainSurfaceVariation
 }
 
 /**
- * Packs `extras.ashfoxTerrainArray.layers[]` into a fixed-length uniform `vec4` array:
+ * Packs the layers of an atlas or a named array into a fixed-length uniform `vec4` array:
  * `(flags, classIndex, borderLayer, patternScale)`. The low 14 bits hold the surface flags.
  * The remaining ten exact integer bits of a float32 hold leaf transmission in thousandths.
  */

@@ -51,7 +51,6 @@ const arrayBinding = (
   );
   return {
     bundle: {
-      key: base.uuid,
       pomDepthM: layers.map((layer) => layer.reliefDepthM),
       base,
       ormh: mr,

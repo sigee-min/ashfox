@@ -192,7 +192,7 @@ float testSample(float u, float v, bool blend) {
         readonly tier: string;
         readonly luma: number;
         readonly glErr: number;
-        readonly k?: number[];
+        readonly arrays?: Record<'flat' | 'tilted' | 'ground' | 'glow' | 'dark', number[][]>;
         readonly m?: number[];
       }[],
       { readonly layers: readonly unknown[]; worldMeta: unknown }
@@ -200,21 +200,21 @@ float testSample(float u, float v, bool blend) {
       `
       import * as THREE from 'three';
       import { bindWorldRootPom, createAshfoxWorldAtmosphere } from './packages/library/sdk/three/adapters/v185';
-      export async function run(payload: { layers: unknown[]; worldMeta: unknown }) {
+      import { namedArrayMaterial, namedArrayPixels, texelArray, withLayer } from './packages/sdk/tests/support/terrainpixels';
+      export async function run(payload: { layers: any[]; worldMeta: unknown }) {
         const renderer = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true });
         renderer.setSize(16, 16, false);
         renderer.debug.onShaderError = (gl, _p, vs, fs) => { throw new Error('Shader error: ' + gl.getShaderInfoLog(vs) + ' ' + gl.getShaderInfoLog(fs)); };
         const gl = renderer.getContext();
-        const out: { tier: string; luma: number; glErr: number; k?: number[]; m?: number[] }[] = [];
+        const out: { tier: string; luma: number; glErr: number; arrays?: ReturnType<typeof namedArrayPixels>; m?: number[] }[] = [];
         try {
-          for (const tier of ['ultra', 'high', 'balanced', 'mobile'] as const) {
+          // The last two share a tier: a swapped pack keeps its own reflectance and weather program.
+          for (const [i, tier] of (['ultra', 'high', 'balanced', 'mobile', 'mobile'] as const).entries()) {
             const scene = new THREE.Scene(), root = new THREE.Group();
-            const atlas = new THREE.DataTexture(new Uint8Array(4 * 4 * 4).fill(200), 4, 4);
-            atlas.needsUpdate = true;
-            const mat = new THREE.MeshStandardMaterial({ name: 'world_terrain', map: atlas });
-            mat.userData.ashfoxTerrainArray = { cols: 2, rows: 1, tilePx: 2, layerCount: 2, pomDepthM: [0.03, 0.03], layers: payload.layers };
-            const geo = new THREE.PlaneGeometry(4, 4);
-            geo.setAttribute('ashfoxAtlasLayer', new THREE.Float32BufferAttribute([0, 0, 0, 0], 1));
+            const family = { ...payload.layers[0].family, id: 'glaze', f0: i % 2 ? 0.15 : 0.07, weatheringClass: 'moss', response: [i % 2 ? 0.127 : 0.251, 0, 0, 0] };
+            const maps = { base: texelArray(Array(8).fill(200)), mr: texelArray(Array(8).fill(200)), normal: texelArray([128, 128, 255, 200, 128, 128, 255, 200]) };
+            const mat = namedArrayMaterial(root, payload.layers.map((layer) => ({ ...layer, reliefDepthM: 0.03, family })), maps);
+            const geo = withLayer(new THREE.PlaneGeometry(4, 4), 0);
             const mesh = new THREE.Mesh(geo, mat);
             root.userData.worldMeta = payload.worldMeta; root.add(mesh); scene.add(root);
             const cam = new THREE.PerspectiveCamera(50, 1, 0.1, 100);
@@ -226,29 +226,14 @@ float testSample(float u, float v, bool blend) {
             const buf = new Uint8Array(16 * 16 * 4);
             gl.readPixels(0, 0, 16, 16, gl.RGBA, gl.UNSIGNED_BYTE, buf);
             const c = (8 * 16 + 8) * 4;
+            const program = (renderer.properties.get(mesh.material) as any).currentProgram.program as WebGLProgram;
+            const optics = gl.getUniform(program, gl.getUniformLocation(program, 'uAshfoxSurfaceClasses[0]')!);
+            if (Math.abs(optics[0] - family.f0) > 1e-6) throw new Error('pack reflectance ' + optics);
+            if (!gl.getAttachedShaders(program)!.some((shader) => gl.getShaderSource(shader)?.includes(String(family.response[0])))) throw new Error('pack weather ' + tier);
             out.push({ tier, luma: (buf[c]! + buf[c + 1]! + buf[c + 2]!) / 3, glErr: gl.getError() });
-            atmo.dispose(); geo.dispose(); (mesh.material as THREE.Material).dispose(); atlas.dispose();
+            atmo.dispose(); geo.dispose(); (mesh.material as THREE.Material).dispose(); for (const map of Object.values(maps)) map.dispose();
           }
-          const id = new ImageData(new Uint8ClampedArray([128,200,255,0,90,175,240,1]), 2, 1);
-          const nTex = new THREE.Texture(await createImageBitmap(id, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' })); nTex.needsUpdate = true;
-          const bTex = new THREE.DataTexture(new Uint8Array(8).fill(200), 2, 1); bTex.needsUpdate = true;
-          const r2 = new THREE.Group(); const m2 = new THREE.MeshStandardMaterial({ name: 't', map: bTex, normalMap: nTex });
-          m2.userData.ashfoxTerrainArray = { cols: 2, rows: 1, tilePx: 1, layerCount: 2, atlasVersion: 2, pomDepthM: [0.03, 0.03], layers: payload.layers };
-          r2.add(new THREE.Mesh(new THREE.PlaneGeometry(1, 1), m2)); bindWorldRootPom(r2, r2, { quality: 'high' });
-          const nArr = (r2.userData.__ashfoxArrCache as Map<string, THREE.DataArrayTexture>).get('terrain_normal|2|2|1|0')!;
-          const ns = new THREE.Scene(); ns.add(r2); const nc = new THREE.PerspectiveCamera(50, 1, 0.1, 10); nc.position.z = 3;
-          renderer.render(ns, nc);
-          const gl2 = gl as WebGL2RenderingContext;
-          const nGlTex = (renderer.properties.get(nArr) as { __webglTexture: WebGLTexture }).__webglTexture;
-          const rf = gl2.createFramebuffer()!; gl2.bindFramebuffer(gl2.FRAMEBUFFER, rf);
-          const pxOut: number[] = [];
-          for (let l = 0; l < 2; l += 1) {
-            gl2.framebufferTextureLayer(gl2.FRAMEBUFFER, gl2.COLOR_ATTACHMENT0, nGlTex, 0, l);
-            const tmp = new Uint8Array(4); gl2.readPixels(0, 0, 1, 1, gl2.RGBA, gl2.UNSIGNED_BYTE, tmp); pxOut.push(...tmp);
-          }
-          gl2.bindFramebuffer(gl2.FRAMEBUFFER, null); gl2.deleteFramebuffer(rf);
-          out[0]!.k = pxOut;
-          nTex.dispose(); bTex.dispose(); nArr.dispose();
+          out[0]!.arrays = namedArrayPixels(renderer, payload.layers);
           const ms = new THREE.Scene(), mc = new THREE.OrthographicCamera(-2, 2, 2, -2, 0.1, 10);
           mc.position.set(0, -1, 1); mc.lookAt(0, 0, 0);
           const ml = new THREE.DirectionalLight(0xffffff, 0.15); ml.position.set(0, 1, 1); ms.add(ml);
@@ -272,7 +257,24 @@ float testSample(float u, float v, bool blend) {
         layers: [testLayers[testLayer('cobble_road')]!, testLayers[testLayer('bridge_timber')]!],
       },
     );
-    assert.deepEqual(pixels[0]!.k, [128, 200, 255, 0, 90, 175, 240, 1]);
+    // Both kinds of named array: relief turns the light, and a layer gives off its own colour only.
+    const { flat, tilted, ground, glow, dark } = pixels[0]!.arrays!;
+    for (const layer of [0, 1])
+      assert.ok(tilted[layer]![0]! > flat[layer]![0]! + 5, `relief ${flat} vs ${tilted}`);
+    assert.ok(Math.abs(ground[1]![0]! - 62) <= 2, `layer emission ${ground}`);
+    assert.ok(Math.abs(glow[1]![0]! - 88) <= 2, `glowing layer ${glow}`);
+    assert.deepEqual(
+      [ground[0], ground[1]!.slice(1), glow[0], dark],
+      [
+        [0, 0, 0],
+        [0, 0],
+        [0, 0, 0],
+        [
+          [0, 0, 0],
+          [0, 0, 0],
+        ],
+      ],
+    );
     const [dPeak, mPeak, mSwap, dSwap, dOff, mOff] = pixels[0]!.m!;
     assert.ok(
       mPeak! > dPeak! + 20 && mSwap! > dSwap! + 20 && mPeak! - mOff! > dPeak! - dOff! + 20,

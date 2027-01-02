@@ -31,7 +31,6 @@ export type ThreeGltfLoaderPlugin = GLTFLoaderPlugin;
 /** Per-load options passed explicitly to GLB loaders without overloading Three's `onProgress` slot. */
 export interface AshfoxGlbLoadOptions {
   readonly signal?: AbortSignal;
-  readonly skipTextureUrls?: readonly string[];
 }
 
 export interface AshfoxGltfLoaderLike {
@@ -95,37 +94,7 @@ export interface ThreeSkyEnvironmentBaker {
   dispose(): void;
 }
 
-export type TerrainAtlasImageSource =
-  | TexImageSource
-  | {
-      readonly data: ArrayBufferView;
-      readonly width: number;
-      readonly height: number;
-    };
-
-export interface TerrainArrayUploadSpec {
-  readonly source: TerrainAtlasImageSource;
-  readonly srcWidth: number;
-  readonly srcHeight: number;
-  readonly cols: number;
-  readonly rows: number;
-  readonly tilePx: number;
-  readonly layerCount: number;
-  readonly srgb: boolean;
-  readonly flipY: boolean;
-  readonly premultiplyAlpha: boolean;
-  readonly unpackAlignment: number;
-  readonly version: string;
-}
-
-export interface ThreeArrayTextureHandle {
-  readonly texture: THREE.DataArrayTexture;
-  upload(renderer: THREE.WebGLRenderer, spec: TerrainArrayUploadSpec): boolean;
-  isUploaded(renderer: THREE.WebGLRenderer): boolean;
-  dispose(): void;
-}
-
-/** Material program hooks, environment prefiltering, cascaded shadows and array textures. */
+/** Material program hooks, environment prefiltering and cascaded shadows. */
 export interface ThreeMaterialHookBridge {
   voxelPane(material: ArtDirectionMaterialSpec): THREE.Material;
   bindPaint(material: THREE.Material): void;
@@ -140,7 +109,6 @@ export interface ThreeMaterialHookBridge {
   install(material: THREE.Material, hook: ThreeProgramHook): void;
   createSkyEnvironmentBaker(renderer: THREE.WebGLRenderer): ThreeSkyEnvironmentBaker;
   createCsm(params: ConstructorParameters<typeof CSM>[0]): CSM;
-  createArrayTexture(size: number, layers: number, srgb: boolean): ThreeArrayTextureHandle;
 }
 
 /** Where the Basis transcoder is, if not beside the SDK module, and how many workers run it. */

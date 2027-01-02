@@ -88,13 +88,7 @@ uvec4 shifts = uvec4(0u, 1u, 2u, 3u) * ASHFOX_EDGE_BITS;
 vAshfoxKinds = (uvec4(word) >> shifts) & ((1u << ASHFOX_EDGE_BITS) - 1u);
 vAshfoxFace = vec4(_light_st.zw, float(min(_light_st.z, _light_st.w) > 0.0), _sky_edge.x);
 #endif
-#ifndef ASHFOX_ATLAS_COUNT
-#ifdef ASHFOX_SCATTER_COLS
-  vec2 grid = vec2(ASHFOX_SCATTER_COLS,ASHFOX_SCATTER_ROWS);
-  vec2 cell = floor(uv * grid);
-  vAshfoxTerrainUv1 = vec2(1.,dot(cell,vec2(1.,grid.x))/255.);
-  vAshfoxTerrainUv = uv * grid - cell;
-#elif defined(ASHFOX_ARCHETYPE_ARRAY)
+#ifdef ASHFOX_ARCHETYPE_ARRAY
   vAshfoxLayer = ashfoxLayer;
   vAshfoxTerrainUv1 = vec2(1.0, 0.0);
   vAshfoxBounds = _pom_bounds * uAshfoxTerrainUvScale;
@@ -105,11 +99,6 @@ vAshfoxFace = vec4(_light_st.zw, float(min(_light_st.z, _light_st.w) > 0.0), _sk
   #else
     vAshfoxTerrainUv1 = vec2(uv1.x, 0.0);
   #endif
-#elif defined(USE_UV1)
-  vAshfoxTerrainUv1 = uv1;
-#else
-  vAshfoxTerrainUv1 = vec2( 1.0, 0.0 );
-#endif
 #endif
 vec3 ashfoxAbsN = abs(ashfoxWorldN);
 vec3 ashfoxVoxelT;
@@ -124,7 +113,7 @@ if (ashfoxAbsN.y >= ashfoxAbsN.x && ashfoxAbsN.y >= ashfoxAbsN.z) {
   ashfoxVoxelT = vec3(ashfoxWorldN.z >= 0.0 ? 1.0 : -1.0, 0.0, 0.0);
   ashfoxVoxelB = vec3(0.0, -1.0, 0.0);
 }
-#if (defined(ASHFOX_ATLAS_COUNT) || defined(ASHFOX_SCATTER_COLS)) && defined(USE_TANGENT)
+#if defined(ASHFOX_ATLAS_COUNT) && defined(USE_TANGENT)
   ashfoxVoxelT = inverseTransformDirection(transformedTangent, viewMatrix);
   ashfoxVoxelB = normalize(cross(ashfoxWorldN, ashfoxVoxelT)) * tangent.w;
 #endif
@@ -153,8 +142,6 @@ vec4 ashfoxLayerSample(highp sampler2DArray tex, vec3 uv, vec2 dx, vec2 dy) {
   return textureGrad(tex, vec3(uv.xy * ashfoxPatternScale, uv.z), dx * ashfoxPatternScale, dy * ashfoxPatternScale);
 }
 #endif
-uniform float uAshfoxHasOrmhArr;
-uniform float uAshfoxHasNormArr;
 uniform vec4 uAshfoxPomDepth[(ASHFOX_SURFACE_LAYER_CAPACITY + 3) / 4];
 uniform float uAshfoxSunElevation;
 uniform vec4 uAshfoxResponse[ASHFOX_SURFACE_LAYER_CAPACITY * 2];
@@ -188,16 +175,7 @@ flat varying vec4 vAshfoxBounds;
 #endif
 
 // @section terrain_surface
-vec4 ashfoxSampleOrmhTap(vec2 uv, float layer, vec2 gradX, vec2 gradY) {
-#ifdef ASHFOX_ATLAS_COUNT
-  return ashfoxAtlasSample(roughnessMap, uv, layer, gradX, gradY);
-#else
-  return ashfoxLayerSample(uAshfoxTerrainOrmhArr, vec3(uv, layer), gradX, gradY);
-#endif
-}
-
-vec4 ashfoxTerrainOrmh(vec2 uv, float layer, vec2 gradX, vec2 gradY, bool varied) {
-  if (uAshfoxHasOrmhArr < 0.5) return vec4(1.0, 1.0, 0.0, 0.5);
+vec4 ashfoxTerrainOrmh(vec2 uv, float layer, vec2 gradX, vec2 gradY) {
 #ifdef ASHFOX_ATLAS_COUNT
   return ashfoxAtlasSample(roughnessMap, uv, layer, gradX, gradY);
 #else
@@ -382,15 +360,13 @@ if (ashfoxPlant) {
   normal = normalize(vNormal);
   nonPerturbedNormal = normal;
   if (ashfoxRoot > 0.0) {
-    vec4 below = ashfoxTerrainOrmh(ashfoxRootUv, ashfoxRootLayer, ashfoxRootDx, ashfoxRootDy, false);
+    vec4 below = ashfoxTerrainOrmh(ashfoxRootUv, ashfoxRootLayer, ashfoxRootDx, ashfoxRootDy);
     ashfoxOrmh = mix(ashfoxOrmh, below, ashfoxRoot);
     ashfoxMaterialAo = ashfoxOrmh.r;
     #ifdef USE_NORMALMAP_TANGENTSPACE
-    if (uAshfoxHasNormArr > 0.5) {
-      // The top face of the block: east, and north for image up.
-      vec3 mapN = ashfoxDecodeTerrainNormal(textureGrad(uAshfoxTerrainNormArr, vec3(ashfoxRootUv, ashfoxRootLayer), ashfoxRootDx, ashfoxRootDy).xyz, normalScale);
-      normal = normalize(mix(normal, normalize(mat3(mat3(viewMatrix)[0], -mat3(viewMatrix)[2], normal) * mapN), ashfoxRoot));
-    }
+    // The top face of the block: east, and north for image up.
+    vec3 mapN = ashfoxDecodeTerrainNormal(textureGrad(uAshfoxTerrainNormArr, vec3(ashfoxRootUv, ashfoxRootLayer), ashfoxRootDx, ashfoxRootDy).xyz, normalScale);
+    normal = normalize(mix(normal, normalize(mat3(mat3(viewMatrix)[0], -mat3(viewMatrix)[2], normal) * mapN), ashfoxRoot));
     #endif
   }
   roughnessFactor = mix(1.0, clamp(ashfoxOrmh.g, 0.12, 0.98), ashfoxRoot);
@@ -410,14 +386,12 @@ if (ashfoxPlant) {
 // Interpolate the linear vector across merged faces before measuring distance and angle.
 float ashfoxDist = length(vAshfoxTView);
 bool ashfoxFarTier = ashfoxDist > ASHFOX_POM_MID_TIER_MAX_M;
-#if defined(ASHFOX_GROUND_ARRAY) || defined(ASHFOX_ARCHETYPE_ARRAY)
+#ifdef ASHFOX_ATLAS_COUNT
+ASHFOX_RESULT(float) ashfoxArrLayer = round(vAshfoxTerrainUv1.y);
+#else
 // Keep the texture extent in the sampling path. The loader has already
 // checked every integer ID against the corresponding array.
 ASHFOX_RESULT(float) ashfoxArrLayer = float(min(int(vAshfoxLayer), textureSize(uAshfoxTerrainBaseArr, 0).z - 1));
-#elif defined(ASHFOX_ATLAS_COUNT)
-ASHFOX_RESULT(float) ashfoxArrLayer = round(vAshfoxTerrainUv1.y);
-#else
-ASHFOX_RESULT(float) ashfoxArrLayer = clamp(floor(vAshfoxTerrainUv1.y * 255.0 + 0.5), 0.0, float(textureSize(uAshfoxTerrainBaseArr, 0).z - 1));
 #endif
 ASHFOX_RESULT(int) ashfoxLayerIdx = clamp(int(ashfoxArrLayer), 0, ASHFOX_SURFACE_LAYER_CAPACITY - 1);
 vec4 ashfoxLayerMeta = ashfoxArrLayer < 0.0 ? vec4(0.,0.,-1.,0.) : uAshfoxSurfaceLayers[ashfoxLayerIdx];
@@ -624,13 +598,13 @@ gl_FragDepth = ashfoxOutDepth;
 #ifndef ASHFOX_PLANTS
 vec4 ashfoxOrmh;
 #endif
-if (!ashfoxVaries || uAshfoxHasOrmhArr < 0.5) {
-  ashfoxOrmh = ashfoxTerrainOrmh(ashfoxSampleUv, ashfoxArrLayer, ashfoxUvDx, ashfoxUvDy, false);
+if (!ashfoxVaries) {
+  ashfoxOrmh = ashfoxTerrainOrmh(ashfoxSampleUv, ashfoxArrLayer, ashfoxUvDx, ashfoxUvDy);
 } else {
   ashfoxOrmh = vec4(0.0);
-  if (ashfoxHexW.x > 0.0005) ashfoxOrmh += ashfoxHexW.x * ashfoxSampleOrmhTap(ashfoxTapUv0, ashfoxArrLayer, ashfoxTapDx0, ashfoxTapDy0);
-  if (ashfoxHexW.y > 0.0005) ashfoxOrmh += ashfoxHexW.y * ashfoxSampleOrmhTap(ashfoxTapUv1, ashfoxArrLayer, ashfoxTapDx1, ashfoxTapDy1);
-  if (ashfoxHexW.z > 0.0005) ashfoxOrmh += ashfoxHexW.z * ashfoxSampleOrmhTap(ashfoxTapUv2, ashfoxArrLayer, ashfoxTapDx2, ashfoxTapDy2);
+  if (ashfoxHexW.x > 0.0005) ashfoxOrmh += ashfoxHexW.x * ashfoxTerrainOrmh(ashfoxTapUv0, ashfoxArrLayer, ashfoxTapDx0, ashfoxTapDy0);
+  if (ashfoxHexW.y > 0.0005) ashfoxOrmh += ashfoxHexW.y * ashfoxTerrainOrmh(ashfoxTapUv1, ashfoxArrLayer, ashfoxTapDx1, ashfoxTapDy1);
+  if (ashfoxHexW.z > 0.0005) ashfoxOrmh += ashfoxHexW.z * ashfoxTerrainOrmh(ashfoxTapUv2, ashfoxArrLayer, ashfoxTapDx2, ashfoxTapDy2);
 }
 AshfoxWeatherField ashfoxWeatherField = AshfoxWeatherField(0.0, 0.0, 0.0, 0.0);
 if (!ashfoxFoliage) ashfoxWeatherField = ashfoxEvalWeatherField(
@@ -638,11 +612,10 @@ if (!ashfoxFoliage) ashfoxWeatherField = ashfoxEvalWeatherField(
   ashfoxWorldNormal,
   ashfoxOrmh.r,
   ashfoxOrmh.a,
-  uAshfoxHasOrmhArr > 0.5,
   vec2(ASHFOX_MACRO_NEAR_M, ASHFOX_MACRO_FAR_M)
 );
 vec2 ashfoxJointDirt = ashfoxCreviceDirt(ashfoxWeatherField.dirt);
-ashfoxMaterialAo = uAshfoxHasOrmhArr > 0.5 ? ashfoxOrmh.r : 1.0;
+ashfoxMaterialAo = ashfoxOrmh.r;
 vec3 ashfoxMacro = ashfoxWeatherField.signal * vec3(ASHFOX_MACRO_ALBEDO_AMP, ASHFOX_MACRO_HUE_AMP, -ASHFOX_MACRO_ROUGH_AMP);
 #if ASHFOX_SURFACE_DETAIL
 vec3 ashfoxDetailView = cameraPosition - vAshfoxWorldPos;
@@ -716,7 +689,7 @@ ASHFOX_RESULT(vec3) nonPerturbedNormal = normal;
 if (!ashfoxVaries) {
 #ifdef USE_NORMALMAP_TANGENTSPACE
   // Keep the implicit fetch and projection in the same branch for mask-zero layers.
-  if ((!ashfoxFarTier || ashfoxFoliage) && uAshfoxHasNormArr > 0.5) {
+  if (!ashfoxFarTier || ashfoxFoliage) {
 #ifdef ASHFOX_ATLAS_COUNT
     vec4 ashfoxNormSample = ashfoxAtlasSample(normalMap, ashfoxSampleUv, ashfoxArrLayer, ashfoxUvDx, ashfoxUvDy);
     ashfoxNormAlpha = ashfoxNormSample.a;
@@ -742,7 +715,7 @@ if (!ashfoxVaries) {
   vec3 ashfoxBitangent = normalize(vAshfoxViewB);
 #endif
 #ifdef USE_NORMALMAP_TANGENTSPACE
-  if ((!ashfoxFarTier || ashfoxFoliage) && uAshfoxHasNormArr > 0.5) {
+  if (!ashfoxFarTier || ashfoxFoliage) {
 #if !ASHFOX_SURFACE_DETAIL
     vec3 ashfoxTangent = normalize(vAshfoxViewT);
     vec3 ashfoxBitangent = normalize(vAshfoxViewB);
@@ -795,7 +768,7 @@ if (!ashfoxVaries) {
 }
 
 #if ASHFOX_POM_STEPS > 0 && !defined(ASHFOX_POM_BEYOND_FADE)
-if (!ashfoxFarTier && uAshfoxHasOrmhArr > 0.5 && ashfoxPomRayOffsetM > 0.0005 && ashfoxPomActiveFade > 0.05 && ashfoxPomDepthM > 0.0005) {
+if (!ashfoxFarTier && ashfoxPomRayOffsetM > 0.0005 && ashfoxPomActiveFade > 0.05 && ashfoxPomDepthM > 0.0005) {
   vec2 ashfoxTileSz = vec2(ashfoxTileSize);
   if (max(length(ashfoxUvDx), length(ashfoxUvDy)) * max(ashfoxTileSz.x, ashfoxTileSz.y) < 0.75) {
     vec2 ashfoxTexelUv = vec2(1.0) / max(ashfoxTileSz, vec2(1.0));
@@ -922,14 +895,11 @@ float ashfoxContactAo = 1.0 - ASHFOX_GROUND_ARRAY.y * (1.0 - ashfoxRamp);
 reflectedLight.indirectDiffuse *= ashfoxContactAo;
 reflectedLight.indirectSpecular *= computeSpecularOcclusion(saturate(dot(geometryNormal, geometryViewDir)), ashfoxContactAo, material.roughness);
 #endif
-// Terrain USE_AOMAP binds macro block-corner terrain_ao_lut (uv1), distinct from per-texel ashfoxOrmh.r.
-if (uAshfoxHasOrmhArr > 0.5) {
-  float ashfoxJointAo = ashfoxPomCavityAmbient(ashfoxOrmh.r, ashfoxOrmh.a, ashfoxSunTransmission);
-  float ashfoxSpecAo = mix(ashfoxOrmh.r, 1.0, ashfoxFilmCov);
-  float ashfoxSpecOcc = ashfoxSpecularOcclusion(saturate(dot(normal, geometryViewDir)), ashfoxSpecAo, material.roughness);
-  reflectedLight.indirectDiffuse *= ashfoxJointAo;
-  reflectedLight.indirectSpecular *= ashfoxSpecOcc;
-}
+float ashfoxJointAo = ashfoxPomCavityAmbient(ashfoxOrmh.r, ashfoxOrmh.a, ashfoxSunTransmission);
+float ashfoxSpecAo = mix(ashfoxOrmh.r, 1.0, ashfoxFilmCov);
+float ashfoxSpecOcc = ashfoxSpecularOcclusion(saturate(dot(normal, geometryViewDir)), ashfoxSpecAo, material.roughness);
+reflectedLight.indirectDiffuse *= ashfoxJointAo;
+reflectedLight.indirectSpecular *= ashfoxSpecOcc;
 
 // @section arr_coat_frag
 #if ASHFOX_SURFACE_CLEARCOAT

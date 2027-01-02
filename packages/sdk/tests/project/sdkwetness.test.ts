@@ -220,7 +220,7 @@ vec4 evalPbrSurface(float skyExp, float wetLevel, float puddleCov, float rainInt
       .replace(/\n#endif\n#endif$/, '');
     const pomStub = `const float uAshfoxSunElevation = 1.0;\n#define ASHFOX_POM_SHADOW_STEPS 6\nfloat ashfoxPomFetch(vec2 uv, float l) { return (uv.x > 0.4 && uv.x < 0.6) ? 0.15 : 0.95; }`;
     const wfAt = (x: number, y: number, z: number) =>
-      `ashfoxEvalWeatherField(vec3(${gf(x)}, ${gf(y)}, ${gf(z)}), vec3(0.0, 1.0, 0.0), 0.5, 0.2, true, vec2(24.0, 96.0))`;
+      `ashfoxEvalWeatherField(vec3(${gf(x)}, ${gf(y)}, ${gf(z)}), vec3(0.0, 1.0, 0.0), 0.5, 0.2, vec2(24.0, 96.0))`;
     const pf = (basin: number, wet: number, level: number, up: number) =>
       `ashfoxSurfacePoolFilm(vec2(0.0), ${gf(basin)}, 0.2, ${gf(wet)}, ${gf(level)}, ${gf(up)}, vec2(0.0))`;
     const bindProbes = [

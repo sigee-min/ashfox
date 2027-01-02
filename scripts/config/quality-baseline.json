@@ -240,7 +240,7 @@
       "cognitive": 149
     },
     "packages/library/sdk/three/core/worldAtmoMaterials.ts::bindAerialWorldMaterial": {
-      "cognitive": 39
+      "cognitive": 35
     },
     "packages/library/sdk/three/core/worldAtmoMaterials.ts::createWorldMaterialStore": {
       "cognitive": 107
@@ -268,7 +268,7 @@
       "cognitive": 28
     },
     "packages/library/sdk/three/core/worldWaterPom.ts::bindWorldRootPom": {
-      "cognitive": 75
+      "cognitive": 57
     },
     "packages/render-core/src/devViewer/state.ts::applyViewerState": {
       "cognitive": 28
