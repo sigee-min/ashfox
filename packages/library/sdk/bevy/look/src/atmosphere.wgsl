@@ -270,8 +270,8 @@ fn ashfoxCloudOpticalDepth(worldPos: vec3<f32>, sunDir: vec3<f32>, altitude: f32
   return max(od, 0.0);
 }
 
-// Share of the direct sun that reaches a world point under the deck: 1 in clear air and 0.62 in a
-// full shadow. The deck scatters much of the beam forward, so the edge follows the optical depth softly.
+// Share of the direct sun that reaches a world point under the deck: 1 in clear air and 0.61 in a
+// full shadow, as the deck scatters much of the beam forward.
 fn ashfoxCloudSunlight(worldPos: vec3<f32>, sunDir: vec3<f32>, altitude: f32, coverage: f32, density: f32, contrast: f32, storm: f32, time: f32, windDir: vec2<f32>, windSpeed: f32, lightSteps: i32) -> f32 {
   var od: f32 = ashfoxCloudOpticalDepth(
     worldPos,
@@ -286,7 +286,7 @@ fn ashfoxCloudSunlight(worldPos: vec3<f32>, sunDir: vec3<f32>, altitude: f32, co
     windSpeed,
     lightSteps
   );
-  return 1.0 - 0.38 * (1.0 - exp(-0.5 * od)) * smoothstep(0.004, 0.10, sunDir.y);
+  return 1.0 - 0.39 * (1.0 - exp(-od)) * smoothstep(0.004, 0.10, sunDir.y);
 }
 // @ashfox:generated-end cloudDensity
 
