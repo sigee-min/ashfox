@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { generateAllRuntimeSdks } from '../../src';
-import { NIGHT, NOON, baseAtmosphere } from '../../../sdk/tests/support/worldatmo';
+import { NIGHT, NOON, UNREAD, baseAtmosphere } from '../../../sdk/tests/support/worldatmo';
 import { runBrowserModule, THREE_TEST_PRELUDE } from '../support/chromeHarness';
 import { registerTest } from '../support/pending';
 
@@ -11,11 +11,14 @@ const run = async (): Promise<void> => {
     `
     ${threeTs}
     ${THREE_TEST_PRELUDE}
+    ${UNREAD}
     export async function run(p: any) {
       const { NIGHT, NOON, atmosphere } = p;
       const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: false, preserveDrawingBuffer: true });
       renderer.setSize(32, 32, false);
       const gl = renderer.getContext();
+      // No check reads rendered pixels or baked IBL; keep linking and submitting every draw.
+      unreadDraws(renderer)(/^/);
       try {
         // 2e. Single-pass fogHorizonMix across attach, setStage, resetStage & update.
         {
@@ -65,7 +68,7 @@ const run = async (): Promise<void> => {
             check('attach', expected);
             atmo.update(cam, 0.016);
             check('attach+update', expected);
-            atmo.setStage(NIGHT, { bake: true });
+            atmo.setStage(NIGHT);
             const nightFog = scene.fog as THREE.FogExp2;
             const nightClear = new THREE.Color();
             renderer.getClearColor(nightClear);
@@ -75,11 +78,11 @@ const run = async (): Promise<void> => {
                 expected.r + expected.g + expected.b,
               tc.label + ' night fog stays deeper than noon',
             );
-            atmo.setStage(rawStage, { bake: true });
+            atmo.setStage(rawStage);
             check('setStage(raw)', expected);
             atmo.update(cam, 0.016);
             check('setStage(raw)+update', expected);
-            atmo.setStage(NIGHT, { bake: true });
+            atmo.setStage(NIGHT);
             eq(atmo.resetStage(), true, tc.label + ' reset1');
             check('reset1', expected);
             atmo.update(cam, 0.016);

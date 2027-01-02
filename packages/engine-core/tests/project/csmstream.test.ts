@@ -5,11 +5,12 @@ import { assertPureKernel } from '../../../../packages/library/sdk/shader-core/e
 import { STOCK_QUALITY, type LookQualityTier } from '../../../../packages/library/sdk/spec/look';
 import { runBrowserModule } from '../support/chromeHarness';
 import { registerTest } from '../support/pending';
-import { baseAtmosphere } from '../../../sdk/tests/support/worldatmo';
+import { UNREAD, baseAtmosphere } from '../../../sdk/tests/support/worldatmo';
 import { CSM_PAGE, CSM_RENDERER, worldState } from '../../../sdk/tests/support/csm';
 
 const BROWSER_CSM_TIERS = `
 ${CSM_PAGE}
+${UNREAD}
 export async function run(arg: { worldState: any }) {
   ${CSM_RENDERER}
   // Skip the dome draw while keeping sky.visible for the sun pass and the environment for reflections.
@@ -183,6 +184,8 @@ export async function run(arg: { worldState: any }) {
     warmAtmo.dispose(); warmBox.geometry.dispose(); warmBox.material.dispose();
   }
 
+  // Tier checks inspect shadow-slot state, caster draws and uniform links; no check reads pixels or baked IBL.
+  unreadDraws(renderer)(/^/);
   const tierResults: Record<string, {
     glErr: number; incompleteZeroShadow: boolean; incompleteLit: boolean;
     completedFullShadow: boolean; reassignedSlot: boolean; activeMapsAfterMove: number; leakedTextures: number;

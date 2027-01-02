@@ -7,7 +7,7 @@ import {
   runWebgl2Probes,
 } from '../../../engine-core/tests/support/chromeHarness';
 import { registerTest } from '../../../engine-core/tests/support/pending';
-import { baseAtmosphere, GOLDEN, WORLD_SKY_FRAGMENT_GLSL } from '../support/worldatmo';
+import { baseAtmosphere, GOLDEN, UNREAD, WORLD_SKY_FRAGMENT_GLSL } from '../support/worldatmo';
 
 const run = async (): Promise<void> => {
   const banned = ['nightRim', 'stormLit', 'cloudDay', '1.26, 1.28, 1.32', 'sunDir.y > 0.04'];
@@ -151,10 +151,13 @@ const run = async (): Promise<void> => {
   }>(`
     import * as THREE from 'three';
     import { createAshfoxWorldAtmosphere } from './packages/library/sdk/three/adapters/v185';
+    ${UNREAD}
     export async function run() {
       const r = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true });
       r.setSize(32, 32, false);
       const gl = r.getContext(), s = new THREE.Scene(), rt = new THREE.Group();
+      // Only the sky dome is rendered; no mesh reads the PMREM environment bake.
+      unreadDraws(r)(LIGHT_BAKES);
       rt.userData.worldMeta = { size: 128, atmosphere: ${JSON.stringify(baseAtmosphere())}, worldState: { defaultStage: 'golden_hour', timeStages: [{ ...${JSON.stringify(GOLDEN)}, sunElevationDeg: 2, sunAzimuthDeg: 90, skyColor: '#3560a3', horizonColor: '#d8e2ec', fogColor: '#d8e2ec', fogDensity: 0.0024, ambientRgb: [0.8, 0.7, 0.6] }] } };
       s.add(rt);
       const cam = new THREE.PerspectiveCamera(56, 1, 0.25, 4000);
