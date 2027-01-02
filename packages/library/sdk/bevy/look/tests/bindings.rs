@@ -1349,10 +1349,12 @@ fn offscreen_water_fixtures_and_room_lighting() {
     let sun = DirectionalLight::default();
     stage.push(a.world_mut().spawn((sun, Transform::IDENTITY, marker)).id());
     let [sky, low, shaded, high] =
-        [(-1., 0.), (-1., 0.60), (1., 1.), (-1., 0.75)].map(|(up, lux)| {
+        [(0., 0.), (0., 0.60), (0.01, 1.), (0., 0.75)].map(|(y, lux)| {
             let mut plan = day.clone();
             (plan.sky.cloud_coverage, plan.sky.cloud_density) = (1., 4.);
-            plan.sky.sun_dir[1] = plan.sky.sun_dir[1].abs() * up;
+            plan.sky.sun_dir = Vec3::new(plan.sky.sun_dir[0], y, plan.sky.sun_dir[2])
+                .normalize()
+                .to_array();
             plan.sun.illuminance_lux *= lux;
             publish(&mut a, &plan);
             (0..8).for_each(|_| pump(&mut a));

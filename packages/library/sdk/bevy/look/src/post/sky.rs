@@ -44,7 +44,8 @@ pub(crate) struct SkyCubemaps {
 #[extract_app(RenderApp)]
 pub(crate) struct SkyClock {
     pub key: AssetKey,
-    pub world_hash: u64,
+    pub preset: String,
+    pub timeline_hash: u64,
     pub seconds: f64,
     pub period: f64,
     pub held: bool,
@@ -212,7 +213,8 @@ impl Inputs {
                     ca.seconds - cb.seconds
                 };
                 ca.key != cb.key
-                    || ca.world_hash != cb.world_hash
+                    || ca.preset != cb.preset
+                    || ca.timeline_hash != cb.timeline_hash
                     || ca.period != cb.period
                     || !ca.period.is_finite()
                     || ca.period < 0.
@@ -556,7 +558,8 @@ mod tests {
             Inputs {
                 clock: Some(SkyClock {
                     key: p.source_key,
-                    world_hash: p.world_hash,
+                    preset: p.preset,
+                    timeline_hash: p.timeline_hash,
                     seconds: p.seconds,
                     period: p.period,
                     held: p.held,
@@ -596,9 +599,15 @@ mod tests {
         let other =
             LookManifestSection::from_world_json(base.replace("clear_day", "dusk_alt").as_bytes())
                 .unwrap();
+        let other_keys =
+            LookManifestSection::from_world_json(base.replace("\"k1\"", "\"k1_alt\"").as_bytes())
+                .unwrap();
+        let reformatted =
+            LookManifestSection::from_world_json(format!(" {base} ").as_bytes()).unwrap();
         let (a, dt) = (sample(&linear, "w", 10.0, Vec3::ZERO), 1.0 / 60.0);
         let mut nan = sample(&linear, "w", 10.0 + dt, Vec3::ZERO);
         nan.clock.as_mut().unwrap().seconds = f64::NAN;
+        assert!(!sample(&reformatted, "w", 10.0 + dt, Vec3::ZERO).cut(&a));
         assert!(!sample(&held, "w", 9.9, Vec3::ZERO).cut(&sample(
             &held,
             "w",
@@ -611,6 +620,7 @@ mod tests {
             sample(&linear, "w", 10.0 + dt, Vec3::X * 20.0),
             sample(&linear, "w2", 10.0 + dt, Vec3::ZERO),
             sample(&other, "w", 10.0 + dt, Vec3::ZERO),
+            sample(&other_keys, "w", 10.0 + dt, Vec3::ZERO),
             nan,
         ] {
             assert!(case.cut(&a));

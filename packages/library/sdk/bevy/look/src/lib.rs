@@ -463,6 +463,7 @@ pub struct LookWorldStateInput {
     starts: Vec<f64>,
     offsets: HashMap<String, f64>,
     period: f64,
+    timeline_hash: u64,
     /// Lowest metering bound of this timeline.
     pub min_ev100: f32,
     /// Authored outdoor night lights (`street_lamp`, `door_lantern`, etc.).
@@ -475,6 +476,65 @@ impl LookWorldStateInput {
     /// Ordered, validated timeline as delivered by the scene.
     pub fn time_stages(&self) -> &[LookTimeStageInput] {
         &self.time_stages
+    }
+
+    fn timeline_hash(keys: &[LookTimeStageInput], period: f64) -> u64 {
+        if keys.is_empty() {
+            return 0;
+        }
+        struct Fnv(u64);
+        impl Fnv {
+            fn bytes(&mut self, bytes: &[u8]) {
+                for &b in bytes {
+                    self.0 = (self.0 ^ u64::from(b)).wrapping_mul(0x100000001b3);
+                }
+            }
+            fn f64(&mut self, v: f64) {
+                self.bytes(&(v + 0.0).to_bits().to_le_bytes());
+            }
+            fn str(&mut self, v: &str) {
+                self.bytes(&(v.len() as u64).to_le_bytes());
+                self.bytes(v.as_bytes());
+            }
+        }
+        let mut h = Fnv(0xcbf29ce484222325);
+        h.f64(period);
+        h.bytes(&(keys.len() as u64).to_le_bytes());
+        for k in keys {
+            h.str(&k.stage);
+            h.f64(k.duration_s);
+            h.bytes(&[
+                u8::from(k.interpolation == TimeInterpolation::Hold),
+                u8::from(k.daylight),
+            ]);
+            h.f64(k.emission);
+            for v in k
+                .weather_tint
+                .into_iter()
+                .chain(k.particle_tint)
+                .chain(k.sun_key_rgb)
+                .chain(k.sky_bounce_rgb)
+                .chain(k.ambient_rgb)
+                .chain([
+                    k.photometry.sun_lux,
+                    k.photometry.moon_lux,
+                    k.photometry.sky_cd_m2,
+                    k.photometry.ev100,
+                    k.photometry.min_ev100,
+                    k.photometry.max_ev100,
+                    k.fog_density,
+                    k.sun_azimuth_deg,
+                    k.sun_elevation_deg,
+                ])
+            {
+                h.f64(v);
+            }
+            h.bytes(&k.ground_bounce_rgb);
+            h.str(&k.sky_color);
+            h.str(&k.horizon_color);
+            h.str(&k.fog_color);
+        }
+        h.0
     }
 
     fn locate(&self, stage: &str, seconds: f64) -> Result<(usize, f64), LookError> {
@@ -555,7 +615,6 @@ impl Default for RenderQuality {
 pub struct LookManifestSection {
     beds: BedSchedule,
     wind: f32,
-    world_hash: u64,
     /// Resolved profile.
     pub quality: RenderQuality,
     /// Optional closed `atmosphere` record.
@@ -1091,9 +1150,6 @@ impl LookManifestSection {
                     Some((speeds().next()? / speeds().fold(1., f64::max)) as f32)
                 })
                 .unwrap_or(0.),
-            world_hash: bytes.iter().fold(0xcbf29ce484222325_u64, |h, &b| {
-                (h ^ u64::from(b)).wrapping_mul(0x100000001b3)
-            }),
             beds: BedSchedule::default(),
             water: raw.water.unwrap_or_default(),
             atmosphere: raw.atmosphere,
@@ -1116,6 +1172,7 @@ impl LookManifestSection {
             clock.period += key.duration_s;
             clock.min_ev100 = clock.min_ev100.min(key.photometry.min_ev100 as f32);
         }
+        clock.timeline_hash = LookWorldStateInput::timeline_hash(&clock.time_stages, clock.period);
         if let Some(sound) = raw.soundscape {
             section.beds = sound.resolve(&clock.time_stages, raw.sea_level.unwrap_or_default())?;
         }
@@ -1559,7 +1616,7 @@ pub struct AshfoxLookPlan {
     #[cfg_attr(not(feature = "render"), allow(dead_code))]
     pub(crate) held: bool,
     #[cfg_attr(not(feature = "render"), allow(dead_code))]
-    pub(crate) world_hash: u64,
+    pub(crate) timeline_hash: u64,
     /// Relative wind of the selected weather profile.
     pub wind: f32,
     /// Resolved ambient layers indexed at scene load.
@@ -2109,7 +2166,7 @@ fn build_plan(
         seconds,
         period: section.world_state.period,
         held: stage_override.is_some_and(|s| s.interpolation == TimeInterpolation::Hold),
-        world_hash: section.world_hash,
+        timeline_hash: section.world_state.timeline_hash,
         wind: section.wind,
         beds: section.beds.get(stage).cloned().unwrap_or_default(),
         weather: atmo.weather.clone(),

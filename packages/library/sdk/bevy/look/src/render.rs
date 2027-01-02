@@ -1044,7 +1044,8 @@ fn sync_look_cameras(
             let sky = SkyTable::new(&plan.sky);
             cmd.insert(SkyClock {
                 key: plan.source_key.clone(),
-                world_hash: plan.world_hash,
+                preset: plan.preset.clone(),
+                timeline_hash: plan.timeline_hash,
                 seconds: plan.seconds,
                 period: plan.period,
                 held: plan.held,
