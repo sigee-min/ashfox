@@ -94,7 +94,7 @@ Node나 브라우저에서 독립적으로 조회하려면 `ashfox-simulation.mj
 
 ## 항구 세션 실행하기
 
-게임에서 스프라이트, 나인슬라이스, 스킨, 토큰과 애니메이션을 직접 사용하세요. 입력, HUD, 이동, 전투와 저장 규칙은 선택 사항인 `examples/`에 있습니다. Three.js 앱은 `ashfox-three.ts`만 가져오고, Bevy 앱은 `bevy/`에 의존합니다. 창과 게임패드 설정은 `bevy/examples/Cargo.toml`에 있습니다.
+게임에서 스프라이트, 나인슬라이스, 스킨, 토큰과 애니메이션을 직접 사용하세요. 입력, 이동, 전투와 저장 규칙은 선택 사항인 `examples/`에 있습니다. Three.js 앱은 `ashfox-three.ts`만 가져오고, Bevy 앱은 `bevy/`에 의존합니다. 창과 게임패드 설정은 `bevy/examples/Cargo.toml`에 있습니다.
 
 `fantasy_harbor`를 내보내세요. `current.json`, `generations/`와 같은 위치에 [부두 화면 빌드](sprites.md#play-the-quay-screen)의 `dist/game` 디렉터리를 `ux`라는 이름으로 복사하세요. 두 앱 모두 부두 팩의 간격 토큰과 한글 대체 글꼴이 있는 본문 비트맵 글꼴을 사용합니다. 상자와 충돌 형태, 소리는 월드가 제공합니다.
 
@@ -139,7 +139,7 @@ if let Some(mut hit) = state.pick_block([x + 0.5, y + 0.95, z + 0.5], [0., -1.95
 
 각 세션은 인벤토리 사본과 `world.save()` 바이트를 메모리 슬롯 하나에 함께 보관합니다. 불러올 때는 `world.restore`가 성공한 뒤에만 사본을 적용하세요. 영구 저장할 때도 두 데이터를 함께 기록하고 인벤토리는 AFXD 밖에 두세요.
 
-더 큰 게임에서는 선택 사항인 `examples/session.ts`에서 `PlayerInput`을 가져와 사용하세요. Bevy 예제에서는 입력이 `view` 모듈에, 포커스와 피드백, 보관함 코드가 `ux` 모듈에 있습니다.
+더 큰 게임에서는 선택 사항인 `examples/session.ts`에서 `PlayerInput`을 가져와 사용하세요. Bevy 예제에서는 입력이 `view` 모듈에 있습니다.
 
 ## 플레이 세션 저장과 복원
 

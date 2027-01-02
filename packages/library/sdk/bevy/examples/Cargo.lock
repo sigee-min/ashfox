@@ -332,7 +332,6 @@ dependencies = [
  "bevy",
  "serde",
  "serde_json",
- "unicode-segmentation",
 ]
 
 [[package]]
