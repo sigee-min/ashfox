@@ -51,14 +51,24 @@ const familyPattern = (template) =>
       .join('.+?')}$`,
   );
 
+/** Resolves `needs.prepare.outputs.<name>` cache keys from `prepare`'s env template. */
+const resolveKey = (key, workflow) => {
+  const ref = /^\$\{\{\s*needs\.prepare\.outputs\.([A-Za-z0-9_]+)\s*\}\}$/.exec(key);
+  if (!ref) return key;
+  const envName = ref[1].toUpperCase();
+  const match = new RegExp(`^ {10}${envName}: (.+)$`, 'm').exec(workflow);
+  if (!match) throw new Error(`${WORKFLOW_PATH}: missing ${envName} template in prepare`);
+  return match[1].trim().replace('-IMAGE-', '-${{ ImageOS }}-');
+};
+
 /** The key template a save step writes, resolving `steps.<id>.outputs.cache-primary-key`. */
-const saveTemplate = (step, steps) => {
+const saveTemplate = (step, steps, workflow) => {
   const key = keyOf(step);
   const ref = /steps\.([A-Za-z0-9_-]+)\.outputs\.cache-primary-key/.exec(key);
-  if (!ref) return key;
+  if (!ref) return resolveKey(key, workflow);
   const restore = steps.find((candidate) => new RegExp(`^\\s+id: ${ref[1]}$`, 'm').test(candidate));
   if (!restore) throw new Error(`${WORKFLOW_PATH}: cache save reads unknown step ${ref[1]}`);
-  return keyOf(restore);
+  return resolveKey(keyOf(restore), workflow);
 };
 
 const hasWrite = (text) => /:\s*['\"]?write(?:-all)?['\"]?\s*(?:[,}#]|$)/m.test(text);
@@ -154,14 +164,14 @@ const assertCacheGuard = (id, step) => {
     throw new Error(`${WORKFLOW_PATH}: ${id} saves a cache off CI_ON_MAIN_PUSH`);
   }
 };
-const cacheSavers = (jobs, action) => {
+const cacheSavers = (jobs, action, workflow) => {
   const savers = [];
   for (const { id, text } of jobs) {
     const steps = stepBlocks(text, 6);
     for (const step of steps) {
       if (/uses: actions\/cache\/save@/.test(step)) {
         assertCacheGuard(id, step);
-        savers.push(saveTemplate(step, steps));
+        savers.push(saveTemplate(step, steps, workflow));
       }
       if (/uses: \.\/\.github\/actions\/setup-workspace/.test(step) && /save-cache:/.test(step)) {
         if (!/save-cache: \$\{\{ env\.CI_ON_MAIN_PUSH \}\}/.test(step)) {
@@ -187,7 +197,7 @@ const actionSavers = (action) => {
       ) {
         throw new Error(`${ACTION_PATH}: save must be gated by the save-cache input alone`);
       }
-      return saveTemplate(step, steps);
+      return saveTemplate(step, steps, action);
     });
 };
 
@@ -197,10 +207,11 @@ const actionSavers = (action) => {
  */
 const liveCacheFamilies = (workflow, action) => {
   const jobs = jobBlocks(workflow);
-  const savers = cacheSavers(jobs, action).map(cacheFamily);
+  const savers = cacheSavers(jobs, action, workflow).map(cacheFamily);
   const templates = [...`${workflow}\n${action}`.matchAll(/^\s+key: (.+)$/gm)]
     .map((match) => match[1].trim())
-    .filter((key) => !/cache-primary-key/.test(key));
+    .filter((key) => !/cache-primary-key/.test(key))
+    .map((key) => resolveKey(key, workflow));
   const families = new Map(templates.map((key) => [cacheFamily(key), familyPattern(key)]));
   for (const family of families.keys()) {
     const count = savers.filter((saver) => saver === family).length;

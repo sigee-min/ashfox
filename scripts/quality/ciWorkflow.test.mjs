@@ -86,6 +86,7 @@ const families = assertWorkflowGuards(workflow, action);
 assert.deepEqual(Object.keys(families).sort(), [
   'node-nm',
   ...ORACLE_DOMAINS.map((domain) => `node-oracle-${domain}`),
+  'rust-dbg0-native',
 ]);
 assert.equal(
   cacheFamily('${{ runner.os }}-node-${{ env.X }}-oracle-sounds-${{ steps.k.outputs.sounds }}'),
@@ -216,7 +217,15 @@ for (const job of [testsJob, nightly]) {
 assert.match(nightly, /shard: \[1, 2, 3\]/);
 assert.equal(testsJob.match(/--shard "\$SHARD\/4"/g)?.length, 2);
 assert.match(testsJob, /name: cli-dist/);
-assert.doesNotMatch(testsJob, /actions\/cache\/restore/);
+assert.match(
+  testsJob,
+  /id: native-cache\n        if: steps\.tools\.outputs\.native == 'true'\n        uses: actions\/cache\/restore@/,
+);
+assert.match(
+  testsJob,
+  /name: Save native Cargo foreign-crate cache\n        if: steps\.tools\.outputs\.native == 'true' && steps\.native-cache\.outputs\.cache-hit != 'true' && env\.CI_ON_MAIN_PUSH == 'true' && steps\.live\.outputs\.current == 'true'\n        uses: actions\/cache\/save@/,
+);
+assert.doesNotMatch(testsJob, /actions\/cache\/restore@[\s\S]*actions\/cache\/restore@/);
 for (const domain of ORACLE_DOMAINS) {
   assert.ok(
     jobsById.get('products').includes('if: steps.oracle-keys.outputs.' + domain + " != ''"),
@@ -347,6 +356,7 @@ const branch = 'refs/heads/other';
 const old = '2026-12-01T00:00:00Z';
 const fresh = '2026-12-02T00:00:00Z';
 const lateAccess = '2026-12-11T00:00:00Z';
+const justNow = new Date().toISOString();
 const entry = (id, key, ref = main, created_at = fresh, last_accessed_at = created_at) => ({
   id,
   key,
@@ -358,9 +368,13 @@ const entry = (id, key, ref = main, created_at = fresh, last_accessed_at = creat
 const oracleKeys = ORACLE_DOMAINS.map((domain) => `Linux-node-v24.22.3-oracle-${domain}-current`);
 const keys = {
   NM_KEY: 'Linux-node-24.22.3-nm-current',
+  NATIVE_KEY: 'Linux-X64-ubuntu24-rust-1.97.1-dbg0-native-current',
+  SUITES: 'true',
   ORACLE_KEYS: JSON.stringify(oracleKeys),
 };
-const currentEntries = [keys.NM_KEY, ...oracleKeys].map((key, index) => entry(index + 1, key));
+const currentEntries = [keys.NM_KEY, keys.NATIVE_KEY, ...oracleKeys].map((key, index) =>
+  entry(index + 1, key),
+);
 const cacheEntries = [
   ...currentEntries,
   entry(20, 'Linux-node-v24.22.3-oracle-sounds-old', main, old, lateAccess),
@@ -374,6 +388,10 @@ const cacheEntries = [
   entry(28, 'ci-test-timings-v2-126', branch, fresh, lateAccess),
   entry(29, 'node-cache-Linux-x64-npm-unrelated'),
   entry(30, 'unrelated-pr-cache', 'refs/pull/9/merge'),
+  entry(31, 'Linux-X64-ubuntu24-rust-1.97.1-dbg0-native-old', main, old, lateAccess),
+  entry(32, `types-packages-engine-core-src-${'a'.repeat(64)}`, main, old, justNow),
+  entry(33, `types-packages-engine-core-src-${'b'.repeat(64)}`, main, fresh, fresh),
+  entry(34, `types-packages-engine-core-src-${'c'.repeat(64)}`, main, old, old),
 ];
 withController(({ setState, getState, execute }) => {
   const env = {
@@ -387,14 +405,21 @@ withController(({ setState, getState, execute }) => {
   execute(prune, env);
   assert.deepEqual(
     getState().caches.map((cache) => cache.id),
-    [1, 2, 3, 4, 5, 6, 7, 8, 29],
+    [1, 2, 3, 4, 5, 6, 7, 8, 9, 29, 32, 33],
   );
   setState({ live: 'newer', caches: cacheEntries, mutations: [] });
   execute(prune, env);
   assert.deepEqual(getState().mutations, []);
   setState({
     live: 'current',
-    caches: cacheEntries.filter((cache) => cache.id !== 7),
+    caches: cacheEntries.filter((cache) => cache.id !== 2),
+    mutations: [],
+  });
+  execute(prune, { ...env, SUITES: 'false' });
+  assert.ok(getState().caches.some((cache) => cache.id === 31));
+  setState({
+    live: 'current',
+    caches: cacheEntries.filter((cache) => cache.id !== 8),
     mutations: [],
   });
   execute(prune, env, 1);
