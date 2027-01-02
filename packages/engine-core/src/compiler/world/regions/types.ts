@@ -4,6 +4,7 @@
  * finite bank halo, and bounded node summary (<= MAX_NODE_DIM per axis).
  */
 
+import type { GeologyCache } from './fields';
 import type { closedRing, segmentBounds } from '../../../math/terrainMask';
 
 export const REGION_TILE_METERS = 64;
@@ -20,6 +21,7 @@ export type WaterKind =
 
 export interface TerrainWork {
   charge(steps: number, ticks?: number, bytes?: number, scratch?: number): void;
+  readonly geology?: GeologyCache;
 }
 
 export interface SignedTile {

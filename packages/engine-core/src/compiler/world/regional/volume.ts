@@ -5,6 +5,7 @@ import { worldBlockHash } from '../../../math/blockHash';
 import type { WorldBlockIntent } from '../../../project/world/intent';
 import { floorDiv, type RegionTerrainSpec } from '../regions';
 import type { WetRun } from '../regions/region';
+import { GeologyCache } from '../regions/fields';
 
 export interface Run {
   readonly low: number;
@@ -15,10 +16,10 @@ type Terrain = WorldBlockIntent<'terrain'>;
 type Volume = NonNullable<Terrain['volumes']>[number];
 // The step budget of one world: a fixed part that carries its sources, their outlines and a
 // world of any size, and a part for the columns a larger domain can carve, up to a ceiling.
-// 97 steep sources, graded routes and shallow shores on 4224 x 2112 blocks together take 30.8
-// million of the 138.5 million steps of that domain, a headroom of 4.5.
+// A large private world of 8.9 million columns takes 136 million steps; 16 per column give it
+// 210 million, half again as much for what it does not hold yet.
 const BASE_STEPS = 2 ** 26,
-  STEPS_PER_CELL = 8,
+  STEPS_PER_CELL = 16,
   MAX_STEPS = 2 ** 28;
 
 type FieldBudget = 'sample step' | 'occupied span' | 'storage';
@@ -31,6 +32,7 @@ interface FieldShortage {
 /** Charge union occupancy once, and the independent cost of evaluating repeated operands.
  * All counters are debited before expanding the corresponding loop or retaining its rows. */
 export class FieldWork {
+  readonly geology = new GeologyCache();
   private remaining: number;
   private ticks = 2 ** 26;
   private bytes = 256 * 1024 * 1024;

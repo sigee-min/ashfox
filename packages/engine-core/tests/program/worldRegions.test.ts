@@ -552,9 +552,9 @@ for (const [width, right, bend, dams] of [
 // The step budget grows with the domain to its ceiling; every counter stops at its limit.
 for (const [cells, steps] of [
   [0, 2 ** 26],
-  [2 ** 20, 2 ** 26 + 8 * 2 ** 20],
-  [4224 * 2112, 138477568],
-  [2 ** 22 * 6, 2 ** 28],
+  [2 ** 20, 2 ** 26 + 16 * 2 ** 20],
+  [4224 * 2112, 209846272],
+  [2 ** 20 * 12, 2 ** 28],
   [2 ** 40, 2 ** 28],
 ] as const) {
   const work = new FieldWork(bs, cells, ({ budget }) => assert.fail(budget));

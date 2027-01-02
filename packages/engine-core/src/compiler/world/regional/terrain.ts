@@ -348,6 +348,7 @@ export const resolveTerrain = (
     work,
     projectTerrain(field, intent.blocksPerTile)?.runs,
   );
+  work.geology.clear();
   return {
     work,
     field: { ...field, fills },

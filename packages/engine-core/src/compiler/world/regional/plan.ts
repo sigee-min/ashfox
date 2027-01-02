@@ -135,6 +135,7 @@ function planExterior(input: RegionalInput, domain: WorldTerrain, shore: number)
     Math.log2(Math.max(-minTx, maxTx, -minTz, maxTz, reach / tileBlocks)),
   );
   const rivers = riversBeyond(terrain, domain.summary, 2 ** rootLevel * tileBlocks, domain.work);
+  domain.work.geology.clear();
   // One padded raster and bank pass at a time. Exterior bank sections share this window.
   const side = tileBlocks + 2 * Math.max(1, shore);
   const padded = side + 2 * Math.ceil(6 / terrain.blockMeters);
