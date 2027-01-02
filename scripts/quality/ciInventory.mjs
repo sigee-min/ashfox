@@ -1,13 +1,15 @@
 import discovery from '../tests/discovery.js';
+import shared from '../shared/index.js';
 import tiers from '../config/ci-tiers.json' with { type: 'json' };
 import captureGroups from '../../apps/cli/tests/integration/captureGroups.json' with { type: 'json' };
 import { assertTiers, isStandard, requirements, tierOf } from './ciTiers.mjs';
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, readFileSync } from 'node:fs';
+import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { assertWorkflowGuards, assertCheckRecords } from './ciWorkflow.mjs';
 const ROOT = path.resolve(import.meta.dirname, '../..');
 const engine = 'packages/engine-core';
+const { compareText } = shared;
 
 /** Every test unit by its stable id: a repository path, or the name of a capture group. */
 export const discoverUnits = (root = ROOT, groups = captureGroups) => {
@@ -73,18 +75,26 @@ function changes({ GITHUB_EVENT_NAME: event, ASHFOX_CI_BASE_SHA: base, ASHFOX_CI
   }
 }
 
-export const shardStratum = ({ kind, id }) =>
-  kind === 'capture'
-    ? 2
-    : kind === 'cli'
-      ? discovery.isPoolSubject(id)
-        ? 1
-        : 1.5
-      : discovery.isHeavyEngine(id)
-        ? 0
-        : 0.5;
+/** Pool size of the CI runner: an ordinary file holds one of its slots, an isolated file all of them. */
+const SLOTS = 4;
 
-export const unitWeight = ({ id }) => tiers.weights[id] ?? 1;
+/** Longest first to the shard it leaves least loaded; a shard pays the native set-up once. */
+export const spread = (units, total, table = tiers) => {
+  const native = new Set(table.tools.native);
+  const own = ({ id }) => table.weights[id] ?? table.defaultSeconds;
+  const alone = (unit) => own(unit) + (native.has(unit.id) ? table.setupSeconds.native : 0);
+  const shards = Array.from({ length: total }, () => ({ seconds: 0, native: false, units: [] }));
+  for (const unit of [...units].sort((a, b) => alone(b) - alone(a) || compareText(a.id, b.id))) {
+    const needs = native.has(unit.id);
+    const after = (shard) => shard.seconds + (needs && !shard.native ? alone(unit) : own(unit));
+    const target = shards.reduce((best, shard) => (after(shard) < after(best) ? shard : best));
+    target.seconds = after(target);
+    target.native ||= needs;
+    target.units.push(unit);
+  }
+  for (const shard of shards) shard.units.sort((a, b) => compareText(a.id, b.id));
+  return shards;
+};
 
 export function shardUnits(spec, tier, enabled = true) {
   const shard = discovery.parseShardSpec(spec);
@@ -92,17 +102,57 @@ export function shardUnits(spec, tier, enabled = true) {
   assertTiers(index);
   const job = { engine: [], cli: [], capture: [] };
   if (!enabled) return job;
-  const queue = discovery.shardQueue(
-    [...index.values()].filter(({ id }) => tier === 'nightly' || isStandard(id)),
-    shard,
-    ({ id }) => id,
-    shardStratum,
-    unitWeight,
-    // Median native step in seconds over three main and three Rust PR runs (#4898).
-    ({ id }) => (tiers.tools.native.includes(id) ? 336 : 0),
-  );
-  for (const { kind, id } of queue) job[kind].push(id);
+  const units = [...index.values()].filter(({ id }) => tier === 'nightly' || isStandard(id));
+  for (const { kind, id } of spread(units, shard.total)[shard.index - 1].units) job[kind].push(id);
   return job;
+}
+
+const median = (values) => {
+  const sorted = [...values].sort((a, b) => a - b);
+  return (sorted[(sorted.length - 1) >> 1] + sorted[sorted.length >> 1]) / 2;
+};
+
+/** The time table as the logs of green `tests (n)` jobs measured it. */
+export const measuredTimes = (logs, index) => {
+  const elapsed = new Map();
+  const setups = [];
+  for (const log of logs) {
+    for (const [, json] of log.matchAll(/Standard timing (\{.*\})/g)) {
+      const { id, elapsedMs } = JSON.parse(json);
+      if (index.has(id)) elapsed.set(id, [...(elapsed.get(id) ?? []), elapsedMs / 1000]);
+    }
+    const step =
+      /^(\S+Z) ##\[group\]Run bash \S*native-wire\.sh[\s\S]*?^(\S+Z) ##\[group\]Run (?!bash)/m;
+    const [, from, to] = step.exec(log) ?? [];
+    if (to) setups.push((Date.parse(to) - Date.parse(from)) / 1000);
+  }
+  if (!elapsed.size || !setups.length) throw new Error('No timings in the logs');
+  const share = (id) => (discovery.isPoolSubject(id) || discovery.isHeavyEngine(id) ? 1 : SLOTS);
+  const weights = [...elapsed.keys()]
+    .sort(compareText)
+    .map((id) => [id, Math.max(1, Math.round(median(elapsed.get(id)) / share(id)))]);
+  return {
+    weights: Object.fromEntries(weights),
+    setupSeconds: { native: Math.round(median(setups)) },
+  };
+};
+
+/** `--refresh <run id>...`: rewrite the time table from the shard logs of those green runs. */
+function refresh(runs) {
+  const api = (...args) =>
+    execFileSync('gh', ['api', ...args], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 });
+  const repo = 'repos/{owner}/{repo}/actions/';
+  const logs = runs.flatMap((run) =>
+    api(repo + 'runs/' + run + '/jobs', '--jq', '.jobs[]|select(.name|startswith("tests (")).id')
+      .split('\n')
+      .filter(Boolean)
+      .map((job) => api('--allow-escape-sequences', repo + 'jobs/' + job + '/logs')),
+  );
+  const file = 'scripts/config/ci-tiers.json';
+  const next = { ...tiers, ...measuredTimes(logs, discoverUnits()) };
+  writeFileSync(path.join(ROOT, file), JSON.stringify(next, null, 2) + '\n');
+  const style = ['--config', 'scripts/config/prettier.config.js'];
+  execFileSync('npx', ['prettier', ...style, '--write', file], { cwd: ROOT, stdio: 'inherit' });
 }
 
 export function currentShard() {
@@ -112,7 +162,8 @@ export function currentShard() {
   const spec = process.argv[3];
   return { spec, tier, job: shardUnits(spec, tier, enabled) };
 }
-if (import.meta.main) {
+if (import.meta.main && process.argv[2] === '--refresh') refresh(process.argv.slice(3));
+else if (import.meta.main) {
   let outputs;
   if (process.argv[2]) outputs = requirements(currentShard().job);
   else {
