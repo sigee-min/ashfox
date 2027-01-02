@@ -67,58 +67,19 @@ const unitId = (file, repoRoot) => canonicalPath(repoRoot ? path.relative(repoRo
 
 const isHeavyEngine = (file, repoRoot) => isHeavy(unitId(file, repoRoot));
 
-// Stable repository order within each stratum. When `weight` is provided, assign each
-// stratum heaviest-first, carrying the load through all sequential phases.
-const shardQueue = (
-  files,
-  { index, total },
-  id = (file) => file,
-  stratum = () => 0,
-  weight,
-  setup,
-) => {
+// Stable repository order within each stratum, dealt round robin.
+const shardQueue = (files, { index, total }, id = (file) => file, stratum = () => 0) => {
   const unique = new Map(files.map((file) => [canonicalPath(id(file)), file]));
-  const keys = [...unique.keys()].sort(compareText);
-  if (!weight) {
-    const counts = new Map();
-    const queue = [];
-    for (const key of keys) {
-      const file = unique.get(key);
-      const group = stratum(file);
-      const count = counts.get(group) ?? 0;
-      counts.set(group, count + 1);
-      if (count % total === index - 1) queue.push(file);
-    }
-    return queue;
-  }
-  const byGroup = new Map();
-  for (const key of keys) {
+  const counts = new Map();
+  const queue = [];
+  for (const key of [...unique.keys()].sort(compareText)) {
     const file = unique.get(key);
     const group = stratum(file);
-    if (!byGroup.has(group)) byGroup.set(group, []);
-    byGroup.get(group).push([key, file, weight(file)]);
+    const count = counts.get(group) ?? 0;
+    counts.set(group, count + 1);
+    if (count % total === index - 1) queue.push(file);
   }
-  const loads = new Array(total).fill(0);
-  let setupTarget;
-  const queue = [];
-  for (const group of [...byGroup.keys()].sort((a, b) => a - b)) {
-    const items = byGroup.get(group).sort((a, b) => b[2] - a[2] || compareText(a[0], b[0]));
-    let setupCost = 0;
-    for (const [key, file, cost] of items) {
-      const fixed = setup?.(file);
-      const target =
-        fixed && setupTarget !== undefined ? setupTarget : loads.indexOf(Math.min(...loads));
-      if (fixed && setupTarget === undefined) {
-        setupTarget = target;
-        setupCost = fixed;
-      }
-      loads[target] += cost;
-      if (target === index - 1) queue.push([key, file]);
-    }
-    // Preserve the heavy stratum placement, then seed independent work with setup once.
-    if (setupCost) loads[setupTarget] += setupCost;
-  }
-  return queue.sort((a, b) => compareText(a[0], b[0])).map(([, file]) => file);
+  return queue;
 };
 
 /**
