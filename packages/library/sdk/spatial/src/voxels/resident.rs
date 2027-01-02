@@ -4,8 +4,8 @@ use super::Cells;
 use super::{
     Catalogue, Generation, Instances, Layout, LocalView,
     core::{
-        Budget, CELLS, Coverage, Demand, Error, GroundLeaf, Limits, Placement, Revision, Snapshot,
-        World, structure_demand, terrain_demand,
+        Budget, CELLS, Charge, Coverage, Demand, Error, GroundLeaf, Limits, Placement, Revision,
+        Snapshot, World, structure_demand, terrain_demand,
     },
 };
 use crate::Delivery;
@@ -21,6 +21,22 @@ pub(super) struct Payload {
     pub fragments: Vec<(String, usize)>,
     pub slices: Vec<Option<Vec<u8>>>,
 }
+fn reserve_ranges(
+    charge: &mut Charge,
+    d: &RegionalVoxelDirectory,
+    needed: &[bool],
+) -> Result<(), &'static str> {
+    let size = d
+        .packs
+        .iter()
+        .flat_map(|p| &p.ranges)
+        .zip(needed)
+        .filter(|(_, want)| **want)
+        .try_fold(0u64, |n, (r, _)| n.checked_add(r.length))
+        .and_then(|n| usize::try_from(n).ok())
+        .ok_or("invalid voxel ranges")?;
+    charge.grow(size).map_err(|_| "voxel capacity")
+}
 impl Payload {
     async fn read<S: Delivery>(
         source: &S,
@@ -29,6 +45,7 @@ impl Payload {
         fragments: Vec<(String, usize)>,
         trim: Vec<Option<Vec<u8>>>,
         previous: Option<&Payload>,
+        charge: &mut Charge,
     ) -> Result<Self, S::Failure> {
         let mut needed = vec![false; d.packs.iter().map(|p| p.ranges.len()).sum()];
         for (r, level) in d.bricks.iter().zip(&demand) {
@@ -40,6 +57,7 @@ impl Payload {
                 }
             }
         }
+        reserve_ranges(charge, d, &needed)?;
         let mut reusable = Vec::new();
         if let Some(prior) = previous {
             for (i, required) in needed.iter_mut().enumerate() {
@@ -67,6 +85,7 @@ impl Payload {
     }
 }
 pub struct Input {
+    charge: Charge,
     blocks: crate::PackBlocks,
     leaves: Vec<GroundLeaf>,
     #[cfg(feature = "projection")]
@@ -92,32 +111,6 @@ pub struct Linked<'a> {
 }
 
 impl Input {
-    fn bytes(&self, layout: &Layout) -> usize {
-        let sources = self
-            .ground
-            .iter()
-            .map(|r| &r.1)
-            .chain(self.structures.values());
-        let payload = sources
-            .clone()
-            .flat_map(|p| p.slices.iter().flatten())
-            .map(Vec::capacity)
-            .sum::<usize>();
-        let directory = layout.tiles.len() * (size_of::<super::core::Tile>() + size_of::<u32>());
-        // Instances borrow one grid and mask per archetype source.
-        let ids = sources
-            .flat_map(|p| &p.demand)
-            .filter(|&&level| level >= Demand::Simulation)
-            .count();
-        let masks = self
-            .structures
-            .values()
-            .flat_map(|p| &p.demand)
-            .filter(|&&level| level != Demand::Absent)
-            .count();
-        payload + directory + super::core::PinPlan::grid_bytes(ids, masks)
-    }
-
     async fn read<S: Delivery>(
         source: S,
         index: Arc<RegionalIndex>,
@@ -126,6 +119,7 @@ impl Input {
         changes: &BTreeSet<(u64, [i32; 3])>,
         frames: Arc<Instances>,
         previous: Option<&Input>,
+        mut charge: Charge,
     ) -> Result<Self, S::Failure> {
         let edited: BTreeSet<_> = changes
             .iter()
@@ -232,6 +226,7 @@ impl Input {
                 Vec::new(),
                 Vec::new(),
                 previous.map(|p| &p.ground[ground.len()].1),
+                &mut charge,
             )
             .await?;
             start = end;
@@ -259,6 +254,7 @@ impl Input {
                 *needed.get_mut(i).ok_or("invalid trim range")? = true;
                 fragments.push((f.id.clone(), i));
             }
+            reserve_ranges(&mut charge, d, &needed)?;
             let trim = d.read_ranges(&source, &needed).await?;
             let size = serde_json::from_value(d.tables["size"].clone())
                 .map_err(|e| format!("invalid structure size: {e}"))?;
@@ -324,11 +320,31 @@ impl Input {
                     fragments,
                     trim,
                     previous.and_then(|p| p.structures.get(&at)),
+                    &mut charge,
                 )
                 .await?,
             );
         }
+        let ids = ground
+            .iter()
+            .map(|r| &r.1)
+            .chain(structures.values())
+            .flat_map(|p| &p.demand)
+            .filter(|&&level| level >= Demand::Simulation)
+            .count();
+        let masks = structures
+            .values()
+            .flat_map(|p| &p.demand)
+            .filter(|&&level| level != Demand::Absent)
+            .count();
+        let tiles = start + demands.values().map(Vec::len).sum::<usize>();
+        charge
+            .grow(super::core::PinPlan::grid_bytes(ids, masks).saturating_add(
+                tiles.saturating_mul(size_of::<super::core::Tile>() + size_of::<u32>()),
+            ))
+            .map_err(|_| "voxel capacity")?;
         Ok(Self {
+            charge,
             blocks: source.blocks(),
             leaves: owners,
             #[cfg(feature = "projection")]
@@ -467,6 +483,8 @@ impl<'a> Published<'a> {
 pub struct State<'a> {
     pub root: arc_swap::ArcSwap<Published<'a>>,
     #[cfg(feature = "projection")]
+    projection_bytes: std::sync::Mutex<Charge>,
+    #[cfg(feature = "projection")]
     pub projection: std::sync::Mutex<Option<Box<super::core::Projection<'a>>>>,
 }
 
@@ -531,56 +549,63 @@ impl Resident {
             let scratch = BUDGET.pages * (10 * CELLS + 2 * CELLS / 8)
                 + PAGE_RECORDS * (size_of::<Quad>() + 16)
                 + 12 * CELLS;
-            let available = Limits::DEFAULT
-                .bytes
-                .checked_sub(scratch + pin.page_bytes())
-                .ok_or(Error::Capacity)?;
             let mut slot = r.state.projection.lock().map_err(|_| Error::Unavailable)?;
-            let mut indices = Vec::new();
-            if let Some(diff) = diff {
-                let view = slot.as_mut().ok_or(Error::Stale)?;
-                let draw = view.consume(&pin, diff)?;
-                indices.extend(
-                    draw.dirty()
-                        .iter()
-                        .filter(|d| {
-                            draw.current()
-                                .tile(d.tile)
-                                .is_some_and(|t| t.demand == Demand::Draw)
-                        })
-                        .map(|d| d.tile),
-                );
-                draw.publish();
-            } else {
-                *slot = None;
-                let budget = Budget {
-                    records: available / size_of::<Quad>(),
-                    ..BUDGET
-                };
-                let view = Projection::subscribe(&pin, budget)?;
-                indices.extend(
-                    (0..view.tile_count())
-                        .filter(|&i| view.geometry(i).is_some_and(|(_, q, _)| !q.is_empty())),
-                );
-                *slot = Some(Box::new(view));
-            }
-            let view = slot.as_ref().unwrap();
-            let mut left = available
-                .checked_sub(view.page_bytes() + indices.len() * size_of::<(usize, Vec<u8>)>())
-                .ok_or(Error::Capacity)?;
-            let mut shell = vec![[0; 2]; 6 * CELLS];
-            let mut terrain = vec![[0; 4]; 4 * view.quad_capacity()];
-            let mut pages = Vec::with_capacity(indices.len());
-            for i in indices {
-                let mut light = Vec::new();
-                view.light_section(&[i], &mut shell, &mut terrain, |_, bytes| {
-                    left = left.checked_sub(bytes.len()).ok_or(Error::Capacity)?;
-                    light.extend_from_slice(bytes);
-                    Ok(())
-                })?;
-                pages.push((i, light));
-            }
-            Ok(pages)
+            let mut charge = r
+                .state
+                .projection_bytes
+                .lock()
+                .map_err(|_| Error::Unavailable)?;
+            let mut staging = charge.pool().charge();
+            staging.grow(scratch)?;
+            let result = (|| {
+                let mut indices = Vec::new();
+                if let Some(diff) = diff {
+                    let view = slot.as_mut().ok_or(Error::Stale)?;
+                    let draw = view.consume(&pin, diff)?;
+                    indices.extend(
+                        draw.dirty()
+                            .iter()
+                            .filter(|d| {
+                                draw.current()
+                                    .tile(d.tile)
+                                    .is_some_and(|t| t.demand == Demand::Draw)
+                            })
+                            .map(|d| d.tile),
+                    );
+                    draw.publish();
+                } else {
+                    *slot = None;
+                    charge.resize(pin.resident() * size_of::<[u16; CELLS]>())?;
+                    let budget = Budget {
+                        records: Limits::DEFAULT.bytes / size_of::<Quad>(),
+                        ..BUDGET
+                    };
+                    let view = Projection::subscribe(&pin, budget)?;
+                    indices.extend(
+                        (0..view.tile_count())
+                            .filter(|&i| view.geometry(i).is_some_and(|(_, q, _)| !q.is_empty())),
+                    );
+                    *slot = Some(Box::new(view));
+                }
+                let view = slot.as_ref().unwrap();
+                charge.resize(view.backing_bytes())?;
+                staging.grow(indices.len() * size_of::<(usize, Vec<u8>)>())?;
+                let mut shell = vec![[0; 2]; 6 * CELLS];
+                let mut terrain = vec![[0; 4]; 4 * view.quad_capacity()];
+                let mut pages = Vec::with_capacity(indices.len());
+                for i in indices {
+                    let mut light = Vec::new();
+                    view.light_section(&[i], &mut shell, &mut terrain, |_, bytes| {
+                        staging.grow(bytes.len())?;
+                        light.extend_from_slice(bytes);
+                        Ok(())
+                    })?;
+                    pages.push((i, light));
+                }
+                Ok(pages)
+            })();
+            charge.resize(slot.as_ref().map_or(0, |v| v.backing_bytes()))?;
+            result
         })
     }
 
@@ -612,14 +637,18 @@ impl Resident {
                     )
                 } else {
                     (
-                        World::open(revision, &c.blocks, &l.tiles, BUDGET)?,
+                        World::limited(
+                            revision,
+                            &c.blocks,
+                            &l.tiles,
+                            BUDGET,
+                            i.charge.pool().clone(),
+                        )?,
                         0,
                         Vec::new(),
                     )
                 };
-                let world = world
-                    .with_input(i.bytes(l))?
-                    .with_ground(i.leaves.clone())?;
+                let world = world.with_ground(i.leaves.clone())?;
                 #[cfg(feature = "projection")]
                 let world = world.with_decks(&i.decks)?;
                 let world = world.resume(revision, cut, &changes, &i.halo, &mut || false)?;
@@ -627,6 +656,8 @@ impl Resident {
                     root: arc_swap::ArcSwap::from_pointee(Published::new(Arc::new(world), i)),
                     #[cfg(feature = "projection")]
                     projection: std::sync::Mutex::default(),
+                    #[cfg(feature = "projection")]
+                    projection_bytes: std::sync::Mutex::new(i.charge.pool().charge()),
                 })
             },
         )
@@ -641,6 +672,7 @@ impl Input {
         cover: Cover,
         frames: Arc<Instances>,
         prior: Option<&Arc<Cells>>,
+        pool: Arc<super::core::Pool>,
     ) -> Result<Self, S::Failure> {
         let edited = prior
             .as_ref()
@@ -663,6 +695,7 @@ impl Input {
             &edited,
             frames,
             previous.as_ref().map(|p| p.borrow_input()),
+            pool.charge(),
         )
         .await
     }

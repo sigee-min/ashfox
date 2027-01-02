@@ -297,6 +297,7 @@ impl Surfaces {
 pub struct Mesher {
     staged: Vec<Quad>,
     surfaces: Surfaces,
+    records: Option<crate::Charge>,
     remaining: usize,
     limit: usize,
     pub(super) target: Option<(usize, Cell, PageStage)>,
@@ -313,6 +314,7 @@ impl Mesher {
         Ok(Self {
             staged,
             surfaces: Surfaces::default(),
+            records: None,
             remaining: 0,
             limit: capacity,
             target: None,
@@ -405,9 +407,10 @@ impl Mesher {
         self.staged.capacity()
     }
 
-    pub(super) fn pooled(records: usize) -> Result<Self, Error> {
+    pub(super) fn pooled(records: usize, charge: Option<crate::Charge>) -> Result<Self, Error> {
         let mut worker = Self::new(CELLS)?;
         worker.limit = PAGE_RECORDS;
+        worker.records = charge;
         worker.remaining = records;
         Ok(worker)
     }
@@ -427,6 +430,9 @@ impl Mesher {
     }
 
     pub(super) fn release(&mut self, out: &mut Vec<Quad>) {
+        if let Some(charge) = &mut self.records {
+            charge.shrink(out.capacity() * size_of::<Quad>());
+        }
         self.remaining += out.capacity();
         *out = Vec::new();
     }
@@ -438,7 +444,18 @@ impl Mesher {
         }
         if out.capacity() != count {
             self.release(out);
-            out.try_reserve_exact(count).map_err(|_| Error::Capacity)?;
+            let bytes = count
+                .checked_mul(size_of::<Quad>())
+                .ok_or(Error::Capacity)?;
+            if let Some(charge) = &mut self.records {
+                charge.grow(bytes)?;
+            }
+            if out.try_reserve_exact(count).is_err() {
+                if let Some(charge) = &mut self.records {
+                    charge.shrink(bytes);
+                }
+                return Err(Error::Capacity);
+            }
             self.remaining -= out.capacity();
         }
         out.clear();

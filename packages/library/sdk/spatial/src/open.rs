@@ -248,6 +248,7 @@ pub async fn open(
         cover,
         frames,
         None,
+        ashfox_voxel_core::Pool::new(Default::default()),
     )
     .await?;
     let cells = Arc::new(

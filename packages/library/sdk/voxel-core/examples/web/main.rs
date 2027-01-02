@@ -512,10 +512,10 @@ pub extern "C" fn open(
             std::mem::take(&mut s.blocks).leak(),
             &s.tiles,
             budget,
-            Limits {
+            Pool::new(Limits {
                 bytes: limit as usize,
                 ..Limits::default()
-            },
+            }),
         )?
         .with_ground(std::mem::take(&mut s.leaves))?
         .with_decks(&std::mem::take(&mut s.decks))?

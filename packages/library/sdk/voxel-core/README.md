@@ -253,7 +253,7 @@ Only points on exposed spans are initialized and sampled. Both adapters derive t
 3. Clone the root to pin a revision for a query or job. Its cells, collision and
    sparse patch remain valid until the last pin drops. `Limits` defaults to eight
    live roots and 512 MiB, including the candidate. Charge borrowed inputs once
-   per cover with `with_input`. The host budgets its own scratch. Exhaustion returns `Error::Capacity` before publication.
+   per cover with `Pool::charge` before reading them. The host budgets its own scratch. Exhaustion returns `Error::Capacity` before publication.
 4. A drawing client calls `Projection::subscribe` on the current snapshot, then
    `consume` for each contiguous diff. Upload dirty ranges to inactive storage
    and publish the draw together. On a gap, subscribe again from the latest

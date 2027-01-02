@@ -1232,6 +1232,7 @@ fn main() -> Result<(), Error> {
     let mut w = Arc::new(World::open(expected, &blocks, &tiles, budget)?);
     let mut view = Projection::subscribe(&w, budget)?;
     {
+        drop(w.reopen(expected, &blocks, &tiles, budget)?);
         let incomplete = World::open(expected, &blocks, &[tiles[0], missing], budget)?;
         assert!(matches!(
             Projection::subscribe(&incomplete, budget),
@@ -1245,7 +1246,26 @@ fn main() -> Result<(), Error> {
             revisions: 2,
             ..Limits::default()
         };
-        let local = World::limited(expected, &blocks, &sparse, budget, limits)?;
+        let pool = Pool::new(limits);
+        let open = |pool| World::limited(expected, &blocks, &sparse, budget, pool);
+        let local = open(pool.clone())?;
+        let bytes = pool.used();
+        for total in [2 * bytes - 1, 2 * bytes, 2 * bytes + 1] {
+            let pool = Pool::new(Limits {
+                bytes: total,
+                ..limits
+            });
+            let pair = std::thread::scope(|scope| {
+                let other = scope.spawn(|| open(pool.clone()));
+                [open(pool.clone()), other.join().unwrap()]
+            });
+            let count = pair.iter().filter(|w| w.is_ok()).count();
+            assert_eq!(count, 1 + usize::from(total >= 2 * bytes));
+            assert_eq!(pool.used(), count * bytes);
+            drop(pair);
+            assert_eq!(pool.used(), 0);
+            assert_eq!(open(pool)?.resident(), local.resident());
+        }
         assert_eq!(local.resident(), 1);
         let min = [-0.5, 40., 0.5];
         let probe = Bounds {

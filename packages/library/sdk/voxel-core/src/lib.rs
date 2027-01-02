@@ -33,7 +33,7 @@ mod sky;
 mod snapshot;
 #[cfg(feature = "projection")]
 mod sprigs;
-pub use snapshot::{Commit, CueRef, Limits, Snapshot, WorldDiff};
+pub use snapshot::{Charge, Commit, CueRef, Limits, Pool, Snapshot, WorldDiff};
 #[cfg(feature = "projection")]
 mod subscriber;
 #[cfg(feature = "projection")]

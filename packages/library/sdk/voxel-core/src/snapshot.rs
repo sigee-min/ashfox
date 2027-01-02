@@ -2,7 +2,7 @@ use crate::*;
 use alloc::vec::Vec;
 use core::sync::atomic::{AtomicUsize, Ordering};
 
-/// Per generation, including the candidate and roots pinned by readers and jobs.
+/// Per runtime, including candidates and roots pinned by readers and jobs.
 /// Defaults allow eight simultaneous revisions within the 512 MiB host ceiling.
 /// Shared storage is charged conservatively to every root that can retain it.
 #[derive(Clone, Copy)]
@@ -22,12 +22,14 @@ impl Default for Limits {
     }
 }
 
-pub(crate) struct Pool {
+/// Live reservations across independently verified generations of one runtime.
+pub struct Pool {
     limits: Limits,
     roots: AtomicUsize,
     bytes: AtomicUsize,
 }
-pub(crate) struct Charge {
+/// Byte reservation released when its owner drops.
+pub struct Charge {
     pool: Arc<Pool>,
     bytes: usize,
 }
@@ -50,7 +52,17 @@ impl Pool {
             bytes: AtomicUsize::new(0),
         })
     }
-    pub fn reserve(self: &Arc<Self>, bytes: usize) -> Result<Lease, Error> {
+    /// Storage retained by open generations, candidates and their readers.
+    pub fn used(&self) -> usize {
+        self.bytes.load(Ordering::Acquire)
+    }
+    pub fn charge(self: &Arc<Self>) -> Charge {
+        Charge {
+            pool: self.clone(),
+            bytes: 0,
+        }
+    }
+    pub(crate) fn reserve(self: &Arc<Self>, bytes: usize) -> Result<Lease, Error> {
         self.roots
             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
                 (n < self.limits.revisions).then(|| n + 1)
@@ -65,14 +77,12 @@ impl Pool {
     }
 }
 impl Lease {
+    #[cfg(feature = "projection")]
+    pub(crate) fn charge(&self) -> Charge {
+        self.0.pool.charge()
+    }
     pub fn reserve(&self, bytes: usize) -> Result<Self, Error> {
         self.0.pool.reserve(bytes)
-    }
-    pub fn cover(&self) -> Arc<Charge> {
-        Arc::new(Charge {
-            pool: self.0.pool.clone(),
-            bytes: 0,
-        })
     }
     pub fn resize(&mut self, bytes: usize) -> Result<(), Error> {
         self.0.resize(bytes)
@@ -82,6 +92,17 @@ impl Lease {
     }
 }
 impl Charge {
+    #[cfg(feature = "projection")]
+    pub(crate) fn shrink(&mut self, bytes: usize) {
+        self.bytes -= bytes;
+        self.pool.bytes.fetch_sub(bytes, Ordering::Release);
+    }
+    pub fn pool(&self) -> &Arc<Pool> {
+        &self.pool
+    }
+    pub fn grow(&mut self, extra: usize) -> Result<(), Error> {
+        self.resize(self.bytes.checked_add(extra).ok_or(Error::Capacity)?)
+    }
     pub fn resize(&mut self, bytes: usize) -> Result<(), Error> {
         self.pool
             .bytes

@@ -174,7 +174,7 @@ impl<'a> Projection<'a> {
             staged: (0..n).map(|_| Page::empty()).collect::<Result<_, _>>()?,
             dirty: Vec::with_capacity(n),
             slots: vec![None; count],
-            mesher: Mesher::pooled(budget.records)?,
+            mesher: Mesher::pooled(budget.records, Some(snapshot.lease.charge()))?,
             edits: Vec::new(),
             queue: Vec::new(),
         };
@@ -261,13 +261,17 @@ impl<'a> Projection<'a> {
     pub fn resident(&self) -> usize {
         self.live.data.len()
     }
-    /// Storage actually retained by live pages. The caller owns the immutable
-    /// IDs, baked slices, directory and the transaction scratch reservation.
-    pub fn page_bytes(&self) -> usize {
+    /// Owned projection storage excluding shared directories and the quad
+    /// allocations already charged at the point of allocation by the mesher.
+    pub fn backing_bytes(&self) -> usize {
         self.apertures.bytes()
-            + self.tiles.capacity() * size_of::<Tile>()
-            + self.definitions.capacity() * size_of::<u16>()
-            + self.terrain.len() * size_of::<([i32; 3], Option<usize>)>()
+            + if Arc::strong_count(&self.directory) == 1 {
+                self.tiles.capacity() * size_of::<Tile>()
+                    + self.definitions.capacity() * size_of::<u16>()
+                    + self.terrain.len() * size_of::<([i32; 3], Option<usize>)>()
+            } else {
+                0
+            }
             + self
                 .live
                 .data
@@ -287,7 +291,6 @@ impl<'a> Projection<'a> {
                             .sum::<usize>()
                         + page.openings.capacity() * size_of::<(u16, [u8; 6])>()
                         + page.mapping.capacity() * size_of::<(u16, u16)>()
-                        + page.quads.capacity() * size_of::<Quad>()
                         + match &page.ids {
                             Cow::Owned(ids) => ids.capacity() * size_of::<u16>(),
                             Cow::Borrowed(_) => 0,
@@ -660,7 +663,7 @@ pub fn check_pages(bricks: Vec<([i32; 3], Brick)>) -> Result<(), Error> {
     {
         return Err(Error::Palette);
     }
-    let mut worker = Mesher::pooled(Limits::DEFAULT.bytes / size_of::<Quad>())?;
+    let mut worker = Mesher::pooled(Limits::DEFAULT.bytes / size_of::<Quad>(), None)?;
     let mut index = alloc::collections::BTreeMap::new();
     let mut pages = Vec::with_capacity(bricks.len());
     for (key, brick) in bricks {

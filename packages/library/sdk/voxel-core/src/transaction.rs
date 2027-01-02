@@ -1,4 +1,4 @@
-use crate::snapshot::{Charge, Lease, Patch, Pool};
+use crate::snapshot::{Lease, Patch};
 use crate::*;
 use alloc::{
     collections::{BTreeMap, BTreeSet},
@@ -304,7 +304,7 @@ pub struct Directory<'a> {
     pub(crate) terrain: BTreeMap<[i32; 3], Option<usize>>,
     pub(crate) leaves: Vec<GroundLeaf>,
 
-    cover: Arc<Charge>,
+    cover: Arc<()>,
     slots: Vec<u32>,
     model_counts: Vec<u16>,
     resident: usize,
@@ -326,7 +326,7 @@ pub struct World<'a> {
     models: Arc<BTreeMap<u16, usize>>,
     grids: Vec<Shard>,
     detached: usize,
-    lease: Lease,
+    pub(crate) lease: Lease,
 }
 impl<'a> core::ops::Deref for World<'a> {
     type Target = Directory<'a>;
@@ -461,22 +461,22 @@ impl<'a> World<'a> {
         tiles: &[Tile<'a>],
         budget: Budget,
     ) -> Result<Self, Error> {
-        Self::limited(revision, blocks, tiles, budget, Limits::default())
+        Self::limited(
+            revision,
+            blocks,
+            tiles,
+            budget,
+            Pool::new(Limits::default()),
+        )
     }
     pub fn limited(
         revision: Revision<'a>,
         blocks: &'a [Block<'a>],
         tiles: &[Tile<'a>],
         budget: Budget,
-        limits: Limits,
+        pool: Arc<Pool>,
     ) -> Result<Self, Error> {
-        Self::build(
-            revision,
-            blocks,
-            tiles,
-            budget,
-            Pool::new(limits).reserve(0)?,
-        )
+        Self::build(revision, blocks, tiles, budget, pool.reserve(0)?)
     }
     /// Link a replacement cover under the same generation's live storage ceiling.
     pub fn reopen<'b>(
@@ -576,7 +576,7 @@ impl<'a> World<'a> {
         }
 
         let directory = Arc::new(Directory {
-            cover: lease.cover(),
+            cover: Arc::new(()),
             slots,
             model_counts,
             resident,
@@ -621,15 +621,6 @@ impl<'a> World<'a> {
     }
     pub fn revision(&self) -> Revision<'a> {
         self.revision
-    }
-    /// Count host-owned input once per cover, including retired covers still
-    /// pinned by readers. Set this before sharing the first snapshot.
-    pub fn with_input(mut self, bytes: usize) -> Result<Self, Error> {
-        let directory = Arc::get_mut(&mut self.directory).ok_or(Error::Stale)?;
-        Arc::get_mut(&mut directory.cover)
-            .ok_or(Error::Stale)?
-            .resize(bytes)?;
-        Ok(self)
     }
     /// Called before replay. Missing brick keys have a zero base only inside
     /// an authenticated leaf. An inactive leaf retains its patch off-cover.
