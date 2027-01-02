@@ -1004,6 +1004,45 @@ const testGameplayContracts = (): void => {
     }
     world.dispose();
   }
+  // A model on a tile edge reads the same whether the terrain beside its structure is loaded.
+  const edgeCells = [
+    [0, 1, 8],
+    [8, 1, 0],
+    [0, 1, 0],
+    [8, 1, 8],
+  ] as const;
+  let prior: VoxelRuntime | undefined;
+  for (const beside of ['unloaded', 'late', 'evicted', 'first', 'border'] as const) {
+    const unloaded = beside === 'unloaded' || beside === 'evicted';
+    if (beside === 'first' || beside === 'border') prior = undefined;
+    const generation = { ...revision, digest: revision.baseDigest, ...VOXEL_BUDGET };
+    const wasm = installedSimulationModule()!;
+    const world: VoxelRuntime = new VoxelRuntime(wasm, generation, undefined, true, prior);
+    const cube = new Uint8Array(44);
+    cube[1] = cube[15] = cube[25] = 1;
+    cube.fill(64, 29, 32);
+    voxelInput(world.abi, cube).palette(0, -1);
+    const post = [0.375, 0, 0.375, 0.625, 1, 0.625] as const;
+    world.block('post', 0, 0, 1, 0, 1, 0, 0, 0, [0, 0, 0], [post]);
+    const air = new Uint8Array(21 + 512 + 8192 + 2);
+    for (const x of beside === 'border' ? [] : [-1, 0])
+      if (unloaded) world.tile([x, 0, -1 - x], -1, new Uint8Array(21), 0n, 0, 0);
+      else world.tile([x, 0, -1 - x], 0, air, 0n, 3, 2);
+    const tile = new Uint8Array(21 + 512 + 8192 + 2 + 2);
+    tile[0] = tile[21 + 512 + 8192] = 1;
+    for (const [x, y, z] of edgeCells) {
+      tile[21 + ((x + 16 * z + 256 * y) >> 3)] |= 1 << (x & 7);
+      tile[21 + 512 + 2 * (x + 16 * z + 256 * y)] = 1;
+    }
+    const own = world.tile([0, 0, 0], 0, tile, 1n, 3, 2);
+    world.open(prior);
+    for (const [x, y, z] of edgeCells) assert.equal(world.abi.inspect(own, x, y, z), 1, beside);
+    // Tile 0 is the terrain beside it. Its cell and a route that leaves the edge still need it.
+    assert.equal(world.abi.inspect(0, -1, 1, 8), unloaded ? -8 : 0, beside);
+    assert.equal(world.abi.route(own, 0, 1, 8, own, 8, 1, 8, 0) === -8, unloaded, beside);
+    assert.equal(world.abi.inspect(9, 0, 1, 8), -4, beside);
+    prior = world;
+  }
   const lane = new SpatialWorld(revision, 1, 64);
   const { boxes, trace } = vectors.control;
   const course = spatialOf({ boxes });
