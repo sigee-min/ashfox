@@ -30,8 +30,7 @@ module paths {
 
   export square flower_square {
     field = paving.brick_field;
-    center = garden.cross_lamp; bypass = 2b;
-    outside = edge.corners;
+    center = edge.crossroads; bypass = 2b;
     ring rim { width = 1b; surface = paving.kerb; edges = edge.border; opening = 3b; }
     ring path { width = 2b; surface = paving.flags; }
   }
@@ -61,7 +60,8 @@ module paths {
     crossing_every = 24b;
     sidewalk { width = 3b; surface = paving.flags; curb = paving.kerb; rise = 0.5b; }
     verge { width = 2b; surface = land.meadow; }
-    edges = [edge.city_lights, edge.avenue, edge.beds, edge.corners];
+    edges = [edge.avenue, edge.beds];
+    lights = edge.city;
     lot_edge = edge.trim;
     steps { flight = 8b; landing = (6b, 10b); bank = paving.retaining; }
     end { square = flower_square; size = (15b, 15b); }
@@ -77,7 +77,8 @@ module paths {
     shoulder { width = 1b; surface = paving.flags; }
     sidewalk { width = 3b; surface = paving.red_walk; curb = paving.kerb; rise = 0.5b; }
     verge { width = 3b; surface = land.meadow; }
-    edges = [edge.quay_lights, edge.avenue, edge.corners, edge.shrubs, edge.waterfront];
+    edges = [edge.avenue, edge.shrubs, edge.waterfront];
+    lights = edge.lantern;
     lot_edge = edge.trim;
     steps { flight = 8b; landing = (8b, 14b); bank = paving.retaining; }
     end { square = quay_square; size = (17b, 17b); }
@@ -90,7 +91,8 @@ module paths {
     junction = paving.worn_lane; crossing = paving.flags;
     stair = paving.brick_field;
     verge { width = 1b; surface = land.meadow; }
-    edges = [edge.lane_lights, edge.stair_lights, edge.corner_lights, edge.wall_lanterns, edge.rails, edge.beds, edge.undergrowth];
+    edges = [edge.wall_lanterns, edge.rails, edge.beds, edge.undergrowth];
+    lights = edge.lantern;
     lot_edge = edge.trim;
     steps { flight = 8b; landing = (2b, 4b); bank = paving.retaining; }
     end { square = yard; size = (9b, 9b); }
@@ -104,7 +106,8 @@ module paths {
     stair = paving.brick_field;
     shoulder { width = 1b; surface = paving.flags; }
     verge { width = 1b; surface = land.meadow; }
-    edges = [edge.hill_lights, edge.avenue, edge.stair_lights, edge.corner_lights, edge.wall_lanterns, edge.rails, edge.vines, edge.beds];
+    edges = [edge.avenue, edge.wall_lanterns, edge.rails, edge.vines, edge.beds];
+    lights = edge.city;
     lot_edge = edge.trim;
     steps { flight = 8b; landing = (2b, 4b); bank = paving.retaining; }
     end { square = flower_square; size = (11b, 11b); }
@@ -116,7 +119,8 @@ module paths {
     junction = country_lane; crossing = paving.flags;
     stair = paving.retaining;
     verge { width = 2b; surface = land.meadow; }
-    edges = [edge.lane_lights, edge.crowns, edge.undergrowth, edge.shrubs];
+    edges = [edge.crowns, edge.undergrowth, edge.shrubs];
+    lights = edge.waymark;
     lot_edge = edge.trim;
     steps { flight = 8b; landing = (2b, 5b); bank = paving.moss_walk; }
     end { square = clearing; size = (7b, 7b); }

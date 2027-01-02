@@ -26,7 +26,6 @@ world hamlet {
   zone core { on = ground; scale = small; density = paths.village; loops = 0; civic = green; walk_width = 2; walk_surface = paths.country_lane; }
   path spine { in = core; rank = local; street = paths.lane; surface = paths.country_lane; }
   plaza green { in = core; size = (9b, 9b); style = paths.clearing; links = [spine]; }
-  populate lamps { along = spine; use = plants.lantern; spacing = 12b; }
   populate trees { in = core; use = plants.oak; count = 12; }
   populate villagers { in = core; use = folk.villager; count = 6; }
 
@@ -636,6 +635,7 @@ Inside a pack, `alias.name` is from an import and a bare name is from the same p
 | `curve`          | built frontage by distance from the centre        | `zone.density`          |
 | `street`         | a class of streets: section, climb, steps, ends   | `path.street`           |
 | `edge`           | what stands along a street or a square            | streets, squares        |
+| `light`          | a road light and the policy that places it        | `street.lights`, `at`   |
 | `square`         | the field, rings and centre of a square           | `plaza.style`, streets  |
 | `structure`      | a voxel building                                  | `place.use`             |
 | `prop`           | a still object: a lamp, a boat, a tree            | `populate.use`          |
@@ -652,7 +652,7 @@ The std packs are under `std/world/`.
 | `terrain/landscapes` | `green_coast`, `open_plain`, `meadow`, `earth`, `rock`, `beach`, `pebble_bed`                                                              |
 | `surface/paths`      | `country_lane`, `paved_street`, `stone_quay`                                                                                               |
 | `surface/terrain`    | ground textures such as `GrassTopSurface`, `DirtSurface`, `BeachSandSurface`                                                               |
-| `prop/countryside`   | `lantern`, `bench`, `crate`, `barrel`, `sacks`, `boulder`, `oak`, `birch`, `fruit_tree`, `pine`, `spruce`                                  |
+| `prop/countryside`   | `bench`, `crate`, `barrel`, `sacks`, `boulder`, `oak`, `birch`, `fruit_tree`, `pine`, `spruce`                                             |
 | `block/vegetation`   | `short_grass`, `medium_grass`, `tall_grass`, `wildflowers`, `flower_border`, `silver_grass`, `ferns`, `reeds`, `dry_grass`, `alpine_grass` |
 | `actor/folk`         | `villager`, `sheep`, `seabirds`                                                                                                            |
 | `audio/beds`         | `sea_coast`                                                                                                                                |
@@ -756,6 +756,28 @@ export street market_lane {
   ...
 }
 ```
+
+### light
+
+A street's `lights` names one `light`. The planner stands its lamps over all zones at once: fixtures
+that already stand come first, then junction corners and entrances (dead ends, the mouths of squares
+and bridges), then the runs between them. A run longer than `spacing` is divided evenly, sides in
+turn. Without `spacing` the street has lamps at junctions and entrances only.
+
+```text
+export light town = "std/asset/street/modern_streetlight" {
+  spacing = 26b; separation = 8b; clear = 1b; rise = 1b; plinth = paving.kerb;
+}
+```
+
+- `separation`: the least distance to any other road light.
+- `clear`: free cells between the foot and walks, door views and other things.
+- `rise`: how far the ground round the foot may differ. Where it differs at all, the lamp stands on
+  a one-block plinth paved with `plinth`. Steeper ground, stairs and water refuse it.
+
+A place with no legal spot nearby stays without a lamp, and the build warns with
+`light.omitted`. An `edge` takes no `light`. `square.center` and `at` may name one; it keeps its
+distance from the planned lamps.
 
 ### actor
 

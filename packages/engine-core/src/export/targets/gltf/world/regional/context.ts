@@ -193,7 +193,7 @@ export const sourcesOf = (
     sources.set(id, { object: grid, file: files[0]! });
   for (const { use, span } of [...populates, ...ats.filter((b) => b.use.kind !== 'structure')]) {
     if (use.kind === 'block') continue;
-    const kind = use.kind === 'actor' ? 'actor' : 'prop';
+    const kind = use.kind === 'actor' || use.kind === 'light' ? use.kind : 'prop';
     add(use.id, contentOf(input.packs, use, kind, span).object);
   }
   for (const [file, id] of decorationsOf(input, plan)) add(id, file);

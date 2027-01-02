@@ -1,6 +1,7 @@
 /**
- * One zone, in order: ground, streets and lots with their doors, reservations, then what fills
- * the rest. Zones are solved in symbol order and a later zone keeps off the cells of an earlier
+ * One zone, laid then dressed: ground, streets and lots with their doors, reservations and what the
+ * world places; once the road lights of all zones stand, the edges of its streets and squares.
+ * Zones are solved in symbol order and a later zone keeps off the cells of an earlier
  * one; only zones that overlap can influence each other. The symbol holds the zone name, so
  * renaming one of two overlapping zones may move houses.
  */
@@ -204,20 +205,33 @@ const EMPTY: LotPlan = {
   houses: new Map(),
 };
 
-interface PlannedZone {
+export interface LaidZone {
+  /** Without what its edges set, which `dressZone` adds. */
   readonly zone: ZonePlan;
+  readonly dressing: Parameters<typeof furnishZone>[0];
   /** Solved after every zone, over all of them. */
   readonly flyers: readonly Flyer[];
   readonly warnings: RegionalPlan['warnings'];
 }
 
-export const planZone = (
+const warningsOf = (
+  { intent }: RegionalInput,
+  found: readonly (readonly [string, string])[],
+): RegionalPlan['warnings'] =>
+  found.map(([code, message]) => ({
+    severity: 'warning' as const,
+    code,
+    file: intent.sourcePath,
+    message,
+  }));
+
+export const layZone = (
   input: RegionalInput,
   terrain: WorldTerrain,
   zone: Zone,
   earlier: readonly ZonePlan[],
   stats: ZoneStats,
-): PlannedZone => {
+): LaidZone => {
   const { intent, packs } = input;
   const mine = <T extends { readonly in: string }>(blocks: readonly T[]) =>
     blocks.filter((block) => block.in === zone.symbol);
@@ -291,8 +305,7 @@ export const planZone = (
   const { objects: placed, skippedSpacings } = populateZone(context, walking);
   stats.skippedSpacings += skippedSpacings;
   const quay = cutSteps(built, reserved, berthsOf(input, streets.paths, walking, placed));
-  const furnished = furnishZone({ ...dressing, reserved, quay });
-  const objects = [...centres.objects, ...placed, ...furnished.objects];
+  const objects = [...centres.objects, ...placed];
   const cells = groundCells(input, zone, streets, lots, quay);
   const over = builtBox(cells, lots) ?? bounds;
   const flyers = items
@@ -312,20 +325,34 @@ export const planZone = (
     contacts,
     structures,
     objects,
-    kit: new Map([...centres.kit, ...furnished.kit]),
+    kit: centres.kit,
   };
   return {
     zone: { ...solved, ...(view && { view }) },
+    dressing: { ...dressing, reserved, quay },
     flyers,
-    warnings: [
-      ...extensionNotes(places, lots.frontage).map((message) => ['place.front_extended', message]),
-      ...centres.blocked.map((message) => ['square.centre_blocked', message]),
-      ...furnished.blocked.map((message) => ['edge.station_blocked', message]),
-    ].map(([code, message]) => ({
-      severity: 'warning' as const,
-      code: code!,
-      file: intent.sourcePath,
-      message: message!,
-    })),
+    warnings: warningsOf(input, [
+      ...extensionNotes(places, lots.frontage).map(
+        (message) => ['place.front_extended', message] as const,
+      ),
+      ...centres.blocked.map((message) => ['square.centre_blocked', message] as const),
+    ]),
+  };
+};
+
+/** Adds what the edges of a zone set, round the `others` that stand meanwhile. */
+export const dressZone = (
+  input: RegionalInput,
+  { zone, dressing }: LaidZone,
+  others: readonly ZonePlan[],
+) => {
+  dressing.reserved.join(others);
+  const { objects, kit, blocked } = furnishZone(dressing);
+  return {
+    zone: { ...zone, objects: [...zone.objects, ...objects], kit: new Map([...zone.kit, ...kit]) },
+    warnings: warningsOf(
+      input,
+      blocked.map((message) => ['edge.station_blocked', message] as const),
+    ),
   };
 };

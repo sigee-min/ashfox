@@ -23,6 +23,7 @@ export type WorldPackKind =
   | 'curve'
   | 'street'
   | 'edge'
+  | 'light'
   | 'square';
 export type WorldLocalKind = 'terrain' | 'zone' | 'path' | 'plaza' | 'place';
 export type WorldUnitKind = 'plain' | 'metre' | 'block';
@@ -254,6 +255,8 @@ export interface WorldStreet {
   readonly stair: WorldContentRef;
   readonly edges?: readonly WorldContentRef[];
   readonly lot_edge?: WorldContentRef;
+  /** The road lights of the class. */
+  readonly lights?: WorldContentRef;
   readonly shoulder?: { readonly width: number; readonly surface: WorldContentRef };
   readonly verge?: { readonly width: number; readonly surface: WorldContentRef };
   readonly sidewalk?: {
@@ -309,6 +312,21 @@ export interface WorldEdge {
   /** Of a wall item: where it starts and how far it grows. */
   readonly from?: 'foot' | 'top';
   readonly reach?: WorldRange;
+}
+
+/** A road light: its model and the policy the streetlight planner places it by. */
+export interface WorldLight {
+  readonly kind: 'light';
+  readonly object: string;
+  /** Urban: most blocks between lamps of a run. Absent, anchors only. */
+  readonly spacing?: number;
+  /** Least distance to any other road light. */
+  readonly separation: number;
+  /** Free cells round the foot. */
+  readonly clear: number;
+  /** Most blocks the ground round the foot may differ; any difference takes a plinth. */
+  readonly rise: number;
+  readonly plinth: WorldContentRef;
 }
 
 /** The frame of a square: its field, its rings from outside to inside, its centre, what borders it. */
@@ -378,6 +396,7 @@ export type WorldPackContent<G extends WorldSolvedStructure = WorldSolvedStructu
   | WorldCurve
   | WorldStreet
   | WorldEdge
+  | WorldLight
   | WorldSquare
 );
 

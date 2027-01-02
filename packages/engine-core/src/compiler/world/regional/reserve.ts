@@ -45,6 +45,8 @@ export interface Reservations {
   readonly level: Int32Array;
   /** Tick of the lowest thing that hangs over a cell. */
   readonly overhead: Int32Array;
+  /** Claims what other zones hold, and what hangs from them. */
+  join(zones: readonly ZonePlan[]): void;
   /** Crowns and gaps reach past the zone even though their supports cannot. */
   claimAt(x: number, z: number): CellClaim;
   /** 1 inside a lot. */
@@ -276,7 +278,17 @@ export const reserveZone = (
   for (const { x, z, ticks } of [headroom, ...earlier.map((zone) => zone.headroom)].flat()) {
     claim(x, z, 0, undefined, ticks);
   }
-  const reserved = { ground, mask, level, overhead, claimAt, yard, index };
-  for (const object of earlier.flatMap((zone) => zone.objects)) hang(reserved, object);
+  const hung = (zones: readonly ZonePlan[]) => {
+    for (const object of zones.flatMap((zone) => zone.objects)) hang(reserved, object);
+  };
+  const join = (zones: readonly ZonePlan[]) => {
+    claimEarlier(zones, claim);
+    for (const { x, z, ticks } of zones.flatMap((zone) => zone.headroom)) {
+      claim(x, z, 0, undefined, ticks);
+    }
+    hung(zones);
+  };
+  const reserved: Reservations = { ground, mask, level, overhead, claimAt, yard, index, join };
+  hung(earlier);
   return reserved;
 };

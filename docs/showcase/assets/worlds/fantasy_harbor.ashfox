@@ -49,7 +49,6 @@ world fantasy_harbor {
   populate sail { along = quay; use = harbor.sailing_boat; count = 1; support = water; }
   populate freight { along = quay; use = harbor.freight_cart; count = 2; }
   populate signal { along = cape; use = harbor.mast_flag; count = 1; }
-  populate beacon_lamps { along = cape; use = country.lantern; count = 2; }
   populate market_sacks { along = market; use = country.sacks; spacing = 7b; }
   populate wharf_sacks { along = west_end; use = country.sacks; count = 2; }
   populate flowers { in = town; use = herbs.wildflowers; count = 40; }

@@ -38,7 +38,9 @@ export function objectItem<B extends WorldBlockIntent<'at'> | WorldBlockIntent<'
 ) {
   const kind = block.use.kind === 'actor' ? 'actor' : block.use.kind === 'block' ? 'block' : 'prop';
   const content =
-    kind === 'block' ? undefined : contentOf(input.packs, block.use, kind, block.span);
+    kind === 'block'
+      ? undefined
+      : contentOf(input.packs, block.use, block.use.kind === 'light' ? 'light' : kind, block.span);
   const source = content && input.objectOf(content.object);
   const size = source ? measureObject(source, input.intent.block / 1000) : cellSize(block.use.id);
   if (size.cell && (kind === 'actor' || support === 'water'))

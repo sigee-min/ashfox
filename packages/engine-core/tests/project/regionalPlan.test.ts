@@ -284,6 +284,56 @@ const cases: readonly (() => void)[] = [
     assert.deepEqual([turns.size, over > 0, seam > 0], [4, true, true], 'turns, corners, seam');
     assert.ok(by > 0, 'nothing with an arm stands by a street');
   },
+  // Road lights are planned over all streets at once: apart, off the way, never floating, and the
+  // same whatever order the source states the streets in.
+  () => {
+    const plaza = (id: string, x: number, z: number) =>
+      `plaza ${id} { in = q; size = (3b, 3b); at = (${x}b, ${z}b); frame = zone; tolerance = 4b; style = k.yard; }`;
+    const street = (id: string, from: string, to: string) =>
+      `path ${id} { in = q; rank = local; street = k.lit; surface = k.paving; from = ${from}; to = ${to}; }`;
+    const zone = `zone q { on = ground; scale = small; density = k.outer; size = (48b, 48b); at = (0b, 0b); frame = terrain; loops = 0; civic = a; walk_width = 2; walk_surface = k.paving; }
+      ${plaza('a', -20, 0)} ${plaza('b', 20, 0)} ${plaza('c', 0, -20)}`;
+    const streets = [street('ab', 'a', 'b'), street('ac', 'a', 'c')];
+    for (const preset of ['flat', 'slope']) {
+      const lit = (paths: readonly string[]) => {
+        const source = `${zone} ${paths.join(' ')}`;
+        const result = regional.planRegionalWorld(
+          inputOf(1, source, { preset, size: 64, bare: true }),
+        );
+        assert.ok(result.ok, result.ok ? '' : result.error.message);
+        const tiles = tilesOf(result.plan);
+        const lamps = tiles.flatMap((t) => t.objects).filter(({ id }) => id.startsWith('light:'));
+        return { tiles, lamps: lamps.sort((a, b) => (a.id < b.id ? -1 : 1)) };
+      };
+      const { tiles, lamps } = lit(streets);
+      assert.ok(lamps.length >= 4, `${preset}: ${lamps.length} lamps`);
+      assert.deepEqual(lit([...streets].reverse()).lamps, lamps, 'the source order moved a lamp');
+      const ground = new Map(tiles.flatMap((t) => t.ground).map((c) => [`${c.x},${c.z}`, c]));
+      for (const [at, { origin, id }] of lamps.entries()) {
+        const under = ground.get(`${origin.x},${origin.z}`);
+        assert.ok(!/street|junction|walk/.test(under?.surface ?? ''), `${id} on the way`);
+        const tile = tiles.find(
+          ({ terrain: { minX, minZ, tileBlocks } }) =>
+            origin.x >= minX &&
+            origin.x < minX + tileBlocks &&
+            origin.z >= minZ &&
+            origin.z < minZ + tileBlocks,
+        )!;
+        const { minX, minZ, tileBlocks } = tile.terrain;
+        const height = tile.heights[(origin.z - minZ) * tileBlocks + origin.x - minX];
+        assert.equal(height, origin.y, `${id} floats or is buried`);
+        for (const other of lamps.slice(at + 1))
+          assert.ok(
+            Math.hypot(other.origin.x - origin.x, other.origin.z - origin.z) >= 5,
+            `${id} and ${other.id} crowd`,
+          );
+      }
+      const plinths = lamps.filter(({ origin: { x, z } }) =>
+        ground.get(`${x},${z}`)?.paving?.endsWith('wall'),
+      );
+      assert.equal(plinths.length > 0, preset === 'slope', `${preset}: ${plinths.length} plinths`);
+    }
+  },
   // Refused worlds: unbridged water, crowded square, blocked/shore/attic doors, cramped/invalid/full zones.
   () => {
     type Land = Parameters<typeof inputOf>[2];
