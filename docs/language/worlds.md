@@ -504,7 +504,8 @@ The world row gives the name, the order and `priority`. Only the domain leaves `
 Write no other field or block beside `source`. A source cannot name another source, and one
 source may serve several rows. A preset or district in the module resolves through the imports
 of the module. Coordinates and lengths are read in the world, with its block size, as in a block
-written there. The limit of 1024 terrains counts every row.
+written there. The limit of 1024 terrains counts every row. Rows also share the 20,000 UTF-16
+code units of the world file, which a long list of rows reaches first.
 
 ### district
 

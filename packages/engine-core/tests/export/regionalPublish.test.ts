@@ -200,7 +200,7 @@ registerTest(
     // A column names its surface in eight bits, whatever the number of sources.
     const list = (length: number, row: (i: number) => string) =>
       Array.from({ length }, (_, i) => row(i)).join(' ');
-    const paint = (last: number) => {
+    const paint = (last: number, cover = '') => {
       const skin = (i: number) => `s.s${Math.min(i, last)}`;
       const patch = (i: number) => `terrain p${i} { preset = k.p${i}; priority = 0; frame = world;
         at = (${(i % 8) * 8 - 32}m, 4m, ${Math.floor(i / 8) * 8 - 40}m); size = (4m,4m); }`;
@@ -212,14 +212,18 @@ registerTest(
       const std = 'import "std/world/surface/terrain" as';
       return readRegionalWorld(
         regionalSource({
-          'a/w.ashfox': plain.replace('preview', list(52, patch) + ' preview'),
+          'a/w.ashfox': plain
+            .replace('terrain ground {', '$& ' + cover)
+            .replace('preview', list(52, patch) + ' preview'),
           'a/kit.ashfox': `ashfox 1 module kit { ${std} ground; import "./skin.ashfox" as s; ${COAST_TERRAIN} ${list(52, preset)} }`,
           'a/skin.ashfox': `ashfox 1 module skin { ${std} g; ${list(260, surface)} }`,
         }),
       ).layOut();
     };
-    assert.equal(paint(254).surfaces.length, 256);
-    assert.throws(() => paint(255), /256 distinct surfaces/);
+    for (const cover of ['', 'cover tint { preset = k.p0; elevation = (0m, 4m); }']) {
+      assert.equal(paint(254, cover).surfaces.length, 256);
+      assert.throws(() => paint(255, cover), /256 distinct surfaces/);
+    }
     const section = (erosion: number) => {
       const cut = `terrain layer { preset = k.coast; size = (64m, 32m);
         at = (0m, 0m, 0m); frame = world; priority = 12; erosion = ${erosion}; profile = canyon;
