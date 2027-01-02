@@ -1,14 +1,46 @@
 import assert from 'node:assert/strict';
+import { gunzipSync } from 'node:zlib';
 import { generateRuntimeSdk } from '../../src';
 import { testCamera } from '../../../sdk/tests/support/worldatmo';
 import { runBrowserModule, THREE_TEST_PRELUDE } from '../support/chromeHarness';
-import { built } from '../../../sdk/tests/support/regionaldelivery';
 import { parseGlbJson } from '../support/glb';
 import { registerTest } from '../support/pending';
-import { publishedHall, REGIONAL_PAGE } from '../../../sdk/tests/support/regionalworld';
+import {
+  publishedHall,
+  REGIONAL_PAGE,
+  type RegionalFixture,
+} from '../../../sdk/tests/support/regionalworld';
+
+// The published hall world has only one structure archetype with an exterior fragment folder
+// (kit.hall); the other archetypes are single-file props (archetypes/<n>_exterior.glb).
+const publishedPane = (fixture: RegionalFixture) => {
+  const unpacked = gunzipSync(Buffer.from(fixture.gzip, 'base64'));
+  const folders = new Set<string>();
+  const glbs: Uint8Array[] = [];
+  let at = 0;
+  for (const [file, size] of fixture.files) {
+    const bytes = unpacked.subarray(at, (at += size));
+    const match = /^generations\/[^/]+\/archetypes\/([^/]+_exterior)\/(.+)$/.exec(file);
+    if (!match) continue;
+    folders.add(match[1]!);
+    if (folders.size > 1)
+      throw new Error(`expected one exterior archetype folder, found ${[...folders].join(', ')}`);
+    if (/\.part-\d+\.bin$/.test(match[2]!))
+      throw new Error(`published hall exterior file is split into parts: ${file}`);
+    if (match[2]!.endsWith('.glb')) glbs.push(bytes);
+  }
+  for (const bytes of glbs) {
+    const pane = parseGlbJson(bytes).materials?.find((m) => m.extras?.ashfoxPane);
+    if (pane) return pane;
+  }
+  throw new Error('published hall exterior has no ashfoxPane material');
+};
 
 const run = async (): Promise<void> => {
   const threeTs = generateRuntimeSdk('three', ['world.alpine'])[0]!.content;
+  // Keep the spawn ring and its streamed children on a coarser block grid.
+  const fixture = await publishedHall({ block: 2 });
+  const pane = publishedPane(fixture);
   // Real Chrome WebGL2: regional world runtime intent, remount & GPU teardown.
   const gpu = await runBrowserModule<{ readonly ok: boolean; readonly glErr: number }, unknown>(
     `
@@ -318,18 +350,8 @@ const run = async (): Promise<void> => {
     }
   `,
     {
-      pane: parseGlbJson(
-        (
-          await built.fragments
-            .find((f) => f.role === 'exterior')!
-            .encode(
-              built.tiles.map((_, i) => i),
-              false,
-            )
-        ).bytes,
-      ).materials!.find((m) => m.extras?.ashfoxPane),
-      // Keep the spawn ring and its streamed children on a coarser block grid.
-      fixture: await publishedHall({ block: 2 }),
+      pane,
+      fixture,
       cams: [testCamera(0, { fov: 33 }).camera, testCamera(0, { fov: 70 }).camera],
     },
   );
