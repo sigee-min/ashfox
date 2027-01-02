@@ -1,7 +1,7 @@
 //! The texture arrays and model maps of a regional world (`spec/regionalIndex.ts`): what a layer
 //! is beyond its pixels, and what an array file must hold before it is uploaded.
 
-use super::index::{RegionalError, RegionalFileRef, fail};
+use super::index::records::{RegionalError, RegionalFileRef, fail};
 use serde::Deserialize;
 
 const KTX2_MAGIC: &[u8] = b"\xabKTX 20\xbb\r\n\x1a\n";

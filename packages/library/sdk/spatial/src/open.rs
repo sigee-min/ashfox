@@ -40,7 +40,7 @@ impl Reader<'_> {
         offset: u64,
         length: u64,
     ) -> Result<Vec<u8>, RegionalError> {
-        index::check_path(path)?;
+        index::records::check_path(path)?;
         if offset > size || length > size - offset {
             return fail("invalid file range");
         }

@@ -1,6 +1,6 @@
 //! Pure f64 reader and reference queries for regional spatial sections.
 //! No renderer, mesh readback or simulation clock is involved.
-use super::{RegionalError, RegionalRevision, TileKey, index::fail};
+use super::{RegionalError, RegionalRevision, TileKey, index::records::fail};
 use crate::game::{GameSolid, GameSpace};
 use glam::{DMat3, DVec3 as V};
 use serde::Deserialize;
