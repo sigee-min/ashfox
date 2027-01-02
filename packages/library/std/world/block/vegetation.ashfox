@@ -260,6 +260,20 @@ module vegetation {
     ];
   }
 
+  export design eelgrass : crossed_block {
+    base = plant.vegetation;
+    ramp = [#153e35, #206452, #42905d, #85b76b];
+    strokes = [
+      { from=(39,128); to=(16,98); width=7; tip=3; ink=0; },
+      { from=(42,128); to=(31,88); width=6; tip=3; ink=1; },
+      { from=(31,88); to=(36,77); width=3; tip=1; ink=2; },
+      { from=(45,128); to=(55,91); width=7; tip=1; ink=2; },
+      { from=(64,128); to=(70,94); width=6; tip=3; ink=2; },
+      { from=(70,94); to=(66,81); width=3; tip=1; ink=3; },
+      { from=(82,128); to=(107,99); width=7; tip=1; ink=2; },
+    ];
+  }
+
   export design reeds : crossed_block {
     base = plant.vegetation;
     ramp = [#293f39, #456648, #809245, #b0bc5c, #673e30, #955633, #c48b48];
