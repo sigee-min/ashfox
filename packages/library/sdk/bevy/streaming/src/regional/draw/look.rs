@@ -144,21 +144,15 @@ pub(crate) fn observe(
             last.clone()
         } else {
             let probe = observer.probe.get_or_insert_with(|| RoomProbe::new(world));
-            let mut sample = probe.observe(
+            let sample = probe.observe_light(
                 world,
                 credit,
                 at,
                 &observer.program,
                 state.index().map(|i| &i.header),
-                field,
+                |p| ground.field(p, true, None),
+                prior,
             );
-            // Open air needs no casts.
-            if !(field.rain && field.sky >= 1.) {
-                let light = |p| ground.field(p, true, None);
-                if let Some(lit) = probe.surface_light(world, credit, at, light) {
-                    sample.lit = lit;
-                }
-            }
             observer.measured = Some((world.epoch(), sample.clone()));
             sample
         };

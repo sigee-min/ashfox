@@ -45,6 +45,7 @@ import {
   type SpatialHit,
   type SpatialInstance,
 } from '../../../library/sdk/spec/spatial';
+import { regionalEnvironment } from '../../../library/sdk/three/core/spatial/regional';
 import {
   measureAcousticRoom,
   roomObstruction,
@@ -826,6 +827,21 @@ const testGameplayAndUxContracts = (): void => {
         block: 0,
       }));
       if (room.confidence) assert((lit?.sky ?? 0) > 0);
+      // A stale projection keeps the reading, true darkness passes.
+      let now: { rain: number; sky?: number; block?: number } = { rain: 0, sky: 0.5, block: 0 };
+      const wall = { query: () => ({ status: 'hit', hits: [{ distance: 1, surface: 0 }] }) };
+      const eye = regionalEnvironment(
+        () => [0, 0, 0],
+        { ...wall, observeEnvironment: () => undefined, epoch: 0, revision: 0 } as never,
+        {
+          soundscape: { rules: [], acoustics: { profiles: {}, surfaces: {}, zones: [] } },
+        } as never,
+        () => now,
+      );
+      const read = (next: typeof now, at: number) => ((now = next), eye.view([0, 0, 0], at, false));
+      assert.equal(read(now, 0).lit.sky, 0.5);
+      assert.equal(read({ rain: 0 }, 1).lit.sky, 0.5);
+      assert(read({ rain: 0, sky: 0, block: 0 }, 2).lit.sky < 0.01);
       assert.equal(
         roomObstruction(native, query.origin, [1.5, 0.5, 0.5]),
         room.confidence ? 1 : undefined,

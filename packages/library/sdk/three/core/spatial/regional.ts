@@ -472,19 +472,47 @@ export class RegionalSpatial extends SpatialWorld {
   }
 }
 
+/** Light at a point. The channels are absent while no projection matches the geometry. */
+type PointLight = { rain: number; sky?: number; block?: number };
+type EnvironmentLight = (p: SpatialPoint) => PointLight | undefined;
+type Held = { sky: number; block: number; lit: { sky: number; block: number } };
+
+function readLight(
+  spatial: RegionalSpatial,
+  point: SpatialPoint,
+  camera: boolean,
+  light: EnvironmentLight,
+  held: Held | undefined,
+) {
+  const field = light(point);
+  const rain = field?.rain ?? 0;
+  // A reading without matching light is not darkness: the last one stands.
+  const sky = field?.sky ?? held?.sky ?? rain;
+  const block = field?.block ?? held?.block ?? 0;
+  // Exposure reads the surfaces in view; open air needs no casts.
+  const around =
+    camera && !(rain && sky >= 1)
+      ? surfaceLight(spatial, point, (p) => {
+          const found = light(p);
+          return found?.sky === undefined ? undefined : { sky: found.sky, block: found.block! };
+        })
+      : undefined;
+  const lit = (around === null ? held?.lit : around) ?? { sky, block };
+  return { rain, sky, block, lit };
+}
+
 function readEnvironment(
   spatial: RegionalSpatial,
   scene: RegionalScene,
   point: SpatialPoint,
   camera: boolean,
   reach: number,
-  light: (p: SpatialPoint) => { sky: number; block: number; rain: number } | undefined,
+  light: EnvironmentLight,
+  held: Held | undefined,
 ) {
-  const field = light(point);
   const medium = camera ? spatial.observeEnvironment(point) : spatial.mediumAt(point);
   const room = measureAcousticRoom(spatial, scene.soundscape.acoustics, point);
-  const rain = field?.rain ?? 0;
-  const sky = field?.sky ?? rain;
+  const { rain, sky, block, lit } = readLight(spatial, point, camera, light, held);
   const openness = Math.max(sky, room.openness);
   const waterMeters = medium?.weight ? 0 : connectedWater(spatial, point, reach);
   return {
@@ -492,12 +520,8 @@ function readEnvironment(
     medium,
     waterMeters,
     sky,
-    block: field?.block ?? 0,
-    // Exposure reads the surfaces in view; open air needs no casts.
-    lit: (camera && !(rain && sky >= 1) && surfaceLight(spatial, point, light)) || {
-      sky,
-      block: field?.block ?? 0,
-    },
+    block,
+    lit,
     rain,
     openness,
     inside: !rain,
@@ -508,13 +532,22 @@ function readEnvironment(
   };
 }
 
+function easeToward<K extends string>(
+  next: Record<K, number>,
+  old: Record<K, number>,
+  weight: number,
+  keys: readonly K[],
+) {
+  for (const k of keys) next[k] += (old[k] - next[k]) * weight;
+}
+
 /** A camera and a coincident listener share geometry, timing and the current cut.
  * A separate listener has independent crossing history. */
 export function regionalEnvironment(
   local: (point: { x: number; y: number; z: number }) => [number, number, number],
   spatial: RegionalSpatial,
   scene: RegionalScene,
-  light: (p: SpatialPoint) => { sky: number; block: number; rain: number } | undefined,
+  light: EnvironmentLight,
 ) {
   const reach = Math.max(0, ...scene.soundscape.rules.map((r) => r.nearWaterMeters ?? 0));
   type Sample = ReturnType<typeof readEnvironment>;
@@ -533,14 +566,15 @@ export function regionalEnvironment(
         old?.revision !== spatial.revision ||
         now < last;
       if (!reset && old?.epoch === spatial.epoch && distance === 0 && now - last < 0.1) return old;
-      const next = readEnvironment(spatial, scene, point, camera, reach, light);
+      // A cut keeps no earlier reading.
+      const held = still || distance > 8 || now < last ? undefined : old;
+      const next = readEnvironment(spatial, scene, point, camera, reach, light, held);
       next.reset = reset;
       if (next.confidence < 1) next.send = 0;
       if (!reset && old) {
         const w = Math.exp(-(now - last) / 0.12);
-        for (const k of ['openness', 'rt60', 'damping', 'send', 'sky', 'block'] as const)
-          next[k] += (old[k] - next[k]) * w;
-        for (const k of ['sky', 'block'] as const) next.lit[k] += (old.lit[k] - next.lit[k]) * w;
+        easeToward(next, old, w, ['openness', 'rt60', 'damping', 'send', 'sky', 'block']);
+        easeToward(next.lit, old.lit, w, ['sky', 'block']);
         next.size = next.size.map((v, i) => v + (old.size[i]! - v) * w);
         next.reflections = next.reflections.map((v, i) => v + (old.reflections[i]! - v) * w);
       }

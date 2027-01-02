@@ -81,7 +81,8 @@ const litRays: readonly SpatialPoint[] = [
 ];
 
 /** Mean committed sky and block light on the surfaces around a point, weighted by the
- * area each ray stands for. Undefined where no surface is within reach. */
+ * area each ray stands for. Null where a surface has no matching light, undefined
+ * where no surface is within reach. */
 export function surfaceLight(
   reader: RoomReader,
   point: SpatialPoint,
@@ -100,7 +101,7 @@ export function surfaceLight(
       point[1] + direction[1] * reach,
       point[2] + direction[2] * reach,
     ]);
-    if (!found) continue;
+    if (!found) return null;
     const weight = hit.distance ** 2;
     area += weight;
     sky += found.sky * weight;

@@ -110,6 +110,9 @@ pub struct LocalField {
     pub sky: f64,
     /// Local emissive channel.
     pub block: f64,
+    /// The light projection does not match the committed geometry, so the
+    /// channels above are no measurement.
+    pub stale: bool,
 }
 
 /// A single environmental observation, shared by co-located eyes and ears.
@@ -249,15 +252,54 @@ impl RoomProbe {
         f64::INFINITY
     }
 
+    /// An observation whose exposure light is read from the surfaces around `at`.
+    /// Where no light matches the geometry, the reading of `last` stays.
+    #[allow(clippy::too_many_arguments)]
+    pub fn observe_light(
+        &mut self,
+        world: &SpatialWorld,
+        credit: &mut SpatialAllowance,
+        at: DVec3,
+        program: &RoomProgram,
+        header: Option<&super::RegionalHeader>,
+        light: impl Fn(DVec3) -> LocalField,
+        last: Option<&Observation>,
+    ) -> Observation {
+        let mut field = light(at);
+        // A cut or another world keeps nothing.
+        let last = last.filter(|old| {
+            let [a, b] = [&old.revision, world.revision()];
+            (&a.world, &a.base_digest, a.generation) == (&b.world, &b.base_digest, b.generation)
+                && old.at.distance(at) <= 8.
+        });
+        if let Some(old) = last.filter(|_| field.stale) {
+            (field.sky, field.block) = (old.field.sky, old.field.block);
+        }
+        let mut sample = self.observe(world, credit, at, program, header, field);
+        // Open air needs no casts.
+        if !(field.rain && field.sky >= 1.) {
+            match self.surface_light(world, credit, at, light) {
+                Some(Some(lit)) => sample.lit = lit,
+                Some(None) => {}
+                None => {
+                    sample.field.stale = true;
+                    sample.lit = last.map_or(sample.lit, |old| old.lit);
+                }
+            }
+        }
+        sample
+    }
+
     /// Mean committed sky and block light on the surfaces around `at`, weighted by the
-    /// area each of fourteen casts stands for. None where no surface is within reach.
-    pub fn surface_light(
+    /// area each of fourteen casts stands for. None where a surface has no matching
+    /// light, Some(None) where no surface is within reach.
+    fn surface_light(
         &mut self,
         world: &SpatialWorld,
         credit: &mut SpatialAllowance,
         at: DVec3,
         light: impl Fn(DVec3) -> LocalField,
-    ) -> Option<[f64; 2]> {
+    ) -> Option<Option<[f64; 2]>> {
         let (mut area, mut sum) = (0., [0.; 2]);
         // Six axes and eight corners.
         for i in 0..14 {
@@ -280,12 +322,15 @@ impl RoomProbe {
             };
             // The air just before the contact holds the light that reaches the surface.
             let found = light(at + direction * (hit.distance - 0.01).max(0.));
+            if found.stale {
+                return None;
+            }
             let weight = hit.distance * hit.distance;
             area += weight;
             sum[0] += found.sky * weight;
             sum[1] += found.block * weight;
         }
-        (area > 0.).then(|| sum.map(|v| v / area))
+        Some((area > 0.).then(|| sum.map(|v| v / area)))
     }
 
     /// Six axial casts, one medium query and at most two water queries.

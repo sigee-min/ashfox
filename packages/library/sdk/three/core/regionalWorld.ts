@@ -487,6 +487,7 @@ class RegionalWorld {
           Math.floor((2 * y) / bm),
           Math.floor(z / bm),
         );
+        if (word < 0 && (runtime.pendingProjection || runtime.projectionError)) return { rain };
         return {
           rain,
           sky: word < 0 ? rain : (word & 255) / 255,
