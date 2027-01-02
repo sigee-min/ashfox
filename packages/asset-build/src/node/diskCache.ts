@@ -43,6 +43,8 @@ const DEFAULT_MAX_CACHE_BINARY_BYTES = 128 * 1024 * 1024;
 
 let memoizedCompilerDigest: string | null = null;
 let tempSequence = 0;
+/** The build already told that its entries exceed the budget. */
+let toldSince = 0;
 
 export interface NodeBuildOptions {
   readonly stage?: BuildStage;
@@ -149,6 +151,8 @@ export const createDiskCache = (
   return {
     enabled,
     directory,
+    // File times can trail the clock by a timer tick.
+    since: Date.now() - 100,
     fingerprint: computeCompilerFingerprint(
       toolchain,
       options?.compilerInvalidator,
@@ -212,11 +216,9 @@ const writeFileAtomic = (
   }
 };
 
-const LRU_REFRESH_INTERVAL_MS = 60_000;
-
-/** Cache hits refresh mtime when stale so pruning evicts least recently used entries. */
-const markUsedIfStale = (target: string, mtimeMs: number): void => {
-  if (Date.now() - mtimeMs <= LRU_REFRESH_INTERVAL_MS) return;
+/** A hit marks its entry as this build's, so pruning keeps it and evicts others oldest first. */
+const markUsed = (cache: DiskCacheContext, target: string, mtimeMs: number): void => {
+  if (mtimeMs >= cache.since) return;
   try {
     const now = new Date();
     fs.utimesSync(target, now, now);
@@ -260,8 +262,10 @@ const statEntry = (file: string): fs.Stats | null => {
 
 /**
  * Bounds the cache directory: removes abandoned temporary files, then evicts least recently used
- * entries until the rest fit the budget. Other processes may write, read and prune meanwhile; a
- * reader keeps the file it has open, and the next one misses.
+ * entries until the rest fit the budget. An entry used since this build began stays: a build that
+ * evicted its own entries would be built twice, so it says that the budget is too small. Other
+ * processes may write, read and prune meanwhile; a reader keeps the file it has open, and the next
+ * one misses.
  */
 export const pruneDiskCache = (cache: DiskCacheContext): void => {
   if (!cache.enabled) return;
@@ -280,10 +284,17 @@ export const pruneDiskCache = (cache: DiskCacheContext): void => {
     let total = entries.reduce((sum, entry) => sum + entry.size, 0);
     const budget = diskCacheBudgetBytes();
     for (const entry of entries) {
-      if (total <= budget) break;
+      if (total <= budget || entry.used >= cache.since) break;
       fs.rmSync(entry.file, { force: true });
       total -= entry.size;
     }
+    if (total <= budget || toldSince === cache.since) return;
+    toldSince = cache.since;
+    const megabytes = (bytes: number) => Math.ceil(bytes / (1024 * 1024));
+    process.stderr.write(
+      `ashfox: the cache entries in use take ${megabytes(total)} MB, over the budget of ` +
+        `${megabytes(budget)} MB; raise ASHFOX_CACHE_BUDGET_MB or later builds lose them.\n`,
+    );
   } catch {
     // A read-only or unreadable cache stays valid; eviction resumes on the next run.
   }
@@ -301,7 +312,7 @@ export const readCacheJson = <T>(
     if (!file) return null;
     const value: unknown = JSON.parse(file.bytes.toString('utf8'));
     if (!validate(value)) return null;
-    markUsedIfStale(target, file.mtimeMs);
+    markUsed(cache, target, file.mtimeMs);
     recordTouch(target);
     return value;
   } catch {
@@ -411,7 +422,7 @@ export const readCacheBinary = <M>(
     (meta, layout, mtimeMs) => {
       if (!validate(meta, layout)) return null;
       const blobs = layout.readBlobs();
-      markUsedIfStale(target, mtimeMs);
+      markUsed(cache, target, mtimeMs);
       recordTouch(target);
       return { meta, blobs };
     },

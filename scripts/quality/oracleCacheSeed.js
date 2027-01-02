@@ -3,7 +3,7 @@
 /**
  * Product oracle cache seed (#516): main saves exactly the showcase disk cache entries one oracle
  * invocation read or wrote. Every thread logs the entries it touched, so the seed never depends
- * on mtimes, which LRU throttling leaves unrefreshed for warm hits and fresh for stale files.
+ * on mtimes, which are fresh for files another recent run left behind.
  */
 const fs = require('node:fs');
 const { execFileSync } = require('node:child_process');

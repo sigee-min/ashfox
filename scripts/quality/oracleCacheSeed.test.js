@@ -59,8 +59,7 @@ try {
   diskCache.writeCacheJson(cache, 'rewrite', initial);
   diskCache.writeCacheJson(cache, 'stale-old', initial);
   diskCache.writeCacheBinary(cache, 'stale-new', { ok: true, byteCount: 64 }, [new Uint8Array(64)]);
-  // Warm mtime throttling: the hit was used seconds ago, so reading it leaves its mtime alone,
-  // while one stale entry is newer than every touched entry. Mtimes cannot pick the seed.
+  // One stale entry is newer than the hit was before this run: the log picks the seed, not mtimes.
   setMtime(path.join(dir, 'hit.ashfox-json'), 10_000);
   setMtime(path.join(dir, 'stale-old.ashfox-json'), 3_600_000);
   const restored = listCacheEntries(dir);
@@ -77,7 +76,6 @@ try {
   diskCache.writeCacheJson(cache, 'rewrite', rewritten);
   diskCache.writeCacheBinary(cache, 'fresh', { ok: true, byteCount: 32 }, [new Uint8Array(32)]);
   delete process.env[env];
-  assert.ok(fs.statSync(path.join(dir, 'hit.ashfox-json')).mtimeMs < Date.now() - 5_000);
 
   // A concurrent worker thread logs to its own file; entries of other caches are ignored.
   fs.writeFileSync(

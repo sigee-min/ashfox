@@ -121,6 +121,8 @@ export interface Receipt {
 export interface DiskCacheContext {
   readonly enabled: boolean;
   readonly directory: string;
+  /** When this build began, in milliseconds; entries used since are never evicted by it. */
+  readonly since: number;
   readonly fingerprint: string;
 }
 
