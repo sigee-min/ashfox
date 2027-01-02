@@ -32,7 +32,10 @@ interface FieldShortage {
 /** Charge union occupancy once, and the independent cost of evaluating repeated operands.
  * All counters are debited before expanding the corresponding loop or retaining its rows. */
 export class FieldWork {
-  readonly geology = new GeologyCache();
+  readonly geology = new GeologyCache((bytes) => {
+    if (bytes > 0) this.charge(0, 0, 0, bytes);
+    this.scratch += bytes;
+  });
   private remaining: number;
   private ticks = 2 ** 26;
   private bytes = 256 * 1024 * 1024;

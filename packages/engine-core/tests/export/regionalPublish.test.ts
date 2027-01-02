@@ -5,6 +5,7 @@ import { publishRegional } from '../../../asset-build/src/bundle/regional/publis
 import * as spec from '../../../library/sdk/spec/regionalIndex';
 import { normalizeTerrain, sampleBaseTicks } from '../../src/compiler/world/regions';
 import { regionalTile } from '../../src/compiler/world/regional';
+import { FieldWork } from '../../src/compiler/world/regional/volume';
 import { encodeGlbContainer } from '../../src/export/targets/gltf/mesh/glb';
 import * as delivery from '../../src/export/targets/gltf/world/regional';
 import { withDelivery } from '../support/regionalfaces';
@@ -174,9 +175,17 @@ registerTest(
         }
       }
       const t = normalizeTerrain(plan.terrain);
-      return Array.from({ length: 34 * 66 }, (_, i) =>
-        sampleBaseTicks((i % 66) - 33, Math.floor(i / 66) - 17, 3, t, []),
+      const heights = (work?: FieldWork) =>
+        Array.from({ length: 34 * 66 }, (_, i) =>
+          sampleBaseTicks((i % 66) - 33, Math.floor(i / 66) - 17, 3, t, [], 1, work),
+        );
+      const direct = heights();
+      // Work keeps the geology of eroded columns and answers the same.
+      assert.deepEqual(
+        heights(new FieldWork(plan.terrain, 2 ** 20, ({ budget }) => assert.fail(budget))),
+        direct,
       );
+      return direct;
     };
     const initial = section(0),
       settled = section(1);
