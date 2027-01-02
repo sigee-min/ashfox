@@ -458,15 +458,14 @@ registerTest(
       const cuts = centres.map(
         (x, i) => `landform b${i} { kind = basin; at = (${x}m, 0m); radius = 4m; delta = 8m; }`,
       );
-      const { world } = rd.deliveryWorld(
+      const { plan } = rd.deliveryWorld(
         rd.COMPACT.replace(/; }\s+zone core[^]*preview/, `; ${volume} } preview`),
         rd.KIT.replace(/landform bay [^}]+}/, cuts.join(' ')).replace(
           'relief = 10m',
           'relief = 0m',
         ),
       );
-      const out = await publishRegional(root, delivery.writeRegional(world));
-      assert.equal(rd.readIndex(out.directory).header.floorTick, floor);
+      assert.equal(plan.field.floor, floor);
     }
     const { plan, world } = rd.deliveryWorld(
       rd.COMPACT.replace(
@@ -516,6 +515,7 @@ registerTest(
     const first = await publishRegional(root, published);
     assert.equal(sizes.size, 3);
     const { header } = rd.readIndex(first.directory);
+    assert.equal(header.floorTick, plan.field.floor);
     for (const [id, size] of sizes) {
       const file = header.archetypes.find((a) => a.id === id)!.files[0]!;
       const { doc, bin } = parseGlb(readFileSync(join(first.directory, file.path)));

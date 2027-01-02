@@ -17,7 +17,11 @@ import { COMPACT, COMPACT_KIT, deliveryWorld, hosted, listFiles } from './region
 /** A file over the cap lies in parts; tried below, at and above the size of the scene file. */
 export const inParts = (offset: -1 | 0 | 1) =>
   withDelivery(async (whole) => {
-    const { world } = deliveryWorld(COMPACT, COMPACT_KIT);
+    const source =
+      offset < 0
+        ? COMPACT
+        : COMPACT.replace(/; }\s+zone core[^]*preview/, '; } preview').replaceAll('96m', '32m');
+    const { world } = deliveryWorld(source, COMPACT_KIT);
     await publishRegional(whole, delivery.writeRegional(world));
     const kept = join(whole, 'generations', currentOf(whole)!.generation);
     const [size, indexSize] = ['scene.json', spec.REGIONAL_INDEX_FILE].map(

@@ -3,19 +3,14 @@ import { publishRegional } from '../../../asset-build/src/bundle/regional/publis
 import * as delivery from '../../src/export/targets/gltf/world/regional';
 import { withDelivery } from '../support/regionalfaces';
 import { readRegionalWorld } from '../../src/compiler/directory/regionalWorld';
+import * as archetype from '../../../asset-build/src/node/regionalArchetype';
 import { worldGenerationFiles } from '../../../asset-build/src/node/regionalBuild';
 import { readSpatial } from '../../../library/sdk/spec/spatial';
-import { readRegionalIndex, REGIONAL_INDEX_FILE } from '../../../library/sdk/spec/regionalIndex';
+import { readRegionalIndex } from '../../../library/sdk/spec/regionalIndex';
 import { parseGlb, decodePrimitive } from '../support/glb';
-import { regionalSource, STREETS, COAST_TERRAIN } from '../../../sdk/tests/support/regionalworld';
+import * as rw from '../../../sdk/tests/support/regionalworld';
 import { registerTest } from '../support/pending';
-import {
-  COMPACT,
-  KIT,
-  deliveryWorld,
-  slopeHalls,
-  tileSection,
-} from '../../../sdk/tests/support/regionaldelivery';
+import * as rd from '../../../sdk/tests/support/regionaldelivery';
 import { inParts } from '../../../sdk/tests/support/regionalparts';
 
 registerTest(inParts(0));
@@ -27,32 +22,56 @@ registerTest(
       axis_x = [-6b, 6b]; axis_z = [0b, 0b]; floor = [1b, 2b]; } }`;
     const level = (s: string) =>
       s.replace('relief = 10m', 'relief = 0m').replace(/landform bay [^}]+}/, '');
-    const kit = level(KIT).replace('export terrain', bank + ' export terrain');
+    const kit = level(rd.KIT).replace('export terrain', bank + ' export terrain');
+    const small = rd.COMPACT.replace(/; }\s+zone core[^]*preview/, '; } preview').replaceAll(
+      '96m',
+      '32m',
+    );
     const publish = async (body: string) => {
       const ops = `terrain ground {
         volume rise { op = union; low = (-4b, 6b, -8b); high = (4b, 8b, 8b); }
         ${body}
         volume lake { op = fill; body = lake; low = (-2b, 2b, -8b); high = (2b, 6b, 8b); }`;
-      const source = COMPACT.replace('terrain ground {', ops);
-      return (await publishRegional(root, delivery.writeRegional(deliveryWorld(source, kit).world)))
-        .generation;
+      const { world } = rd.deliveryWorld(small.replace('terrain ground {', ops), kit);
+      return (await publishRegional(root, delivery.writeRegional(world))).generation;
     };
     assert.equal(
       await publish('district quay { use = k.bank; origin = (0b, 1b, 0b); turn = 1; }'),
       await publish(`volume quay__channel { ${volume} low = (-2b, 2b, -8b); high = (2b, 11b, 8b);
       axis_x = [0b, 0b]; axis_z = [6b, -6b]; floor = [2b, 3b]; }`),
     );
-    const { files } = await worldGenerationFiles(slopeHalls(), { jobs: 1 });
-    const four = await worldGenerationFiles(slopeHalls(), { jobs: 4 });
+    const tiny = () =>
+      rw.openWorld({
+        'a/w.ashfox': small,
+        'a/kit.ashfox': `ashfox 1 module kit { import "std/world/surface/terrain" as ground; ${level(rw.COAST_TERRAIN)} }`,
+      });
+    const [one, four] = [
+      await worldGenerationFiles(tiny(), { jobs: 1 }),
+      await worldGenerationFiles(tiny(), { jobs: 4 }),
+    ];
     assert.deepEqual(
       four.files.map(({ path, bytes }) => [path, Buffer.from(bytes)]),
-      files.map(({ path, bytes }) => [path, Buffer.from(bytes)]),
+      one.files.map(({ path, bytes }) => [path, Buffer.from(bytes)]),
       'one small world emits equal bytes with 1 and 4 jobs',
     );
-    const read = (name: string) => Buffer.from(files.find((f) => f.path.endsWith(name))!.bytes);
-    const { header, tiles } = readRegionalIndex(read(REGIONAL_INDEX_FILE).toString());
+    const opened = rd.slopeHalls(),
+      town = opened.layOut();
+    const load = (object: Parameters<typeof archetype.regionalModel>[1]) =>
+      archetype.regionalModel(rd.propCache, object, false);
+    const index: Uint8Array[] = [],
+      files = new Map<string, Buffer>();
+    for await (const output of delivery.writeRegional({
+      ...town,
+      encode: rd.encode,
+      placeable: opened.placeable(),
+      ...archetype.regionalBlockModels(opened, town.modelAt, (_, object) => load(object)),
+      archetypeOf: (id) => load(town.objectOf(id).object),
+    }))
+      if (output.kind === 'file') files.set(output.path, Buffer.concat(output.pieces));
+      else index.push(output.bytes);
+    const { header, tiles } = readRegionalIndex(Buffer.concat(index).toString());
     const tile = [...tiles.values()].find((t) => !t.level && t.x === 0 && t.z === -1)!;
-    const part = (key: string) => tileSection(read(tile.pack.path), tile, key);
+    const part = (key: string) => rd.tileSection(files.get(tile.pack.path)!, tile, key);
     const { boxes } = readSpatial(part('spatial'), true);
     const layer = (id: string) => tile.voxels!.materials.find((m) => m.block === id)!.layer;
     const rock = layer('terrain.AlpineRockSurface'),
@@ -85,12 +104,12 @@ registerTest(
     }
     for (const normal of ['-1,0', '0,1']) assert.ok(faces.has(normal + ',' + fill));
     const layout = (size: string, flat = '') => {
-      const source = regionalSource({
+      const source = rw.regionalSource({
         'a/w.ashfox': `ashfox 1 world w { import "./kit.ashfox" as k; import "./court.ashfox" as c;
           seed = 1; block = 1m; eye_above = 40m; travel = (128m, 128m); projection_scale = 1;
           terrain ground { preset = k.coast; size = (512m, 512m);
           ${flat ? '' : 'district west { use = c.bank; origin = (-8b, 1b, 0b); turn = 1; }'} } ${flat} }`,
-        'a/kit.ashfox': `ashfox 1 module kit { import "std/world/surface/terrain" as ground; ${level(COAST_TERRAIN)} ${STREETS} }`,
+        'a/kit.ashfox': `ashfox 1 module kit { import "std/world/surface/terrain" as ground; ${level(rw.COAST_TERRAIN)} ${rw.STREETS} }`,
         'a/court.ashfox': `ashfox 1 module court { import "./kit.ashfox" as k; export district bank {
           zone base { on = terrain; scale = small; density = k.inner; civic = a; at = (3b, 5b); frame = terrain; ${size} }
           plaza a { in = base; size = (7b, 7b); at = (1b, 10b); frame = zone; style = k.yard; } } }`,
@@ -108,13 +127,13 @@ registerTest(
     for (const size of ['', 'size = (512b, 512b);']) assert.deepEqual(layout(size), expected);
     for (const w of [7, 8]) {
       const picture = (turn: number) => {
-        const source = regionalSource({
+        const source = rw.regionalSource({
           'a/w.ashfox': `ashfox 1 world w { import "./kit.ashfox" as k; import "./court.ashfox" as c;
           seed = 1; block = 1m; eye_above = 40m; travel = (128m, 128m); projection_scale = 1;
           terrain ground { preset = k.coast; size = (128m, 128m);
             district test { use = c.bank; origin = (-20b, 7b, -20b); turn = ${turn}; } } }`,
           'a/kit.ashfox': `ashfox 1 module kit { import "std/world/surface/terrain" as ground;
-          ${level(COAST_TERRAIN)} ${STREETS.replace('bend = 5b', 'bend = 1b')}
+          ${level(rw.COAST_TERRAIN)} ${rw.STREETS.replace('bend = 5b', 'bend = 1b')}
           export structure porch = "./porch.ashfox" { plinth = 0b; vines = []; } }`,
           'a/porch.ashfox': `ashfox 1 structure porch { import "std/structure/block/solids" as s;
           size = (${w}b, 1b, 7b); palette { deck = s.block_oak_planks; }
