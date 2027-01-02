@@ -52,7 +52,8 @@ export class RegionalSlots {
 
   defer(done: (reusable: boolean) => void) {
     const gl = this.context();
-    const fence = gl?.fenceSync?.(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    // A context is lost before its event arrives, and a fence made then fails every later wait.
+    const fence = gl?.isContextLost?.() ? null : gl?.fenceSync?.(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
     if (gl && fence) {
       this.pending.push({ gl, fence, done });
       return;
