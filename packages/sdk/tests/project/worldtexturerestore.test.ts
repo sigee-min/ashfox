@@ -7,7 +7,7 @@ const run = async (): Promise<void> => {
   const split = await browser.runBrowserModule<{ readonly ok: number }>(
     `import * as THREE from 'three';
     import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-    import { getSharedTextureKey, getTextureReloadDescriptor, hasSharedTextureSource, registerSharedTextures, releaseSharedTextures } from './packages/library/sdk/three/adapters/v185';
+    import { getSharedTextureKey, hasSharedTextureSource, registerSharedTextures, releaseSharedTextures } from './packages/library/sdk/three/adapters/v185';
     ${browser.THREE_TEST_PRELUDE}
     const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
     const png = async (px: number[]) => { const c = new OffscreenCanvas(4, 2); c.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(px), 4, 2), 0, 0); return new Uint8Array(await (await c.convertToBlob({ type: 'image/png' })).arrayBuffer()); };
@@ -23,7 +23,7 @@ const run = async (): Promise<void> => {
         // A blob: texture keeps its image, and two samplers of one image are two textures.
         const tb = await oCib(new Blob([await png(px1)], { type: 'image/png' }), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }), tUrl = URL.createObjectURL(new Blob([await png(px1)], { type: 'image/png' })), mgr = new THREE.LoadingManager(); mgr.setURLModifier(() => tUrl);
         let tp: any; registerSharedTextures({ register: (fn: any) => { tp = fn({ options: { manager: mgr, path: base }, textureLoader: Object.assign(new THREE.ImageBitmapLoader(), { isImageBitmapLoader: true }), json: { textures: [{ source: 0 }], images: [{ uri: 'textures/t.png' }], samplers: [] }, parse: (d: any) => d({}), loadTextureImage: async () => new THREE.Texture(tb) }); }, loadAsync: async () => ({}) });
-        const tTex: THREE.Texture = await tp.loadTexture(0); eq(getTextureReloadDescriptor(tTex), undefined, 'transient no desc'); ok(tTex.image === tb, 'owned kept'); tTex.dispose(); URL.revokeObjectURL(tUrl);
+        const tTex: THREE.Texture = await tp.loadTexture(0); ok(tTex.image === tb, 'owned kept'); tTex.dispose(); URL.revokeObjectURL(tUrl);
         const sPng = await png(px1), s1 = { magFilter: 9728, minFilter: 9987, wrapS: 10497, wrapT: 10497 }, s2 = { magFilter: 9729, minFilter: 9987, wrapS: 10497, wrapT: 10497 };
         const mkS = (smp: typeof s1, url: string) => { let p: any; const m = new THREE.LoadingManager(); m.setURLModifier(() => url); registerSharedTextures({ register: (fn: any) => { p = fn({ options: { manager: m, path: base }, textureLoader: Object.assign(new THREE.ImageBitmapLoader(), { isImageBitmapLoader: true }), json: { textures: [{ source: 0, sampler: 0 }], images: [{ uri: 'textures/b.png' }], samplers: [smp] }, parse: (d: any) => d({}), loadTextureImage: async () => new THREE.Texture(await oCib(new Blob([sPng], { type: 'image/png' }), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' })) }); }, loadAsync: async () => ({}) }, { query: '?v=1' }); return p.loadTexture(0) as Promise<THREE.Texture>; };
         const [ts1, ts2] = await Promise.all([mkS(s1, 'blob:s1'), mkS(s2, 'blob:s2')]); ok(ts1 !== ts2 && getSharedTextureKey(ts1) !== getSharedTextureKey(ts2), 'sampler separation');

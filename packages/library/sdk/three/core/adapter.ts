@@ -31,7 +31,6 @@ export type ThreeGltfLoaderPlugin = GLTFLoaderPlugin;
 /** Per-load options passed explicitly to GLB loaders without overloading Three's `onProgress` slot. */
 export interface AshfoxGlbLoadOptions {
   readonly signal?: AbortSignal;
-  readonly skipTextureUrls?: readonly string[];
 }
 
 export interface AshfoxGltfLoaderLike {

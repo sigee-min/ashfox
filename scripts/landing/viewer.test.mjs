@@ -272,10 +272,10 @@ try {
       HTMLCanvasElement.prototype.toDataURL = () => { tduCalls += 1; return ''; };
       const udMesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshPhysicalMaterial());
       const udTex = new THREE.CanvasTexture(texCanvas);
-      (udMesh.material as THREE.Material).userData.__ashfoxNormalTex = udTex;
+      (udMesh.material as THREE.Material).userData.probe = udTex;
       try { studio.prepare(udMesh); } finally { HTMLCanvasElement.prototype.toDataURL = origTdu; }
       eq(tduCalls, 0, 'studio.prepare skips userData texture toDataURL');
-      eq((udMesh.material as THREE.Material).userData.__ashfoxNormalTex, udTex, 'userData texture preserved');
+      eq((udMesh.material as THREE.Material).userData.probe, udTex, 'userData texture preserved');
       udMesh.geometry.dispose(); (udMesh.material as THREE.Material).dispose(); udTex.dispose();
       const env1 = scene.environment;
       ok(env1 instanceof THREE.Texture, 'PMREM baked');

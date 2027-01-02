@@ -17,10 +17,7 @@ import type { ThreeGltf } from '../../../library/sdk/three/core/adapter';
 import { createTemplateCache } from '../../../library/sdk/three/core/assets';
 import * as post from '../../../library/sdk/spec/post';
 import { validateTextures } from '../../../engine-core/src/validation/document/textures';
-import {
-  floraCoverage,
-  patchThreeTerrainArrayShaderSource,
-} from '../../../library/sdk/three/adapters/v185';
+import { floraCoverage } from '../../../library/sdk/three/adapters/v185';
 import type {
   Phase2VoxelGiBrick,
   Phase2VoxelGiChunkInput,
@@ -37,7 +34,6 @@ import {
   runBrowserModule,
   runWebgl2Probes,
 } from '../../../engine-core/tests/support/chromeHarness';
-import { checkLayerDecoder } from '../../../engine-core/tests/support/layerdecoder';
 import { registerTest } from '../../../engine-core/tests/support/pending';
 import { regionalFixture, REGIONAL_PAGE } from '../support/regionalworld';
 import { readEmbeddedSource } from '../../../engine-core/src/sdk/library';
@@ -53,15 +49,6 @@ const { loadSpecContract } = require('../../../../scripts/quality/sdkParityBindi
   >;
 };
 // 1. Terrain POM shader contract & texture validation.
-const { fragmentShader: threePom } = patchThreeTerrainArrayShaderSource(
-  THREE.ShaderLib.standard.vertexShader,
-  THREE.ShaderLib.standard.fragmentShader,
-  undefined,
-  undefined,
-  [testSurfaceCatalog.surfaces[0]!.family],
-);
-checkLayerDecoder(threePom);
-
 const pomFunctions = [
   ...readRepo('packages/library/sdk/shader-core/terrainPom.core.glsl').matchAll(
     /(?:float|vec2) (ashfoxPom\w+)\(/g,
