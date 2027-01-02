@@ -8,18 +8,15 @@ mod validation;
 
 pub use validation::validate_art_direction_contract;
 
-use crate::{LookError, check_finite};
-use serde::{Deserialize, Deserializer, Serialize};
-use serde_json::{Map, Number, Value};
+use crate::LookError;
+use serde::{Deserialize, Deserializer};
 use std::collections::BTreeMap;
 
 /// Canonical schema version for the portable Color Script wire contract.
 pub const ART_DIRECTION_SCHEMA_VERSION: u64 = 1;
 
-const MAX_SAFE_INT: f64 = 9_007_199_254_740_991.0;
-
 /// Ordered linear luminance band identifier.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ArtDirectionBandId {
     /// Roof surfaces (darkest band).
@@ -33,7 +30,7 @@ pub enum ArtDirectionBandId {
 }
 
 /// Deterministic 70/20/10 area composition class.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ArtDirectionAreaClass {
     /// 70% primary mass.
@@ -45,7 +42,7 @@ pub enum ArtDirectionAreaClass {
 }
 
 /// Physical surface state controlling roughness, coat and moisture rules.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ArtDirectionSurfaceState {
     /// Matte dry surface with zero clearcoat on nonmetals.
@@ -61,7 +58,7 @@ pub enum ArtDirectionSurfaceState {
 }
 
 /// Distinguishes authored participating media from explicitly clear air.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ArtDirectionMediaKind {
     /// One or more explicit atmosphere layers (explicit zero extinction preserved).
@@ -71,7 +68,7 @@ pub enum ArtDirectionMediaKind {
 }
 
 /// Color space declaration in the canonical wire contract.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ArtDirectionColorSpace {
     /// Primary gamut identifier.
@@ -83,7 +80,7 @@ pub struct ArtDirectionColorSpace {
 }
 
 /// Closed min/max linear luminance band.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ArtDirectionBand {
     /// Inclusive minimum linear luminance.
@@ -93,7 +90,7 @@ pub struct ArtDirectionBand {
 }
 
 /// Fixed 70/20/10 repeating area mask specification.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ArtDirectionAreaMasks {
     /// Primary fraction (must equal `0.7`).
@@ -107,7 +104,7 @@ pub struct ArtDirectionAreaMasks {
 }
 
 /// Mip filtering and completeness semantics shared by both SDKs.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ArtDirectionMipSemantics {
     /// Base color mip rule.
@@ -129,7 +126,7 @@ pub struct ArtDirectionMipSemantics {
 }
 
 /// One validated material specification inside `palette`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ArtDirectionMaterialSpec {
     /// Canonical stable material ID.
@@ -162,7 +159,7 @@ pub struct ArtDirectionMaterialSpec {
 }
 
 /// One slab-bounded participating medium layer.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ArtDirectionAtmosphereLayer {
     /// Layer identifier.
@@ -182,7 +179,7 @@ pub struct ArtDirectionAtmosphereLayer {
 }
 
 /// Clear-air threshold and participating medium layers.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ArtDirectionAtmosphere {
     /// Clear near-air radius in metres.
@@ -194,7 +191,7 @@ pub struct ArtDirectionAtmosphere {
 }
 
 /// Contact visibility falloff parameters vs distance and feature scale.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ArtDirectionContact {
     /// Minimum visibility multiplier at zero distance and reference scale.
@@ -208,7 +205,7 @@ pub struct ArtDirectionContact {
 }
 
 /// Local moisture and shelter attenuation response parameters.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ArtDirectionMoisture {
     /// Max porous dielectric albedo darkening fraction.
@@ -226,7 +223,7 @@ pub struct ArtDirectionMoisture {
 /// Canonical portable Color Script contract parsed from wire JSON bytes.
 ///
 /// Intentionally has no `Default` implementation: callers must supply authored wire bytes.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ArtDirectionContract {
     /// Contract schema version (`1`).
@@ -268,50 +265,4 @@ pub fn read_art_direction_contract(bytes: &[u8]) -> Result<ArtDirectionContract,
     let contract: ArtDirectionContract = serde_json::from_slice(bytes)?;
     validate_art_direction_contract(&contract)?;
     Ok(contract)
-}
-
-fn canonicalize_value(value: Value) -> Result<Value, LookError> {
-    match value {
-        Value::Array(items) => Ok(Value::Array(
-            items
-                .into_iter()
-                .map(canonicalize_value)
-                .collect::<Result<Vec<_>, _>>()?,
-        )),
-        Value::Object(map) => {
-            let ordered: BTreeMap<String, Value> = map.into_iter().collect();
-            let mut sorted = Map::new();
-            for (k, v) in ordered {
-                sorted.insert(k, canonicalize_value(v)?);
-            }
-            Ok(Value::Object(sorted))
-        }
-        Value::Number(num) => {
-            let Some(f) = num.as_f64() else {
-                return Ok(Value::Number(num));
-            };
-            check_finite(f, "artDirection")?;
-            let clean = if f == 0.0 { 0.0 } else { f };
-            if clean.fract() == 0.0 && clean.abs() <= MAX_SAFE_INT {
-                Ok(Value::Number(Number::from(clean as i64)))
-            } else {
-                Ok(Value::Number(Number::from_f64(clean).ok_or(
-                    LookError::NonFinite {
-                        field: "artDirection",
-                        value: clean,
-                    },
-                )?))
-            }
-        }
-        other => Ok(other),
-    }
-}
-
-/// Canonical sorted-key compact JSON wire string matching TypeScript byte-for-byte.
-pub fn serialize_art_direction_contract(
-    contract: &ArtDirectionContract,
-) -> Result<String, LookError> {
-    validate_art_direction_contract(contract)?;
-    let value = canonicalize_value(serde_json::to_value(contract)?)?;
-    Ok(serde_json::to_string(&value)?)
 }

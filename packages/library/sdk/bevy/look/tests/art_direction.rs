@@ -11,19 +11,19 @@ const BAD: &str = r#""accent":0.1,"primary":0.7|"accent":0.7,"primary":0.1;"clea
 fn art_direction_wire_parity_physics_and_rejections() {
     let p = env!("CARGO_MANIFEST_DIR");
     let js = format!(
-        "const root='{p}/../../../../../';require(root+'scripts/tests/tsRegister');const D=require(root+'packages/engine-core/tests/support/look').testArtDirection;process.stdout.write(require(root+'packages/library/sdk/spec/artDirection').serializeArtDirectionContract(D));"
+        "const root='{p}/../../../../../';require(root+'scripts/tests/tsRegister');const D=require(root+'packages/engine-core/tests/support/look').testArtDirection;process.stdout.write(JSON.stringify(D));"
     );
     let o = Command::new("node")
         .args(["--no-experimental-strip-types", "-e", &js])
         .output()
         .unwrap();
-    let raw = String::from_utf8(o.stdout).unwrap();
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let wire: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    let raw = wire.to_string();
     let c = read_art_direction_contract(raw.as_bytes()).unwrap();
-    assert_eq!(serialize_art_direction_contract(&c).unwrap(), raw);
     assert!((srgb_byte_to_linear(128) - 0.215_860_5).abs() < 1e-7);
     let (doc, k) = (
-        serde_json::to_vec(&json!({ "artDirection": c })).unwrap(),
+        serde_json::to_vec(&json!({ "artDirection": wire })).unwrap(),
         AssetKey::new("w").unwrap(),
     );
     let plan = |b: &[u8]| {
@@ -32,7 +32,7 @@ fn art_direction_wire_parity_physics_and_rejections() {
     let parsed = LookManifestSection::from_world_json(&doc).unwrap();
     assert!(parsed.art_direction == Some(c) && plan(&doc) == plan(b"{}"));
     assert!(parsed.art_direction.as_ref().unwrap().palette[19].id == "terrain_snow");
-    let mut near = json!({"artDirection":parsed.art_direction,"quality":{"name":"dusk","look":"high","post":"balanced","gi":"balanced","sampling":"high","bloom":{"onset":1,"knee":0.25,"energy":0},"policy":"warning","warnings":["clearAirM"]}});
+    let mut near = json!({"artDirection":wire,"quality":{"name":"dusk","look":"high","post":"balanced","gi":"balanced","sampling":"high","bloom":{"onset":1,"knee":0.25,"energy":0},"policy":"warning","warnings":["clearAirM"]}});
     near["artDirection"]["atmosphere"]["clearAirM"] = json!(2);
     near["artDirection"]["palette"][3]["roughness"] = json!(0.15);
     let p = plan(&serde_json::to_vec(&near).unwrap());
