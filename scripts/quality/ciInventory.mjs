@@ -77,22 +77,29 @@ function changes({ GITHUB_EVENT_NAME: event, ASHFOX_CI_BASE_SHA: base, ASHFOX_CI
 
 /** Pool size of the CI runner: an ordinary file holds one of its slots, an isolated file all of them. */
 const SLOTS = 4;
+const byId = (a, b) => compareText(a.id, b.id);
 
 /** Longest first to the shard it leaves least loaded; a shard pays the native set-up once. */
 export const spread = (units, total, table = tiers) => {
   const native = new Set(table.tools.native);
   const own = ({ id }) => table.weights[id] ?? table.defaultSeconds;
-  const alone = (unit) => own(unit) + (native.has(unit.id) ? table.setupSeconds.native : 0);
   const shards = Array.from({ length: total }, () => ({ seconds: 0, native: false, units: [] }));
-  for (const unit of [...units].sort((a, b) => alone(b) - alone(a) || compareText(a.id, b.id))) {
-    const needs = native.has(unit.id);
-    const after = (shard) => shard.seconds + (needs && !shard.native ? alone(unit) : own(unit));
+  // Files of one row in `together` share a compiled world and are dealt as one piece.
+  const row = ({ id }) => table.together.find((ids) => ids.includes(id))?.[0] ?? id;
+  const pieces = [...Map.groupBy([...units].sort(byId), row).values()].map((members) => {
+    const needs = members.some(({ id }) => native.has(id));
+    const seconds = members.reduce((sum, unit) => sum + own(unit), 0);
+    const alone = seconds + (needs ? table.setupSeconds.native : 0);
+    return { id: members[0].id, members, needs, seconds, alone };
+  });
+  for (const piece of pieces.sort((a, b) => b.alone - a.alone || byId(a, b))) {
+    const after = (shard) => shard.seconds + (shard.native ? piece.seconds : piece.alone);
     const target = shards.reduce((best, shard) => (after(shard) < after(best) ? shard : best));
     target.seconds = after(target);
-    target.native ||= needs;
-    target.units.push(unit);
+    target.native ||= piece.needs;
+    target.units.push(...piece.members);
   }
-  for (const shard of shards) shard.units.sort((a, b) => compareText(a.id, b.id));
+  for (const shard of shards) shard.units.sort(byId);
   return shards;
 };
 

@@ -113,19 +113,29 @@ const verify = (tier, total) => {
 };
 // Longest first; the native file counts with its set-up, an unmeasured file with the default.
 const table = { tools: { native: ['n'] }, setupSeconds: { native: 50 }, defaultSeconds: 7 };
-const dealt = spread(
-  ['a', 'b', 'c', 'n', 'new'].map((id) => ({ id })),
-  3,
-  { ...table, weights: { a: 40, b: 30, c: 20, n: 10 } },
-);
-assert.deepEqual(
-  dealt.map(({ seconds, units }) => [seconds, ...units.map(({ id }) => id)]),
-  [
-    [60, 'n'],
-    [47, 'a', 'new'],
-    [50, 'b', 'c'],
-  ],
-);
+const weights = { a: 40, b: 30, c: 20, n: 10 };
+const deal = (together) =>
+  spread(
+    ['a', 'b', 'c', 'n', 'new'].map((id) => ({ id })),
+    3,
+    { ...table, weights, together },
+  ).map(({ seconds, units }) => [seconds, ...units.map(({ id }) => id)]);
+assert.deepEqual(deal([]), [
+  [60, 'n'],
+  [47, 'a', 'new'],
+  [50, 'b', 'c'],
+]);
+// Files that share a compiled world stay on one shard.
+assert.deepEqual(deal([['a', 'new']]), [
+  [60, 'n'],
+  [47, 'a', 'new'],
+  [50, 'b', 'c'],
+]);
+assert.deepEqual(deal([['a', 'b']]), [
+  [70, 'a', 'b'],
+  [60, 'n'],
+  [27, 'c', 'new'],
+]);
 const timing = (ms) => 'Standard timing {"id":"apps/x.test.ts","elapsedMs":' + ms + '}\n';
 const wire = (at, step) => '2027-01-01T00:' + at + '.5Z ##[group]Run ' + step + '\n';
 assert.deepEqual(

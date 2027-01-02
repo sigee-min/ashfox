@@ -138,6 +138,12 @@
     ],
     "native": ["packages/engine-core/tests/export/gamewireBevy.test.ts"]
   },
+  "together": [
+    [
+      "packages/engine-core/tests/project/csmworld.test.ts",
+      "packages/engine-core/tests/project/worldcontextrestoreidle.test.ts"
+    ]
+  ],
   "defaultSeconds": 10,
   "setupSeconds": {
     "native": 555
