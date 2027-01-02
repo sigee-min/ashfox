@@ -248,7 +248,6 @@ interface LodCtx {
   readonly triangles: number[];
   readonly hasLod: boolean[];
   readonly lod1Geometry: Map<string, number>;
-  readonly leafTriangles: number[];
   skinned: boolean;
 }
 
@@ -267,7 +266,6 @@ const visitLodNode = (ctx: LodCtx, idx: number, inheritedTier: 0 | 1 | 2): void 
     ctx.drawCalls[tier] += prims.length;
     const triangles = tris * instances;
     ctx.triangles[tier] += triangles;
-    if (node.extras?.ashfoxRole === 'leaf_block') ctx.leafTriangles[tier] += triangles;
     if (tier === 1 && triangles) {
       const role =
         node.extras?.ashfoxRole === 'structure_shell'
@@ -293,7 +291,6 @@ export const collectLodStats = (gltf: ParsedGltf): LodCtx => {
     drawCalls: [0, 0, 0],
     triangles: [0, 0, 0],
     lod1Geometry: new Map(),
-    leafTriangles: [0, 0, 0],
     hasLod: [false, false, false],
     skinned: false,
   };
@@ -351,8 +348,7 @@ const readPerformance = (bytes: Uint8Array, options?: GlbPerformanceOptions) => 
     extensionsUsed: [...(gltf.extensionsUsed ?? [])],
   };
   const mandatory = gltf.nodes?.find((n) => n.extras?.ashfoxTier === 1)?.extras?.ashfoxMandatory;
-  const leaves = stats.leafTriangles;
-  return { metrics, unresolvedImages, geometry: stats.lod1Geometry, leaves, mandatory };
+  return { metrics, unresolvedImages, geometry: stats.lod1Geometry, mandatory };
 };
 
 export const structurePerformanceBudget = (
@@ -486,20 +482,6 @@ const checkLodViolations = (
   return out;
 };
 
-/** A crown record counts only where it states the shell the tree's two tiers really draw. */
-const crownClaimHolds = (
-  claim: LodMandatory & { readonly crown: true },
-  kind: GlbPerformanceKind,
-  near: number,
-  leaves: readonly number[],
-): boolean =>
-  kind === 'tree' &&
-  Number.isInteger(claim.triangles) &&
-  claim.triangles > 0 &&
-  claim.triangles === leaves[1] &&
-  claim.triangles <= leaves[0]! &&
-  claim.reducible === near - claim.triangles;
-
 /** Evaluate a GLB byte buffer against Ashfox tiered runtime performance budgets. */
 export const evaluateGlbPerformance = (
   bytes: Uint8Array,
@@ -507,7 +489,7 @@ export const evaluateGlbPerformance = (
   options?: GlbPerformanceOptions,
 ): GlbPerformanceReport => {
   const read = readPerformance(bytes, options);
-  const { metrics: m, unresolvedImages, geometry, leaves } = read;
+  const { metrics: m, unresolvedImages, geometry } = read;
   const { kind, maxTriangles, maxGlbBytes, maxLod1Ratio, requiredLod2DrawCalls } = budget;
   const maxDrawCalls =
     m.skinned && 'maxSkinnedDrawCalls' in budget ? budget.maxSkinnedDrawCalls : budget.maxDrawCalls;
@@ -569,16 +551,8 @@ export const evaluateGlbPerformance = (
         message: `LOD2 triangles ${m.lod2Triangles} exceed ${budget.maxLod2Triangles} for ${kind}.`,
       });
   }
-  let mandatory = read.mandatory;
-  if (mandatory?.crown && !crownClaimHolds(mandatory, kind, m.triangles, leaves)) {
-    violations.push({
-      metric: 'lod1Ratio',
-      actual: mandatory.triangles,
-      limit: leaves[1]!,
-      message: `The crown record (${mandatory.triangles} mandatory, ${mandatory.reducible} reducible) does not match the drawn geometry.`,
-    });
-    mandatory = undefined;
-  }
+  // Box costs are proven for models only; a structure or tree file cannot state one.
+  const mandatory = kind === 'structure' || kind === 'tree' ? undefined : read.mandatory;
   violations.push(...checkLodViolations(m, budget, geometry, mandatory));
   return {
     kind,

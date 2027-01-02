@@ -10,23 +10,15 @@ export const MODEL_LOD: Readonly<{
   targetLod1Ratio: number;
   maxLod2Triangles: number;
 }> = Object.freeze({ targetLod1Ratio: 0.55, maxLod2Triangles: 60 });
-/**
- * Geometry a middle tier cannot lose: the boxes an articulated figure needs, or the crown
- * shell that both tiers of a tree draw.
- */
-export type LodMandatory =
-  | { readonly triangles: number; readonly boxes: number; readonly crown?: never }
-  | {
-      readonly triangles: number;
-      readonly crown: true;
-      readonly reducible: number;
-      readonly boxes?: never;
-    };
+/** Geometry a middle tier cannot lose: the boxes an articulated figure needs. */
+export interface LodMandatory {
+  readonly triangles: number;
+  readonly boxes: number;
+}
 
 /**
  * The one LOD1 triangle limit: the ratio target, raised to the mandatory cost only where
- * that exceeds it, never above the near tier. A crown shell counts in full and the ratio
- * judges only the rest. A model without a stated cost that is already
+ * that exceeds it, never above the near tier. A model without a stated cost that is already
  * at the LOD2 proxy floor, outside the enforced profiles, has no part to prune.
  */
 export const lod1Allowance = (
@@ -34,10 +26,6 @@ export const lod1Allowance = (
   budget: { readonly maxLod1Ratio: number; readonly enforceLods?: boolean },
   mandatory?: LodMandatory,
 ): number => {
-  if (mandatory?.crown) {
-    const rest = Math.floor((near - mandatory.triangles) * budget.maxLod1Ratio);
-    return Math.min(near, mandatory.triangles + rest);
-  }
   const unpruned = !budget.enforceLods && near <= MODEL_LOD.maxLod2Triangles;
   const required = mandatory?.triangles ?? (unpruned ? near : 0);
   return Math.min(near, Math.max(Math.floor(near * budget.maxLod1Ratio), required));
@@ -45,11 +33,7 @@ export const lod1Allowance = (
 
 /** The basis of a raised limit, as the audit and the exporter report it. */
 export const describeLodMandatory = (mandatory: LodMandatory | undefined): string =>
-  !mandatory
-    ? ''
-    : mandatory.crown
-      ? ` The crown shell of both tiers needs ${mandatory.triangles}; ${mandatory.reducible} are reducible.`
-      : ` ${mandatory.boxes} required boxes need ${mandatory.triangles}.`;
+  mandatory ? ` ${mandatory.boxes} required boxes need ${mandatory.triangles}.` : '';
 
 const modelBudget = <K extends string>(
   kind: K,
