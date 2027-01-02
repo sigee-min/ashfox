@@ -4,6 +4,7 @@ use super::game::{
 };
 use super::{AshfoxManifestError, invalid, resolve_manifest_relative, sha256_hex};
 use crate::AssetKey;
+use async_lock::Semaphore;
 use bevy::asset::{Asset, AssetLoader, AssetPath, AsyncReadExt, LoadContext, io::Reader};
 use bevy::reflect::TypePath;
 use serde::Deserialize;
@@ -15,6 +16,12 @@ use std::{
         atomic::{AtomicUsize, Ordering},
     },
 };
+
+/// Loads that may read and decode at once; later ones wait their turn.
+const DECODING: usize = 6;
+/// Bytes the kept sets of one asset server may hold: six of the largest legal set,
+/// each its file plus its expanded samples.
+const RESIDENT_BYTES: usize = 6 * (512 * 1024 + 2 * 1024 * 1024);
 
 /// Independently addressable clip set and its lazy dependencies.
 #[derive(Clone, Debug, Deserialize)]
@@ -88,18 +95,32 @@ pub(super) fn validate<'a>(
     Ok(())
 }
 
-#[derive(Default, TypePath)]
-pub(super) struct MotionLoader(Arc<AtomicUsize>);
-struct Permit(Arc<AtomicUsize>);
-impl Drop for Permit {
+#[derive(TypePath)]
+pub(super) struct MotionLoader {
+    decoding: Semaphore,
+    resident: Arc<AtomicUsize>,
+}
+impl Default for MotionLoader {
+    fn default() -> Self {
+        Self {
+            decoding: Semaphore::new(DECODING),
+            resident: Default::default(),
+        }
+    }
+}
+/// The resident bytes of one kept set, returned when its last clone drops.
+struct Charge(Arc<AtomicUsize>, usize);
+impl Drop for Charge {
     fn drop(&mut self) {
-        self.0.fetch_sub(1, Ordering::Relaxed);
+        self.0.fetch_sub(self.1, Ordering::Relaxed);
     }
 }
 /// Request with `AssetServer::load::<MotionSet>` on the raw motion GLB path.
 /// Drop the handle to cancel a pending load or release a completed one.
-/// Each asset server admits six pending or resident sets, up to 512 KiB each on disk
-/// and 2 MiB each in decoded samples. Hot reload reserves a new slot while staging.
+/// A set is up to 512 KiB on disk and 2 MiB in decoded samples. Each asset server reads
+/// and decodes six at once and later requests wait. Kept sets share 15 MiB, charged as
+/// file plus sample bytes: a load over it fails until handles are released, and a hot
+/// reload needs room for both versions or keeps the old one.
 #[derive(Asset, TypePath, Clone)]
 pub struct MotionSet {
     /// Resolved record from this file's owning pack.
@@ -107,7 +128,7 @@ pub struct MotionSet {
     /// Shared samples validated by the same evaluator as base animations.
     pub rig: Arc<ashfox_pose::Rig>,
     scenes: Arc<HashMap<PathBuf, Option<AssetKey>>>,
-    _permit: Arc<Permit>,
+    _charge: Arc<Charge>,
 }
 impl MotionSet {
     /// Raw motions and normalized scenes use separate sources with the same pack paths.
@@ -146,12 +167,7 @@ impl AssetLoader for MotionLoader {
         _: &(),
         context: &mut LoadContext<'_>,
     ) -> Result<MotionSet, Self::Error> {
-        self.0
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
-                (n < 6).then_some(n + 1)
-            })
-            .map_err(|_| invalid("motion loading capacity"))?;
-        let permit = Permit(self.0.clone());
+        let _slot = self.decoding.acquire().await;
         let path = context.path().clone_owned();
         let owner = path
             .parent()
@@ -240,11 +256,17 @@ impl AssetLoader for MotionLoader {
         {
             return Err(invalid("motion dependency mismatch"));
         }
+        let cost = record.file.byte_length as usize + rig.sample_bytes();
+        self.resident
+            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |held| {
+                Some(held + cost).filter(|total| *total <= RESIDENT_BYTES)
+            })
+            .map_err(|_| invalid("resident motion budget exhausted"))?;
         Ok(MotionSet {
             scenes: Arc::new(scenes),
             record: Arc::new(record),
             rig: Arc::new(rig),
-            _permit: Arc::new(permit),
+            _charge: Arc::new(Charge(self.resident.clone(), cost)),
         })
     }
 }

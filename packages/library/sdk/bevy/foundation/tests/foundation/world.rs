@@ -1,11 +1,12 @@
 //! Headless contract tests for `ashfox-bevy-foundation` (no window, renderer, or GPU).
 
-use super::Log;
+use super::{Log, glb};
 use AshfoxWorldPhase::{Active, Idle};
+use ashfox_bevy_foundation::assets::motion::MotionSet;
 use ashfox_bevy_foundation::{AshfoxAssetState as St, AshfoxAssetStatusEvent as Ev, *};
 use ashfox_bevy_foundation::{AshfoxAssetTracker as Tr, AshfoxGameManifest as Gm};
 use bevy::asset::io::{AssetSourceBuilder, AssetSourceId, memory::*};
-use bevy::asset::{Asset, AssetApp, AssetPlugin, AssetServer, Assets, LoadState};
+use bevy::asset::{Asset, AssetApp, AssetPlugin, AssetServer, Assets, Handle, LoadState};
 use bevy::ecs::message::{Message, Messages};
 use bevy::ecs::{hierarchy::ChildOf, observer::On, resource::Resource, system::*};
 use bevy::state::{state::NextState, state_scoped::DespawnOnExit};
@@ -120,6 +121,7 @@ fn async_manifests_malformed_reload_cancel_and_cleanup() {
             "{p}: ready={ready} {msg}"
         );
     }
+    let mut packed = Value::Null;
     let bin = b"\x04\0\0\0BIN\0\0\0\0\0";
     for (i, (initial, owners, tail, ready)) in [
         (1, vec![true], &bin[..], true),
@@ -167,6 +169,7 @@ fn async_manifests_malformed_reload_cancel_and_cleanup() {
         assets.extend([model, second]);
         let path = format!("fire{i}/manifest.json");
         put(&path, &game.to_string());
+        packed = game;
         dir.insert_asset(Path::new(&format!("fire{i}/fire.glb")), bytes);
         let handle = rq::<Gm>(&mut a, &key, &path).handle;
         wt(&mut a, |x| dn(x, &key));
@@ -177,6 +180,59 @@ fn async_manifests_malformed_reload_cancel_and_cleanup() {
             assert!(matches!(blocks, [a, b] if a.ready() && b.ready()));
         }
     }
+    // Kept motion sets are bounded by their bytes, not by the six loads admitted at once.
+    let motion = |keys: u32| {
+        let mut bin: Vec<u8> = (0..keys).flat_map(|k| (k as f32).to_le_bytes()).collect();
+        bin.resize(keys as usize * 16, 0);
+        let doc = json!({"asset":{"version":"2.0"},"buffers":[{"byteLength":keys*16}],
+            "nodes":[{"extras":{"ashfox":{"id":"root"}}}],
+            "bufferViews":[{"buffer":0,"byteLength":keys*4},
+                {"buffer":0,"byteOffset":keys*4,"byteLength":keys*12}],
+            "accessors":[{"bufferView":0,"componentType":5126,"count":keys,"type":"SCALAR"},
+                {"bufferView":1,"componentType":5126,"count":keys,"type":"VEC3"}],
+            "animations":[{"name":"c","samplers":[{"input":0,"output":1}],
+                "channels":[{"sampler":0,"target":{"node":0,"path":"translation"}},
+                    {"sampler":0,"target":{"node":0,"path":"scale"}}],
+                "extras":{"ashfoxActions":["c"],"ashfoxLoop":"once","ashfoxDurationSeconds":1}}]});
+        glb(&doc.to_string(), &bin)
+    };
+    let files = [motion(2), motion(26_000)];
+    let at = |i| format!("m/motions/s{i}.glb");
+    packed["motions"] = (0..20)
+        .map(|i| {
+            let bytes = &files[usize::from(i > 8)];
+            dir.insert_asset(Path::new(&at(i)), bytes.clone());
+            json!({"id":format!("s{i}"),"models":["fire"],"sounds":[],"effects":[],
+                "clips":[{"name":"c","clipId":"c","durationSeconds":1}],
+                "file":{"path":format!("motions/s{i}.glb"),"sha256":sha256_hex(bytes),
+                    "byteLength":bytes.len()}})
+        })
+        .collect();
+    put("m/manifest.json", &packed.to_string());
+    let load = |i| srv.load::<MotionSet>(at(i));
+    let failed = |h: &Handle<_>| matches!(srv.get_load_state(h), Some(LoadState::Failed(_)));
+    let settle = |a: &mut App, held: &[Handle<MotionSet>]| {
+        wt(a, |_| held.iter().all(|h| failed(h) || srv.is_loaded(h)));
+        held.iter().filter(|h| !failed(h)).count()
+    };
+    let mut kept: Vec<_> = (0..6).map(load).collect();
+    assert_eq!(settle(&mut a, &kept), 6);
+    kept.extend((6..9).map(load));
+    assert_eq!(settle(&mut a, &kept), 9);
+    drop((kept, load(9))); // Released sets and a cancelled load leave nothing charged.
+    a.update();
+    let mut big: Vec<_> = (9..20).map(load).collect();
+    settle(&mut a, &big);
+    let refused = big.swap_remove(big.iter().position(failed).expect("over budget"));
+    let error = format!("{:?}", srv.get_load_state(&refused));
+    assert!(error.contains("resident motion budget"), "{error}");
+    let (good, again) = (big.pop().unwrap(), refused.path().unwrap().clone());
+    srv.reload(good.path().unwrap().clone()); // No room to stage: the last good set stays.
+    wt(&mut a, |_| failed(&good));
+    assert!(a.world().resource::<Assets<MotionSet>>().contains(&good));
+    drop((good, refused));
+    (0..2).for_each(|_| a.update());
+    assert_eq!(settle(&mut a, &[srv.load(again)]), 1);
     rq::<Gm>(&mut a, &kc, "manifest.json"); // Cached load settles immediately and emits Ready.
     assert!(matches!(st(&a, &kc), Some(St::Ready { .. })));
     a.update();

@@ -10,7 +10,6 @@ mod world;
 #[derive(bevy::ecs::resource::Resource)]
 struct Log<T>(Vec<T>);
 
-#[cfg(feature = "client")]
 fn glb(doc: &str, bin: &[u8]) -> Vec<u8> {
     let (mut j, mut b) = (doc.as_bytes().to_vec(), bin.to_vec());
     j.resize((j.len() + 3) & !3, b' ');

@@ -12,6 +12,7 @@ client = ["dep:meshopt-pure", "bevy/bevy_sprite", "bevy/png", "bevy/bevy_gltf", 
 [dependencies]
 ashfox-spatial = { path = "../../spatial" }
 ashfox-pose = { path = "../../voxel-core/pose" }
+async-lock = "3"
 bevy = { version = "=0.20.1", default-features = false, features = [
     "std",
     "async_executor",

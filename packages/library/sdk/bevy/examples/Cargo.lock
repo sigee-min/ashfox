@@ -291,6 +291,7 @@ version = "0.1.0"
 dependencies = [
  "ashfox-pose",
  "ashfox-spatial",
+ "async-lock",
  "bevy",
  "meshopt-pure",
  "serde",
