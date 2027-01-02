@@ -41,10 +41,10 @@ export const jsonLine = (record: unknown): Uint8Array =>
 
 const placementRecord = (
   { id, packId, anchor, y, turn, support }: Placement,
-  archetypeOf: (packId: string, placement: string) => number,
+  archetypeOf: (packId: string) => number,
 ): RegionalPlacement => {
   checkRegionalSupport(support);
-  return { id, support, archetype: archetypeOf(packId, id), x: anchor[0], z: anchor[1], y, turn };
+  return { id, support, archetype: archetypeOf(packId), x: anchor[0], z: anchor[1], y, turn };
 };
 
 /** Lowest and highest tick of a tile and its water levels. */
@@ -103,7 +103,7 @@ export function* packVoxels(
 
 function tileSections(
   { built, placements, decorations }: WalkedTile,
-  archetypeOf: (packId: string, placement?: string) => number,
+  archetypeOf: (packId: string) => number,
 ) {
   const sections: [string, Uint8Array][] = [['mesh', built.glb]];
   for (const { role, bytes } of built.sidecars) sections.push([role, bytes]);
@@ -153,7 +153,7 @@ export function regionalContainers() {
   function* add(
     walked: WalkedTile,
     neighbours: number,
-    archetypeOf: (packId: string, placement?: string) => number,
+    archetypeOf: (packId: string) => number,
   ): Generator<RegionalOutput> {
     const next = regionalContainerGroup(walked);
     if (next !== group) {

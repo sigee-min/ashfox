@@ -3,8 +3,6 @@
  * Whole codec buffers kept: GLB meshes (header holds total length), KTX2 layers (supercompression
  * tables require full payload), and JSON records (scene/spatial/index lines).
  */
-import { lightFace } from '../../../../../lighting/voxelLight';
-import { turnFaces } from './columns';
 import type { voxelSection } from './voxelSection';
 import { WORLD_DELIVERY_MAX_FILE_BYTES } from '../../../../../../../../packages/library/sdk/spec/worldDelivery';
 import { type spatialModel, spatialVolumes } from '../../../../../compiler/structure/meta/spatial';
@@ -198,7 +196,6 @@ async function* writeStructure(
   layers: readonly number[],
   trim: ReturnType<typeof voxelSection> | undefined,
   clustered: boolean,
-  omitted: number | undefined,
 ) {
   let batch: RegionalBatch | undefined;
   const targets: RegionalTarget[] = [];
@@ -209,7 +206,7 @@ async function* writeStructure(
   };
   for (const { role, id, min, max, encode } of structure.fragments) {
     write.signal?.throwIfAborted();
-    const part = await encode(layers, !!trim, omitted);
+    const part = await encode(layers, !!trim);
     write.signal?.throwIfAborted();
     if (role === 'distant' && clustered && structure.staticShell) {
       const runs = regionalClusterRuns(part.bytes);
@@ -247,7 +244,6 @@ async function* writeModel(
   layers: readonly number[],
   pages: PropPages | undefined,
   furnished: boolean,
-  omitted: number | undefined,
   trim: ReturnType<typeof voxelSection> | undefined,
 ): AsyncGenerator<
   RegionalOutput,
@@ -257,7 +253,7 @@ async function* writeModel(
 > {
   const path = (name: string) => `archetypes/${at}_${name}`;
   if ('structure' in model)
-    return yield* writeStructure(write, model.structure, path, layers, trim, !!pages, omitted);
+    return yield* writeStructure(write, model.structure, path, layers, trim, !!pages);
   const spatial = model.physics;
   const files = [];
   let maps: RegionalMaps[] | undefined;
@@ -287,60 +283,9 @@ async function* writeModel(
 }
 
 interface Kind {
-  readonly variant?: { id: string; omitted: number };
   readonly id: string;
   readonly model: RegionalModel;
   readonly pivot: readonly [number, number];
-}
-
-/** Work from the entire plan so both sides of a tile seam see the same neighbors.
- * The lower cell keeps its double-sided mask. Only the higher cell loses a quad. */
-function leafVariants(
-  plan: RegionalPlan,
-  kinds: readonly Kind[],
-  layers: ReadonlyMap<string, readonly number[]>,
-) {
-  const leaves = new Map(
-    kinds
-      .filter(({ model }) => 'structure' in model && model.structure.leafCube)
-      .map((k) => [k.id, k]),
-  );
-  const objects = plan.zones
-    .flatMap((z) => z.objects)
-    .filter((o) => o.kind === 'prop' && leaves.has(o.packId));
-  const cells = new Map(
-    objects.map(({ footprint: { minX, minZ }, origin: { y }, packId }) => [
-      [minX, y, minZ].join(),
-      layers.get(packId)![0]!,
-    ]),
-  );
-  const byPlacement = new Map<string, string>();
-  const variants = new Map<string, Kind>();
-  for (const {
-    id,
-    packId,
-    footprint: { minX: x, minZ: z },
-    origin: { y },
-    facing: { dx, dz },
-  } of objects) {
-    const layer = layers.get(packId)![0]!;
-    const shared =
-      (cells.get([x - 1, y, z].join()) === layer ? lightFace(0, 0) : 0) |
-      (cells.get([x, y - 2, z].join()) === layer ? lightFace(1, 0) : 0) |
-      (cells.get([x, y, z - 1].join()) === layer ? lightFace(2, 0) : 0);
-    if (!shared) continue;
-    const omitted = turnFaces(shared, [dz, -dx, -dz, dx].indexOf(1));
-    const key = packId + '#' + omitted;
-    variants.set(key, {
-      ...leaves.get(packId)!,
-      variant: { id: key, omitted },
-    });
-    byPlacement.set(id, key);
-  }
-  return {
-    byPlacement,
-    variants: [...variants].sort(([a], [b]) => compareText(a, b)).map(([, kind]) => kind),
-  };
 }
 
 /** A key by the name given for it, or itself. */
@@ -469,7 +414,7 @@ async function* modelFiles(
 
 async function readKind(
   write: RegionalWrite,
-  kind: Pick<Kind, 'id' | 'pivot' | 'variant'> & Partial<Pick<Kind, 'model'>>,
+  kind: Pick<Kind, 'id' | 'pivot'> & Partial<Pick<Kind, 'model'>>,
   structures: ReadonlySet<string>,
 ) {
   const { id } = kind;
@@ -522,7 +467,6 @@ async function census(
   const places = new Map<string, string>();
   const panels = new Map<string, PanelModel>();
   const sizes = new Map<string, number>();
-  const leaves: Kind[] = [];
   const planned = ids.map((id) => ({
     id,
     pivot: pivotOf(context.solids.get(id)!, structures.has(id)),
@@ -532,8 +476,6 @@ async function census(
       write.signal?.throwIfAborted();
       const model = await modelOf(write.archetypeOf, new Map(), item.id);
       if (!('structure' in model)) continue;
-      const kind = { ...item, model };
-      if (model.structure.leafCube) leaves.push(kind);
       collectProps(item.id, model.structure, places, panels);
       const tiles = structures.has(item.id)
         ? planVoxelFaces(item.id, model.structure).tiles
@@ -548,10 +490,8 @@ async function census(
     ids.map((id) => [id, array.placed.slice(taken, (taken += sizes.get(id) ?? 0))]),
   );
   const props = await propKinds(write, new Set(ids), places, panels);
-  const { variants, byPlacement } = leafVariants(write.plan, leaves, byKind);
-  const own = [...planned, ...variants];
-  const kinds = [...own, ...props.kinds];
-  return { array, byKind, byPlacement, own, kinds, props };
+  const kinds = [...planned, ...props.kinds];
+  return { array, byKind, own: planned, kinds, props };
 }
 
 async function* writeArchetypes(
@@ -563,7 +503,6 @@ async function* writeArchetypes(
   {
     authoredLayers: string[];
     archetypes: RegionalArchetype[];
-    byPlacement: Map<string, string>;
     shared: RegionalArrays['archetype'];
     propPages: RegionalPropPage[];
     setBy?: string;
@@ -577,12 +516,7 @@ async function* writeArchetypes(
   const planned = [...placed, ...plan.flights].map((item) => item.packId);
   const ids = [...new Set([...planned, ...context.decorations.values()])].sort();
   const structures = structuresOf(plan);
-  const { array, byKind, byPlacement, own, kinds, props } = await census(
-    write,
-    context,
-    ids,
-    structures,
-  );
+  const { array, byKind, own, kinds, props } = await census(write, context, ids, structures);
   const blockFiles = (await write.blockFiles?.(props.panels, props.ownerOf)) ?? [];
   const sharedFiles: RegionalArchetype['files'][number][] = [];
   for (const { path, bytes } of blockFiles)
@@ -598,7 +532,7 @@ async function* writeArchetypes(
   const archetypes: RegionalArchetype[] = [];
   const mounted: BlockVariants = new Map();
   for (const [at, kind] of kinds.entries()) {
-    const { id, pivot, variant, model, faces } = await readKind(write, kind, structures);
+    const { id, pivot, model, faces } = await readKind(write, kind, structures);
     const layers = byKind.get(id) ?? [];
     const design = scene.designs.get(id);
     const eligible =
@@ -622,7 +556,6 @@ async function* writeArchetypes(
       layers,
       eligible ? pages : undefined,
       at >= own.length,
-      variant?.omitted,
       faces?.section,
     );
     let files = sourceFiles;
@@ -634,7 +567,7 @@ async function* writeArchetypes(
         ? insideOf(model.structure, scene.designs.get(id)!.interior!, pivot)
         : undefined;
     archetypes.push({
-      id: variant?.id ?? id,
+      id,
       pivot,
       bounds: {
         min: [min[0] - x, min[1], min[2] - z],
@@ -667,7 +600,6 @@ async function* writeArchetypes(
   return {
     authoredLayers: [...authoredLayers].sort(),
     archetypes: archetypes.map(bindSources),
-    byPlacement,
     shared,
     propPages,
     setBy: array.largest,
@@ -697,11 +629,13 @@ export async function* writeRegional(
   const scene = yield* output('scene.json', bytes, write.partBytes);
   const store = new ArrayLayers(write.encode, write.partBytes);
   const ground = yield* writeArray(built.terrain, store);
-  const { authoredLayers, archetypes, shared, propPages, setBy, byPlacement } =
-    yield* writeArchetypes(write, context, store);
+  const { authoredLayers, archetypes, shared, propPages, setBy } = yield* writeArchetypes(
+    write,
+    context,
+    store,
+  );
   const numbers = new Map(archetypes.map((archetype, at) => [archetype.id, at]));
-  const archetypeOf = (packId: string, placement?: string) =>
-    numbers.get(placement ? (byPlacement.get(placement) ?? packId) : packId)!;
+  const archetypeOf = (packId: string) => numbers.get(packId)!;
   const terrain = normalizeTerrain(plan.terrain);
   const bounds: TileRange = terrain;
   const exterior = exteriorOf(plan, context);

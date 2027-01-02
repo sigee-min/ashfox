@@ -239,28 +239,18 @@ registerTest(
     const hedges = placements.filter((p) =>
       road.archetypes[p.archetype]!.id.startsWith('kit.hedge'),
     );
-    const hedgeCells = new Set(hedges.map((p) => [p.x, p.y, p.z].join()));
-    const sizes = new Set<number>();
-    for (const { x, y, z, turn, archetype } of hedges) {
-      const fragments = road.archetypes[archetype]!.fragments!;
-      const expected = ['0,1', '1,0', '0,-1', '-1,0'];
-      if (hedgeCells.has([x - 1, y, z].join())) expected.pop();
-      if (hedgeCells.has([x, y, z - 1].join())) expected.splice(2, 1);
-      sizes.add(expected.length);
-      for (const { file } of [...fragments.exterior, ...fragments.distant]) {
-        const { doc, bin, node } = loadGlb(file.path);
-        const { normals } = decodePrimitive(doc, bin, node, 0);
-        const sides = [];
-        for (let i = 0; i < normals.length; i += 12) {
-          const v = new THREE.Vector3()
-            .fromArray(normals, i)
-            .applyAxisAngle(UP, (turn * Math.PI) / 2);
-          if (!v.y) sides.push([Math.round(v.x), Math.round(v.z)].join());
-        }
-        assert.deepEqual(sides.sort(), expected.sort());
-      }
-    }
-    assert.ok(sizes.has(4) && sizes.has(3));
+    // A leaf cell alone or in a row is one model, and no step of it closes a side of its cell.
+    assert.ok(hedges.length > 1 && new Set(hedges.map((p) => p.archetype)).size === 1);
+    const { exterior: full, distant } = road.archetypes[hedges[0]!.archetype]!.fragments!;
+    const leafCounts = [...full, ...distant].map(({ file }) => {
+      const { doc, bin, node } = loadGlb(file.path);
+      const { positions, indices } = decodePrimitive(doc, bin, node, 0);
+      const at = (i: number) => new THREE.Vector3().fromArray(positions, indices[i]! * 3);
+      for (let i = 0; i < indices.length; i += 3)
+        assert.ok(new THREE.Triangle(at(i), at(i + 1), at(i + 2)).getArea() < 0.25);
+      return indices.length;
+    });
+    assert.ok(leafCounts.at(-1)! < leafCounts[0]! / 2);
     for (const id of posts) {
       const kind = road.archetypes.find((k) => k.id === 'kit.' + id)!;
       const { doc, bin, node } = loadGlb(kind.files.find((f) => f.role === 'exterior.glb')!.path);

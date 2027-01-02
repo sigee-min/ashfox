@@ -49,6 +49,7 @@ export interface SceneObb extends ObbBasis {
   readonly cylinder?: CylinderLayoutShape;
 }
 export interface AssetTextureChartPlan {
+  readonly leafCluster?: boolean;
   readonly paints?: readonly FacePaint[];
   readonly id: string;
   readonly layout: 'box' | 'flat';
@@ -72,7 +73,7 @@ export interface TextureRegion {
   readonly y: number;
   readonly width: number;
   readonly height: number;
-  readonly density?: 1 | 2 | 4;
+  readonly density?: number;
   readonly direction?: FaceDirection;
   readonly boxSize?: readonly [number, number, number];
   readonly pointAt: (x: number, y: number) => readonly [number, number, number];

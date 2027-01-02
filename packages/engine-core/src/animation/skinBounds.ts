@@ -7,19 +7,13 @@ import { canonicalRotatePoint } from '../model/transform';
 import type { SkinBonePoints } from './contract';
 import { localVectorOf, poseBonesAt, type WorldPose } from './worldPose';
 
-const nodeGeometryRotation = (node: SceneNode): Vec3 =>
-  node.kind === 'plane' ? [0, 0, 0] : node.transform.rotation;
-
 const toRestWorld = (localPt: Vec3, chain: readonly SceneNode[]): Vec3 => {
   let pt = localPt;
   for (let i = 0; i < chain.length; i += 1) {
     const owner = chain[i]!;
     const parent = chain[i + 1];
     const tr = sub3(nodeOrigin(owner), parent ? nodeOrigin(parent) : [0, 0, 0]);
-    pt = add3(
-      canonicalRotatePoint(mul3(pt, owner.transform.scale), nodeGeometryRotation(owner)),
-      tr,
-    );
+    pt = add3(canonicalRotatePoint(mul3(pt, owner.transform.scale), owner.transform.rotation), tr);
   }
   return pt;
 };

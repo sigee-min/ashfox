@@ -1,3 +1,7 @@
+import { isSurfaceTilePx } from '../../../../../library/sdk/spec/surface';
+import { bakeLeafCluster } from '../../../textures/surface/leafCluster';
+import { formatRgbHex } from '../../../textures/color';
+import type { RecordEntry } from '../../../project/stdlib/records';
 import { fnv1a32 } from '@ashfox/internal-contracts';
 import { createLazyValue } from '../../../lazy';
 import type { ChartAuthoringTelemetry } from '../../../model/telemetry';
@@ -64,7 +68,7 @@ export interface PreparedChart {
   readonly copy?: boolean;
   readonly paints?: readonly FacePaint[];
   readonly paintKey: string;
-  readonly fillRole: string;
+  readonly paint: string | RecordEntry<'leaf_cluster'>['value'];
   readonly chart: ProgramTextureChart;
   readonly abiWidth: number;
   readonly abiHeight: number;
@@ -470,11 +474,49 @@ const finalizeChart = (
   };
 };
 
-const applyChart = (chart: PreparedChart, compose: ComposeContext, detailKey: string) => {
+// A cluster owns the full colour and coverage tile. Rasterize only after
+// atlas packing has checked the chart dimensions and total texture budget.
+const paintChart = (chart: PreparedChart, compose: ComposeContext) => {
   const grid = compose.createGrid(chart.abiWidth, chart.abiHeight);
-  const baseRoleId = grid.roleIds.get(chart.fillRole);
-  if (baseRoleId === undefined) throw new Error(`Missing prepared chart fill ${chart.fillRole}`);
-  fill(grid, 0, 0, chart.abiWidth, chart.abiHeight, baseRoleId, 2);
+  const { paint } = chart;
+  if (typeof paint === 'string') {
+    const baseRoleId = grid.roleIds.get(paint);
+    if (baseRoleId === undefined) throw new Error(`Missing prepared chart fill ${paint}`);
+    fill(grid, 0, 0, chart.abiWidth, chart.abiHeight, baseRoleId, 2);
+    return { grid, baseRoleId, coverage: chart.coverage };
+  }
+  if (!isSurfaceTilePx(paint.size))
+    return compose.report.fail(
+      chart.chart.span,
+      'asset.texture.chart-size-mismatch',
+      'A leaf cluster requires a supported surface tile size.',
+    );
+  const { rgba } = bakeLeafCluster(paint, paint.size);
+  const ids = new Map<string, number>();
+  const roles = [...grid.roles];
+  let coverage = '';
+  for (let i = 0; i < grid.values.length; i++) {
+    const offset = i * 4;
+    const opaque = rgba[offset + 3]! >= 128;
+    coverage += opaque ? '1' : '0';
+    if (!opaque) continue;
+    const color = formatRgbHex(rgba[offset]!, rgba[offset + 1]!, rgba[offset + 2]!);
+    if (!ids.has(color)) ids.set(color, roles.push({ kind: 'color', color }) - 1);
+    if (roles.length > 65536)
+      return compose.report.fail(
+        chart.chart.span,
+        'asset.texture-budget',
+        'Chart palette exceeds the paint grid capacity.',
+      );
+    grid.values[i] = ids.get(color)!;
+  }
+  return { grid: { ...grid, roles }, baseRoleId: 0, coverage };
+};
+
+const applyChart = (chart: PreparedChart, compose: ComposeContext, detailKey: string) => {
+  const painted = paintChart(chart, compose);
+  if (!painted) return null;
+  const { grid, baseRoleId, coverage } = painted;
   const state: ChartRunState = {
     chart: chart.chart,
     regions: chart.regions,
@@ -511,7 +553,9 @@ const applyChart = (chart: PreparedChart, compose: ComposeContext, detailKey: st
     )
       return null;
   }
-  return compose.report.bad ? null : finalizeChart(chart, state, baseRoleId, compose, detailKey);
+  return compose.report.bad
+    ? null
+    : finalizeChart({ ...chart, coverage }, state, baseRoleId, compose, detailKey);
 };
 
 /** What the packer placed for a chart: its net, and a tile for each paint variant. */
@@ -593,6 +637,7 @@ export const composeTextureCharts = (
     pbrGrids.push(result.pbrGrid);
     const id = chart.usageId ?? chart.chart.id;
     charts[id] = {
+      ...(typeof chart.paint !== 'string' ? { leafCluster: true } : {}),
       paints: chart.paints,
       id,
       layout: chart.chart.layout,

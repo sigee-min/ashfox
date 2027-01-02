@@ -6,14 +6,13 @@ import { weightedSrgbLuminance } from '../color';
 import { linearToSrgbByte, srgbFromHex, toLinear } from '../colorSpace';
 import type { LinearTriple } from '../procedural/contract';
 import { visitNearest } from '../procedural/cutout';
-import { wrapIdx } from '../procedural/noise';
 import {
   clampDryReflectance,
   clampDryRoughness,
   isDryNonmetal,
   sampleRamp,
 } from './materials/shared';
-import { sampleLeafBlade, type LeafShapeKind } from './leafShapes';
+import { sampleLeafBlade } from './leafShapes';
 
 type LeafCluster = RecordEntry<'leaf_cluster'>['value'];
 
@@ -33,7 +32,6 @@ interface ShootSeg {
   readonly y0: number;
   readonly x1: number;
   readonly y1: number;
-  readonly angle: number;
 }
 
 const nextRand = (state: { s: number }): number => {
@@ -81,60 +79,11 @@ const writeTexel = (
   c.roughness[idx] = c.dry ? clampDryRoughness(rough) : clamp01(rough);
 };
 
-// Length, width and count balance silhouette area at a common authored density.
-const BLADES: Readonly<Record<LeafShapeKind, readonly [number, number, number]>> = {
-  ovate: [1.05, 0.72, 57],
-  lobed: [1.18, 0.82, 43],
-  cordate: [1.04, 0.9, 30],
-  lanceolate: [1.28, 0.56, 43],
-  vine: [1.28, 0.58, 47],
-  needle: [1.62, 0.66, 26],
-  scale: [1.52, 0.74, 26],
-  frond: [1.75, 0.92, 20],
-  bipinnate: [1.55, 0.8, 28],
-  blossom: [0.98, 0.98, 90],
-  palmate: [1.08, 1.06, 45],
-  fan: [1.08, 1.06, 51],
-};
-
-/** Generates a full-tile branching twig skeleton that wraps seamlessly across voxel edges. */
-const buildBranchShoots = (
-  size: number,
-  shape: LeafShapeKind,
-  rng: { s: number },
-): readonly ShootSeg[] => {
-  const segs: ShootSeg[] = [];
-  if (shape === 'lanceolate' || shape === 'vine') {
-    for (let i = 0; i < 8; i += 1) {
-      const x0 = ((i + 0.5) / 8) * size + (nextRand(rng) - 0.5) * size * 0.08;
-      const y0 = nextRand(rng) * size * 0.25;
-      const len = size * (0.68 + nextRand(rng) * 0.28);
-      const ang = Math.PI * 0.5 + (nextRand(rng) - 0.5) * 0.34;
-      segs.push({ x0, y0, x1: x0 + Math.cos(ang) * len, y1: y0 + Math.sin(ang) * len, angle: ang });
-    }
-    return segs;
-  }
-  const stemCount = shape === 'frond' ? 10 : 8;
-  for (let i = 0; i < stemCount; i += 1) {
-    const col = i % 4;
-    const row = Math.floor(i / 4);
-    const x0 = ((col + 0.15 + nextRand(rng) * 0.7) / 4) * size;
-    const y0 = ((row + 0.15 + nextRand(rng) * 0.7) / Math.ceil(stemCount / 4)) * size;
-    const ang =
-      shape === 'scale'
-        ? -Math.PI * 0.5 + (nextRand(rng) - 0.5) * 1.15
-        : nextRand(rng) * Math.PI * 2;
-    const len = size * (0.34 + nextRand(rng) * 0.22);
-    segs.push({ x0, y0, x1: x0 + Math.cos(ang) * len, y1: y0 + Math.sin(ang) * len, angle: ang });
-  }
-  return segs;
-};
-
 const paintTwigs = (c: LeafCanvas, cluster: LeafCluster, shoots: readonly ShootSeg[]): void => {
   const bark = toLinearHex(cluster.twig_color ?? cluster.ramp[0]!);
   const shadow = toLinearHex(cluster.ramp[0]!);
   const twigRgb = bark.map((channel, i) => channel * 0.35 + shadow[i]! * 0.65);
-  const rad = Math.max(0.5, c.size * 0.0055);
+  const rad = Math.max(0.5, c.size * 0.009);
   const { size } = c;
   for (let i = 0; i < shoots.length; i += 1) {
     const s = shoots[i]!;
@@ -148,7 +97,6 @@ const paintTwigs = (c: LeafCanvas, cluster: LeafCluster, shoots: readonly ShootS
     const minY = Math.floor(Math.min(s.y0, s.y1) - radius - 1);
     const maxY = Math.ceil(Math.max(s.y0, s.y1) + radius + 1);
     for (let y = minY; y <= maxY; y += 1) {
-      const wy = wrapIdx(y, size);
       for (let x = minX; x <= maxX; x += 1) {
         const t = clamp01(((x - s.x0) * dx + (y - s.y0) * dy) / lenSq);
         const px = s.x0 + dx * t;
@@ -156,7 +104,7 @@ const paintTwigs = (c: LeafCanvas, cluster: LeafCluster, shoots: readonly ShootS
         const dist = Math.hypot(x - px, y - py);
         const rLocal = radius * (1 - 0.45 * t);
         if (dist > rLocal) continue;
-        const idx = wy * size + wrapIdx(x, size);
+        const idx = y * size + x;
         if (c.zBuf[idx]! > depth) continue;
         const shade = 0.88 + 0.12 * (1 - dist / Math.max(0.5, rLocal));
         writeTexel(
@@ -183,7 +131,6 @@ const paintBladeRaster = (
   length: number,
   width: number,
   depth: number,
-  shade: number,
 ): void => {
   const { size } = c;
   const { shape } = cluster;
@@ -191,11 +138,11 @@ const paintBladeRaster = (
   const sin = Math.sin(angle);
   // Project a folded blade in the same local frame that defines its silhouette.
   const tilt = shape === 'blossom' ? 0 : 1.15;
-  const reach = Math.hypot(length, width) + 2;
-  const minX = Math.floor(cx - reach);
-  const maxX = Math.ceil(cx + reach);
-  const minY = Math.floor(cy - reach);
-  const maxY = Math.ceil(cy + reach);
+  const reach = Math.hypot(length, width) * 0.5 + 1;
+  const minX = Math.max(0, Math.floor(cx - reach));
+  const maxX = Math.min(size - 1, Math.ceil(cx + reach));
+  const minY = Math.max(0, Math.floor(cy - reach));
+  const maxY = Math.min(size - 1, Math.ceil(cy + reach));
   const invLength = 1 / length;
   const invHalfWidth = 2 / width;
   const rBase = cluster.roughness.base;
@@ -203,25 +150,31 @@ const paintBladeRaster = (
   const isBlossom = shape === 'blossom' && accentRamp.length >= 2;
   const rampMax = ramp.length - 1;
   const rampLoMax = ramp.length - 2;
-  // Keep canopy value groups restrained; interior occlusion lives in baked AO.
-  const shadeBase = 0.06 + shade * 0.69;
+  // Recessed shoots use the shaded stops even at their tips.
+  const light = smoothstep(0.22, 0.96, depth - 0.35 * (cy / size - 0.5));
   const hit = { inside: false, edge: 0, cross: 0, along: 0, vein: 0 };
   for (let y = minY; y <= maxY; y += 1) {
     const dy = y - cy;
-    const rowOff = wrapIdx(y, size) * size;
-    const uBase = dy * sin * invLength + 0.14;
+    const rowOff = y * size;
+    const uBase = dy * sin * invLength + 0.5;
     const vBase = dy * cos * invHalfWidth;
     for (let x = minX; x <= maxX; x += 1) {
       const dx = x - cx;
       sampleLeafBlade(shape, dx * cos * invLength + uBase, -dx * sin * invHalfWidth + vBase, hit);
       if (!hit.inside) continue;
-      const idx = rowOff + wrapIdx(x, size);
+      const idx = rowOff + x;
       const prevZ = c.zBuf[idx]!;
       const localDepth = clamp01(depth + hit.edge * 0.055 + hit.vein * 0.025);
       if (prevZ >= localDepth) continue;
       // A stepped rim separates overlapping leaves without baking a lighting direction.
-      const overlapDark = hit.edge < 0.15 ? (prevZ >= 0 ? 0.61 : 0.78) : 1;
-      const t = clamp01(shadeBase + hit.along * 0.09 + hit.vein * 0.08 + hit.edge * 0.16) * rampMax;
+      const overlapDark = hit.edge < 0.15 && prevZ >= 0 ? 0.74 : 1;
+      const t =
+        clamp01(
+          light * (0.45 + hit.along * 0.29) +
+            hit.along * 0.16 +
+            hit.vein * 0.14 +
+            (hit.edge < 0.17 ? 0.08 : 0),
+        ) * rampMax;
       const lo = Math.min(Math.floor(t), rampLoMax);
       const f = Math.round((t - lo) * 4) / 4;
       const ra = ramp[lo]!;
@@ -242,7 +195,7 @@ const paintBladeRaster = (
         idx,
         [r * overlapDark, g * overlapDark, b * overlapDark],
         localDepth,
-        0.46 + 0.54 * localDepth - (prevZ >= 0 ? 0.08 : 0),
+        0.35 + 0.65 * light * (0.52 + 0.48 * hit.along),
         rBase + rFromH * localDepth + hit.vein * 0.04,
         tilt * (cos - fold * sin),
         -tilt * (sin + fold * cos),
@@ -251,96 +204,42 @@ const paintBladeRaster = (
   }
 };
 
-const sampleBladeAngle = (
-  shape: LeafShapeKind,
-  shootAngle: number,
-  side: number,
-  rng: { s: number },
-): number => {
-  if (shape === 'lanceolate' || shape === 'vine') {
-    return Math.PI * 0.5 + (nextRand(rng) - 0.5) * 0.62;
-  }
-  if (shape === 'scale') return shootAngle + (nextRand(rng) - 0.5) * 0.55;
-  if (shape === 'frond') return shootAngle + (nextRand(rng) - 0.5) * 0.85;
-  if (shape === 'needle') return shootAngle + side * 0.52 + (nextRand(rng) - 0.5) * 0.72;
-  if (shape === 'bipinnate')
-    return (nextRand(rng) < 0.5 ? 0 : Math.PI) + (nextRand(rng) - 0.5) * 0.6;
-  return nextRand(rng) < 0.5
-    ? shootAngle + side * 0.65 + (nextRand(rng) - 0.5) * 0.9
-    : nextRand(rng) * Math.PI * 2;
-};
-
 const paintBlades = (
   c: LeafCanvas,
   cluster: LeafCluster,
-  shoots: readonly ShootSeg[],
   ramp: readonly LinearTriple[],
   accentRamp: readonly LinearTriple[],
   rng: { s: number },
 ): void => {
   const { size } = c;
-  const { shape } = cluster;
-  const blossom = shape === 'blossom';
-  const base = size * (blossom ? 0.19 : 0.255) * cluster.leaf_scale;
-  const [lm, wm, blades] = BLADES[shape];
-  const baseLen = base * lm;
-  const baseWid = base * wm;
-  const densityGain = 0.48 + cluster.density * 0.71;
-  const count = Math.max(16, Math.round(blades * densityGain));
-  // Stratify blade centres across the wrap so the silhouette has a few open gaps
-  // without a regular row of holes along the voxel edges.
-  const gridN = Math.max(3, Math.ceil(Math.sqrt(count)));
-  const cell = size / gridN;
-  const perm = Array.from({ length: gridN * gridN }, (_, i) => i);
-  for (let i = perm.length - 1; i > 0; i -= 1) {
-    const j = Math.floor(nextRand(rng) * (i + 1));
-    [perm[i], perm[j]] = [perm[j]!, perm[i]!];
-  }
-  for (let i = 0; i < count; i += 1) {
-    const slot = perm[i % perm.length]!;
-    const gx = slot % gridN;
-    const gy = Math.floor(slot / gridN);
-    const seg = shoots[i % shoots.length]!;
-    const jitter = 0.14 + nextRand(rng) * 0.72;
-    const jitterY = 0.14 + nextRand(rng) * 0.72;
-    const px = wrapIdx((gx + jitter) * cell, size);
-    const py = wrapIdx((gy + jitterY) * cell, size);
-    const side = i % 2 === 0 ? 1 : -1;
-    const angle = sampleBladeAngle(shape, seg.angle, side, rng);
-    const sizeVar = 0.8 + nextRand(rng) * 0.4;
-    // A second, shaded spray shows through openings between the front blades.
-    // Both layers use real blade silhouettes. Uncovered texels still cut out.
-    const tone = Math.floor(nextRand(rng) * 4) / 3;
-    // Broader, less numerous inner sprays group the remaining openings between twigs.
-    const inner = blossom ? 1 : 1.18;
-    if (blossom || i % 2 === 0)
-      paintBladeRaster(
-        c,
-        cluster,
-        ramp,
-        [],
-        px + size * 0.43,
-        py - size * 0.38,
-        angle + 1.7,
-        baseLen * sizeVar * inner,
-        baseWid * sizeVar * inner,
-        0.015,
-        tone * 0.18 + (blossom ? 0 : 0.16),
-      );
+  const count = Math.round(7 + 2 * cluster.density);
+  const spread = ['blossom', 'palmate', 'fan'].includes(cluster.shape) ? 1.52 : 1;
+  const shoots: ShootSeg[] = [{ x0: size * 0.5, y0: size * 0.96, x1: size * 0.5, y1: size * 0.3 }];
+  for (let i = 0; i < count; i++) {
+    const tip = i === count - 1;
+    const side = i % 2 ? 1 : -1;
+    const angle = -Math.PI / 2 + (tip ? 0 : side * (1.16 + 0.22 * nextRand(rng)));
+    const length = size * (tip ? 0.26 : 0.408 + 0.018 * nextRand(rng)) * cluster.leaf_scale;
+    const width = size * (tip ? 0.22 : 0.142 + 0.009 * nextRand(rng)) * cluster.leaf_scale * spread;
+    const y0 = size * (tip ? 0.3 + 0.02 : 0.91 - (0.55 * i) / (count - 2));
+    const x0 = size * 0.5;
+    const x1 = x0 + 0.039 * size * Math.cos(angle),
+      y1 = y0 + 0.039 * size * Math.sin(angle);
+    shoots.push({ x0, y0, x1, y1 });
     paintBladeRaster(
       c,
       cluster,
       ramp,
       accentRamp,
-      px,
-      py,
+      x1 + length * 0.47 * Math.cos(angle),
+      y1 + length * 0.47 * Math.sin(angle),
       angle,
-      baseLen * sizeVar,
-      baseWid * sizeVar,
-      0.22 + (i / count) * 0.72,
-      tone,
+      length,
+      width,
+      tip ? 0.69 : i % 4 === 1 ? 0.3 : 0.54 + 0.32 * nextRand(rng),
     );
   }
+  paintTwigs(c, cluster, shoots);
 };
 
 const paintBerry = (
@@ -352,7 +251,6 @@ const paintBerry = (
 ): void => {
   const n = c.size;
   for (let y = Math.floor(by - r - 1); y <= Math.ceil(by + r + 1); y += 1) {
-    const wy = wrapIdx(y, n);
     for (let x = Math.floor(bx - r - 1); x <= Math.ceil(bx + r + 1); x += 1) {
       const dx = (x - bx) / r;
       const dy = (y - by) / r;
@@ -360,7 +258,7 @@ const paintBerry = (
       if (d2 > 1) continue;
       const nz = Math.sqrt(Math.max(0.05, 1 - d2));
       const rgb = sampleRamp(ramp, clamp01(0.28 + nz * 0.55 - dy * 0.25 - dx * 0.15));
-      writeTexel(c, wy * n + wrapIdx(x, n), rgb, 0.98, 0.78 + 0.22 * nz, 0.36);
+      writeTexel(c, y * n + x, rgb, 0.98, 0.78 + 0.22 * nz, 0.36);
     }
   }
 };
@@ -374,12 +272,12 @@ const paintAccents = (
   if (ramp.length < 2) return;
   const n = c.size;
   if (accent === 'berry') {
-    for (let g = 0; g < 6; g += 1) {
-      const gx = nextRand(rng) * n;
-      const gy = nextRand(rng) * n;
+    for (let g = 0; g < 2; g += 1) {
+      const gx = (0.5 + (nextRand(rng) - 0.5) * 0.06) * n;
+      const gy = (0.44 + g * 0.29) * n;
       const berries = 2 + Math.floor(nextRand(rng) * 2);
       for (let b = 0; b < berries; b += 1) {
-        const r = n * (0.056 + nextRand(rng) * 0.022);
+        const r = n * (0.032 + nextRand(rng) * 0.012);
         paintBerry(
           c,
           gx + (nextRand(rng) - 0.5) * r * 2.4,
@@ -413,23 +311,6 @@ const paintAccents = (
   }
 };
 
-const sprayGaps = ({ size, zBuf }: LeafCanvas): Uint8Array => {
-  // Keep only gaps wide enough to show a patch of the next spray.
-  const gaps = new Uint8Array(zBuf.length);
-  const patch = new Uint32Array(16);
-  for (let i = 0; i < zBuf.length; i++) {
-    if (zBuf[i]! >= 0) continue;
-    let count = 0;
-    for (let y = 0; y < 4; y++)
-      for (let x = 0; x < 4; x++) {
-        const j = ((Math.floor(i / size) + y) % size) * size + (((i % size) + x) % size);
-        if (zBuf[j]! < 0) patch[count++] = j;
-      }
-    if (count === patch.length) for (const j of patch) gaps[j] = 1;
-  }
-  return gaps;
-};
-
 /**
  * Deterministically bakes a species-specific 128px (or requested SurfaceTilePx) botanical leaf
  * cluster texture with albedo, binary cutout alpha, analytic tangent-space normals, cavity AO,
@@ -452,17 +333,13 @@ export const bakeLeafCluster = (cluster: LeafCluster, size: SurfaceTilePx) => {
     roughness: new Float32Array(n).fill(cluster.roughness.base),
     zBuf: new Float32Array(n).fill(-1),
   };
-  const shoots = buildBranchShoots(size, cluster.shape, rng);
-  paintTwigs(c, cluster, shoots);
-  paintBlades(c, cluster, shoots, ramp, accentRamp, rng);
+  paintBlades(c, cluster, ramp, accentRamp, rng);
   paintAccents(c, cluster.accent, accentRamp, rng);
-  const gaps = c.blossom ? undefined : sprayGaps(c);
   const any = visitNearest(
     size,
     size,
     (i) => c.rgba[i * 4 + 3]! > 0,
     (i, nearest) => {
-      if (gaps && !gaps[i]) c.rgba[i * 4 + 3] = 255;
       c.rgba[i * 4] = c.rgba[nearest * 4]!;
       c.rgba[i * 4 + 1] = c.rgba[nearest * 4 + 1]!;
       c.rgba[i * 4 + 2] = c.rgba[nearest * 4 + 2]!;

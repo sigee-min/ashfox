@@ -1,11 +1,9 @@
 ashfox 1
 // Voxel-block nature library: fallen logs and cutout shrubs.
 module foliage{
+import "std/world/leaf/canopy" as leaves;
 import "std/model/motion/nature" as nat;
 export resource FallenLogSurface : surface_contract{chart bark { layout = box;}chart bark_top { layout = box;}chart hollow { layout = box;}chart stub { layout = box;}chart moss { layout = box;}chart fungus { layout = box;}material=double;}
-export resource ShrubSurface : surface_contract{chart stem { layout = box;}chart leaf_low { layout = flat;coverage=optional;}chart leaf_mid { layout = flat;coverage=optional;}chart leaf_top { layout = flat;coverage=optional;}material=double;}
-export resource BushSurface : surface_contract{chart stem { layout = box;}chart leaf_low { layout = flat;coverage=optional;}chart leaf_mid { layout = flat;coverage=optional;}chart leaf_top { layout = flat;coverage=optional;}chart berry { layout = flat;coverage=optional;}material=double;}
-export resource HedgeSurface : surface_contract{chart stem { layout = box;}chart leaf_low { layout = flat;coverage=optional;}chart leaf_top { layout = flat;coverage=optional;}material=double;}
 export component FallenLog { param log_scale:ratio=1;
 requires rig skeleton:nat.FoliageRig;requires surface skin:FallenLogSurface;
 bind bone R to skeleton.root;bind bone T to skeleton.trunk;bind bone C to skeleton.canopy;
@@ -24,6 +22,39 @@ cube fa{at=(-6.5u*log_scale,3.5u*log_scale,-5.5u*log_scale);size=(4u,1u,2u);surf
 cube fb{at=(-3u*log_scale,2.2u*log_scale,-5.2u*log_scale);size=(4u,1u,2u);surface=skin.fungus;}
 cube fc{at=(5.5u*log_scale,2.8u*log_scale,-5.2u*log_scale);size=(4u,1u,2u);surface=skin.fungus;}
 }}}}}
+export surface ShrubSurface {
+  material = double;
+  texture foliage {
+    density = 4;
+    background = bark;
+    background_alpha = 0;
+    palette { bark = (#362514, #523c24, #876335); }
+    chart stem { layout = box; fill = bark; }
+    chart spray { layout = flat; fill = leaves.crown_shrub; }
+  }
+}
+export surface BushSurface {
+  material = double;
+  texture foliage {
+    density = 4;
+    background = bark;
+    background_alpha = 0;
+    palette { bark = (#362514, #523c24, #876335); }
+    chart stem { layout = box; fill = bark; }
+    chart spray { layout = flat; fill = leaves.crown_berry; }
+  }
+}
+export surface HedgeSurface {
+  material = double;
+  texture foliage {
+    density = 4;
+    background = bark;
+    background_alpha = 0;
+    palette { bark = (#362514, #523c24, #876335); }
+    chart stem { layout = box; fill = bark; }
+    chart spray { layout = flat; fill = leaves.crown_oak; }
+  }
+}
 export component Bush { param bush_scale:ratio=1;
 requires rig skeleton:nat.FoliageRig;requires surface skin:ShrubSurface;
 bind bone R to skeleton.root;bind bone T to skeleton.trunk;bind bone C to skeleton.canopy;
@@ -32,15 +63,8 @@ cube s0{at=(-1.5u*bush_scale,0,-1.5u*bush_scale);size=(3u*bush_scale,3u*bush_sca
 cube s1{at=(-1.5u*bush_scale,3u*bush_scale,-1.5u*bush_scale);size=(3u*bush_scale,3u*bush_scale,3u*bush_scale);surface=skin.stem;}
 cube bw{at=(-4.5u*bush_scale,3u*bush_scale,-1.5u*bush_scale);size=(3u*bush_scale,3u*bush_scale,3u*bush_scale);mirror_x=be;surface=skin.stem;}
 bone T{bone C{
-plane lf{at=(-4u*bush_scale,2u*bush_scale,4u*bush_scale);size=(8u*bush_scale,8u*bush_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.leaf_low;}
-plane lb{at=(-4u*bush_scale,2u*bush_scale,-4u*bush_scale);size=(8u*bush_scale,8u*bush_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.leaf_low;}
-plane ll{at=(-4u*bush_scale,2u*bush_scale,-4u*bush_scale);size=(8u*bush_scale,8u*bush_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.leaf_low;}
-plane lr{at=(4u*bush_scale,2u*bush_scale,-4u*bush_scale);size=(8u*bush_scale,8u*bush_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.leaf_low;}
-plane mf{at=(-4u*bush_scale,5u*bush_scale,4u*bush_scale);size=(8u*bush_scale,8u*bush_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.leaf_mid;}
-plane mb{at=(-4u*bush_scale,5u*bush_scale,-4u*bush_scale);size=(8u*bush_scale,8u*bush_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.leaf_mid;}
-plane ml{at=(-4u*bush_scale,5u*bush_scale,-4u*bush_scale);size=(8u*bush_scale,8u*bush_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.leaf_mid;}
-plane mr{at=(4u*bush_scale,5u*bush_scale,-4u*bush_scale);size=(8u*bush_scale,8u*bush_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.leaf_mid;}
-plane tt{at=(-4u*bush_scale,13u*bush_scale,-4u*bush_scale);size=(8u*bush_scale,8u*bush_scale);u_axis=(1,0,0);v_axis=(0,0,1);surface=skin.leaf_top;}
+plane foot{at=(-6u*bush_scale,-4u*bush_scale,0);size=(12u*bush_scale,14u*bush_scale);u_axis=(1,0,0);v_axis=(0,1,0);pivot=(6u*bush_scale,0,0);rotate=(0deg,137deg,0deg);surface=skin.spray;}
+plane crown{at=(-6u*bush_scale,0,0);size=(12u*bush_scale,14u*bush_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.spray;}
 }}}}}
 export component BerryBush { param bush_scale:ratio=1;
 requires rig skeleton:nat.FoliageRig;requires surface skin:BushSurface;
@@ -50,19 +74,8 @@ cube s0{at=(-1.5u*bush_scale,0,-1.5u*bush_scale);size=(3u*bush_scale,3u*bush_sca
 cube s1{at=(-1.5u*bush_scale,3u*bush_scale,-1.5u*bush_scale);size=(3u*bush_scale,3u*bush_scale,3u*bush_scale);surface=skin.stem;}
 cube bw{at=(-4.5u*bush_scale,3u*bush_scale,-1.5u*bush_scale);size=(3u*bush_scale,3u*bush_scale,3u*bush_scale);mirror_x=be;surface=skin.stem;}
 bone T{bone C{
-plane lf{at=(-4u*bush_scale,2u*bush_scale,4u*bush_scale);size=(8u*bush_scale,8u*bush_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.leaf_low;}
-plane lb{at=(-4u*bush_scale,2u*bush_scale,-4u*bush_scale);size=(8u*bush_scale,8u*bush_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.leaf_low;}
-plane ll{at=(-4u*bush_scale,2u*bush_scale,-4u*bush_scale);size=(8u*bush_scale,8u*bush_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.leaf_low;}
-plane lr{at=(4u*bush_scale,2u*bush_scale,-4u*bush_scale);size=(8u*bush_scale,8u*bush_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.leaf_low;}
-plane mf{at=(-4u*bush_scale,5u*bush_scale,4u*bush_scale);size=(8u*bush_scale,8u*bush_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.leaf_mid;}
-plane mb{at=(-4u*bush_scale,5u*bush_scale,-4u*bush_scale);size=(8u*bush_scale,8u*bush_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.leaf_mid;}
-plane ml{at=(-4u*bush_scale,5u*bush_scale,-4u*bush_scale);size=(8u*bush_scale,8u*bush_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.leaf_mid;}
-plane mr{at=(4u*bush_scale,5u*bush_scale,-4u*bush_scale);size=(8u*bush_scale,8u*bush_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.leaf_mid;}
-plane tt{at=(-4u*bush_scale,13u*bush_scale,-4u*bush_scale);size=(8u*bush_scale,8u*bush_scale);u_axis=(1,0,0);v_axis=(0,0,1);surface=skin.leaf_top;}
-plane bf{at=(-4u*bush_scale,2.5u*bush_scale,4.1u*bush_scale);size=(8u*bush_scale,8u*bush_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.berry;}
-plane bb{at=(-4u*bush_scale,2.5u*bush_scale,-4.1u*bush_scale);size=(8u*bush_scale,8u*bush_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.berry;}
-plane bl{at=(-4.1u*bush_scale,2.5u*bush_scale,-4u*bush_scale);size=(8u*bush_scale,8u*bush_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.berry;}
-plane br{at=(4.1u*bush_scale,2.5u*bush_scale,-4u*bush_scale);size=(8u*bush_scale,8u*bush_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.berry;}
+plane foot{at=(-6u*bush_scale,-4u*bush_scale,0);size=(12u*bush_scale,14u*bush_scale);u_axis=(1,0,0);v_axis=(0,1,0);pivot=(6u*bush_scale,0,0);rotate=(0deg,137deg,0deg);surface=skin.spray;}
+plane crown{at=(-6u*bush_scale,0,0);size=(12u*bush_scale,14u*bush_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.spray;}
 }}}}}
 export component Hedge { param hedge_scale:ratio=1;
 requires rig skeleton:nat.FoliageRig;requires surface skin:HedgeSurface;
@@ -71,12 +84,7 @@ geometry{bone R{
 cube sc{at=(-1u*hedge_scale,0,-1u*hedge_scale);size=(2u*hedge_scale,10u*hedge_scale,2u*hedge_scale);surface=skin.stem;}
 cube sl{at=(-6u*hedge_scale,0,-1u*hedge_scale);size=(2u*hedge_scale,10u*hedge_scale,2u*hedge_scale);mirror_x=sr;surface=skin.stem;}
 bone T{bone C{
-plane hfl{at=(-8u*hedge_scale,0,4u*hedge_scale);size=(8u*hedge_scale,10u*hedge_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.leaf_low;}
-plane hfr{at=(0,0,4u*hedge_scale);size=(8u*hedge_scale,10u*hedge_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.leaf_low;}
-plane hbl{at=(-8u*hedge_scale,0,-4u*hedge_scale);size=(8u*hedge_scale,10u*hedge_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.leaf_low;}
-plane hbr{at=(0,0,-4u*hedge_scale);size=(8u*hedge_scale,10u*hedge_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.leaf_low;}
-plane hl{at=(-8u*hedge_scale,0,-4u*hedge_scale);size=(8u*hedge_scale,10u*hedge_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.leaf_low;}
-plane hr{at=(8u*hedge_scale,0,-4u*hedge_scale);size=(8u*hedge_scale,10u*hedge_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.leaf_low;}
-plane ht{at=(-8u*hedge_scale,10u*hedge_scale,-4u*hedge_scale);size=(16u*hedge_scale,8u*hedge_scale);u_axis=(1,0,0);v_axis=(0,0,1);surface=skin.leaf_top;}
+plane foot{at=(-8u*hedge_scale,-4u*hedge_scale,0);size=(16u*hedge_scale,16u*hedge_scale);u_axis=(1,0,0);v_axis=(0,1,0);pivot=(8u*hedge_scale,0,0);rotate=(0deg,137deg,0deg);surface=skin.spray;}
+plane crown{at=(-8u*hedge_scale,0,0);size=(16u*hedge_scale,16u*hedge_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.spray;}
 }}}}}
 }

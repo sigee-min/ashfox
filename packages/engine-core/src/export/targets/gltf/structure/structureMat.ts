@@ -87,15 +87,14 @@ export const getLayerMaterialIndex = (
 
 /** Leaf material index for standalone structure crown batches. */
 export const getFoliageMaterialIndex = (reg: MaterialRegistry, tex: TextureAsset): number =>
-  dedupGltfMaterial(
-    reg.materials,
-    reg.cache,
-    buildTreeLeafBlockMaterial(
+  dedupGltfMaterial(reg.materials, reg.cache, {
+    ...buildTreeLeafBlockMaterial(
       reg.texIndexById.get(tex.id)!,
       reg.mrTexIndexById.get(tex.id),
       tex.surfaceTiles,
     ),
-  );
+    doubleSided: false,
+  });
 
 /** Material index for a custom prop texture, which follows the plain texture policy. */
 export const getModelMaterialIndex = (

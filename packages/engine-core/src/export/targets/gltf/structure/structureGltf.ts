@@ -30,7 +30,8 @@ import {
   createExportBundle,
 } from '../../../bundle';
 import { gltfValidationTarget, validateExportTarget } from '../../../targetValidate';
-import { computePositionsBounds, GltfBinaryWriter, type PositionBounds } from '../mesh/binary';
+import { structureIndices, structureBounds } from './structureGeometry';
+import { GltfBinaryWriter, type PositionBounds } from '../mesh/binary';
 import { glbBundleContent, withCameraExtras, withLookExtras } from '../gltfDocument';
 import { bindMaterialImages } from '../material/textureCompile';
 import { exportValidatedGltf } from '../exporter';
@@ -94,7 +95,7 @@ const compileBakedVoxelMesh = (
 ): { readonly mesh: GltfMesh; readonly bounds: PositionBounds } | null => {
   const active = batches.filter((b) => b.indices.length > 0 && b.positions.length > 0);
   if (active.length === 0) return null;
-  const bounds = computePositionsBounds(active.map((b) => b.positions));
+  const bounds = structureBounds(active.map((b) => b.positions));
   const primitives = active.map((batch) => {
     const tex = ctx.textures[batch.textureId];
     const faces = !foliage && tex?.surfaceTiles?.length ? ctx.sampleFaces(batch) : undefined;
@@ -105,7 +106,7 @@ const compileBakedVoxelMesh = (
       batch.positions,
       batch.normals,
       batch.uvs,
-      batch.indices,
+      structureIndices(batch),
       bounds,
       (uvTx) => resolveBatchMaterial(ctx, tex, batch.layer, foliage, uvTx),
       optionalLinearVertexColors(batch.colors, 3),

@@ -1,5 +1,11 @@
 import assert from 'node:assert/strict';
-import { compileDirectoryWorkspace, type DirectoryProduct } from '../../../src';
+import {
+  buildStructureGlbBytes,
+  evaluateGlbPerformance,
+  structurePerformanceBudget,
+  compileDirectoryWorkspace,
+  type DirectoryProduct,
+} from '../../../src';
 import { makeDirectoryConfig } from '../../project/harness';
 import { motionCueIds, scanStdLibrary, type StdExport } from './scan';
 import { GATED_KINDS, seqEntry, synthesizeEntry, type SynthEntry } from './synth';
@@ -79,6 +85,68 @@ const compileModule = (
 
 export const checkExports = (full: boolean) => {
   const failures: string[] = [];
+  for (const [spec, source] of virtualLibs) {
+    if (!spec.startsWith('std/asset/tree/')) continue;
+    const name = spec.split('/').pop()!;
+    const path = 'structures/' + name + '.ashfox';
+    const result = compileDirectoryWorkspace(
+      makeDirectoryConfig({ name, entries: [{ name, path }] }),
+      [{ path: 'assets/' + path, source }],
+      virtualLibs,
+    );
+    assert.ok(result.ok, text(result));
+    const product = result.products[0]!;
+    assert.equal(product.kind, 'structure');
+    const { metrics } = evaluateGlbPerformance(
+      buildStructureGlbBytes(product.structure),
+      structurePerformanceBudget('tree'),
+    );
+    assert.ok(
+      metrics.triangles > metrics.lod1Triangles &&
+        metrics.lod1Triangles > metrics.lod2Triangles &&
+        metrics.lod2Triangles > 0,
+      name,
+    );
+    for (const tree of [product.structure, ...Object.values(product.variants ?? {})]) {
+      const batch = tree.bakedMesh.batches.find((b) => b.isFoliage)!;
+      const { positions, indices } = batch;
+      assert.ok(indices.length > batch.frondCount! * 6, name);
+      // Directed endpoints cancel along each axis even when a strip subdivides an edge.
+      const ends = new Map<string, number>();
+      for (let i = batch.frondCount! * 6; i < indices.length; i += 3) {
+        const points = indices.slice(i, i + 3).map((j) => positions.slice(3 * j, 3 * j + 3));
+        points.forEach((a, j) => {
+          const b = points[(j + 1) % 3]!;
+          const axes = [0, 1, 2].filter((k) => a[k] !== b[k]);
+          if (axes.length !== 1) return;
+          for (const point of [a, b]) {
+            const key = axes + ':' + point;
+            ends.set(key, (ends.get(key) ?? 0) + (point === a ? 1 : -1));
+          }
+        });
+      }
+      const open = [...ends.values()].reduce((sum, n) => sum + Math.abs(n), 0) / 2;
+      assert.equal(open, 0, name);
+    }
+  }
+  const shrubs = modules.get('std/model/nature/foliage')!;
+  for (const name of ['Bush', 'BerryBush', 'Hedge']) {
+    const entry = synthesizeEntry(
+      modules,
+      shrubs.exports.find((e) => e.name === name)!,
+      0,
+    );
+    const result = compileEntries([entry]);
+    assert.ok(result.ok, text(result));
+    const product = result.products[0]!;
+    assert.equal(product.kind, 'model');
+    const masks = Object.values(product.model.textures).flatMap((t) => t.raster?.alphaMasks ?? []);
+    assert.ok(
+      masks.some(({ bits }) => bits.includes('0') && bits.includes('1')),
+      name,
+    );
+  }
+
   const bow = modules.get('std/model/motion/humanoid/bow')!;
   const draw = synthesizeEntry(
     modules,

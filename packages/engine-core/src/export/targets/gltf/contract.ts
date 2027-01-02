@@ -30,6 +30,7 @@ export type GltfExtensionName =
   | 'KHR_mesh_quantization'
   | 'EXT_mesh_gpu_instancing'
   | 'KHR_texture_transform'
+  | 'KHR_materials_specular'
   | 'KHR_materials_unlit';
 
 type AshfoxRenderRole =
@@ -258,6 +259,7 @@ export interface GltfMaterial {
   alphaCutoff?: number;
   doubleSided?: boolean;
   extensions?: {
+    KHR_materials_specular?: { specularFactor: number };
     KHR_materials_unlit?: Record<string, never>;
   };
   extras?: {
@@ -345,6 +347,7 @@ export interface GltfDocument {
 
 /** One target-local primitive batch before scene assembly. */
 export interface GltfPrimitiveData {
+  colors?: ArrayLike<number>;
   positions: ArrayLike<number>;
   normals: ArrayLike<number>;
   uvs?: ArrayLike<number>;

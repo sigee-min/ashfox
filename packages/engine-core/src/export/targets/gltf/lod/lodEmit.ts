@@ -5,8 +5,8 @@ import {
   type LodMandatory,
   type ModelBudget,
 } from '../../../../model/compiled';
+import { structureBounds, structureIndices } from '../structure/structureGeometry';
 import { structureFaceSampler } from '../../../../compiler/structure/mesh/lighting';
-import { crownShellTriangles } from './crownShell';
 import { collectLodStats, structurePerformanceBudget } from '../../../../audit/model/performance';
 import { countMultiQuadSavings } from '../../../../compiler/structure/mesh/atlasDemote';
 import type {
@@ -285,7 +285,7 @@ const buildColorLodMesh = (
     name: matName,
     ...(twoSided ? { doubleSided: true } : {}),
   });
-  const bounds = computePositionsBounds([p]);
+  const bounds = model ? computePositionsBounds([p]) : structureBounds([p]);
   const prim = compileGltfPrimitive(
     st.writer,
     normalizePositionsWithBounds(p, bounds),
@@ -359,14 +359,14 @@ const buildStructLod1Foliage = (
   const leafBatches = batches.filter((b) => isActiveBatch(b, true));
   if (leafBatches.length === 0) return undefined;
   const mats = buildLod1BaseMatMap(st.materials);
-  const bounds = computePositionsBounds(leafBatches.map((b) => b.positions));
+  const bounds = structureBounds(leafBatches.map((b) => b.positions));
   const prims = leafBatches.map((b) =>
     compileQuantizedGltfPrimitive(
       st.writer,
       b.positions,
       b.normals,
       b.uvs,
-      b.indices,
+      structureIndices(b),
       bounds,
       () =>
         resolveAndRecordFoliage(st, resolveLod1Texture(product, st, textures, b.textureId), mats),
@@ -416,9 +416,13 @@ const buildStructLod2Combined = (
     ? Array.from(leafColors.values)
     : new Array<number>(leafVerts * 3).fill(1);
   const lightBake = b2 ? new Array<number>(leafVerts * 4).fill(0) : undefined;
-  const indices = [...leafBatch.indices];
+  const indices = [...structureIndices(leafBatch)];
   if (b2 && b2.indices.length > 0 && b2.positions.length > 0) {
-    const [su, sv] = texture ? [1 - 64 / texture.width, 1 - 64 / texture.height] : [0.75, 0.75];
+    // Closed backing follows all folded wings. Sample the final quad,
+    // so unused atlas slots cannot punch holes in the trunk.
+    const at = uvs.length - 8;
+    const su = (uvs[at]! + uvs[at + 4]!) * 0.5;
+    const sv = (uvs[at + 1]! + uvs[at + 5]!) * 0.5;
     const verts = b2.positions.length / 3;
     pushOrFill(positions, b2.positions, 0, 0);
     pushOrFill(normals, b2.normals, 0, 0);
@@ -430,7 +434,7 @@ const buildStructLod2Combined = (
     if (lightBake) pushOrFill(lightBake, sampleLight(b2), verts * 4, 0);
     for (let i = 0; i < b2.indices.length; i += 1) indices.push(b2.indices[i]! + leafVerts);
   }
-  const bounds = computePositionsBounds([positions]);
+  const bounds = structureBounds([positions]);
   const prim = compileQuantizedGltfPrimitive(
     st.writer,
     positions,
@@ -495,7 +499,7 @@ const buildStructLod1 = (
     target,
   );
   const mats = buildLod1BaseMatMap(st.materials);
-  const bounds = computePositionsBounds(collapsed.batches.map((b) => b.positions));
+  const bounds = structureBounds(collapsed.batches.map((b) => b.positions));
   const sampleFaces = structureFaceSampler(product);
   const prims = collapsed.batches.map((b) => {
     const tiles = collapsed.textures[b.textureId]?.surfaceTiles;
@@ -543,7 +547,6 @@ const assembleStructureHierarchy = (
   st: LodEmitState,
   product: StructureProduct,
   l1Kids: number[],
-  mandatory: LodMandatory | undefined,
   l2Mesh: QMesh | undefined,
   l2Role: 'structure_shell' | 'leaf_block',
   meta: AshfoxLodMetadata,
@@ -563,7 +566,6 @@ const assembleStructureHierarchy = (
         ashfoxTier: 1,
         ashfoxRole: 'structure_shell',
         ashfoxCastShadow: true,
-        ...(mandatory && { ashfoxMandatory: mandatory }),
       },
     }) - 1;
   const l2Idx =
@@ -616,19 +618,7 @@ export const attachStructureLods = (
     accessors: st.writer.state.accessors,
     scenes: [{ nodes: l1Kids }],
   }).triangles[0]!;
-  // Only a tree's crown, the one shell both tiers draw, is counted outside the ratio.
-  const shell = product.grid.auditProfile === 'tree' ? product.bakedMesh.crownShell : undefined;
-  const crown =
-    shell &&
-    crownShellTriangles(
-      product.bakedMesh.batches.find((b) => b.isFoliage && b.textureId === shell.textureId)!,
-      shell,
-    );
-  const mandatory: LodMandatory | undefined = crown
-    ? { triangles: crown, crown: true, reducible: base - crown }
-    : undefined;
   const budget = structurePerformanceBudget(product.grid.auditProfile);
-  // The builder still prunes toward the ratio alone: the record changes the verdict, not the mesh.
   const target = lod1Allowance(base, budget);
   const l1Voxel = buildStructLod1(product, st, sampleLight, target - fixed);
   if (l1Voxel) {
@@ -669,22 +659,24 @@ export const attachStructureLods = (
     Math.hypot(w, h, d) * 0.5,
   ]);
   return {
-    ...assembleStructureHierarchy(compiled, st, product, l1Kids, mandatory, l2Mesh, l2Role, meta),
+    ...assembleStructureHierarchy(compiled, st, product, l1Kids, l2Mesh, l2Role, meta),
     additionalTextures,
   };
 };
 
-const appendLod1Model = (
+const appendModelTier = (
   { document: doc, clip }: ReturnType<typeof buildModelLod1Document>,
   st: LodEmitState,
   baseById: ReadonlyMap<string, number>,
   atlasMeta: NonNullable<BoundGltf['atlasMeta']>,
+  sprigTier?: 1 | 2,
 ): GltfNode[] => {
   const normalMaterialIndices = new Set<number>();
   st.materials.forEach((m, idx) => {
     if (m.normalTexture !== undefined) normalMaterialIndices.add(idx);
   });
   const l1 = compileGltfScene(doc, {
+    sprigTier,
     clip,
     writer: st.writer,
     materialByTextureId: atlasMeta.materialByTextureId,
@@ -1054,9 +1046,16 @@ export const attachModelLods = (
     regions || ('kind' in lod && lod.kind === 'vehicle' && !sourceDocument.states)
       ? outlineProjection(compiled, sourceDocument, analysis)
       : undefined;
-  const candidates = sourceDocument.states
-    ? [undefined]
-    : modelLod2Candidates(sourceDocument, lod, analysis, projection);
+  const plant =
+    !sourceDocument.states &&
+    !Object.keys(sourceDocument.animations).length &&
+    Object.values(sourceDocument.scene.nodes).some(
+      (node) => node.kind === 'plane' && node.leafCluster,
+    );
+  const candidates =
+    sourceDocument.states || plant
+      ? [undefined]
+      : modelLod2Candidates(sourceDocument, lod, analysis, projection);
   let middle: ReturnType<typeof buildModelLod1Document> | undefined;
   let loss: Error | undefined;
   for (const l2 of candidates) {
@@ -1075,6 +1074,7 @@ export const attachModelLods = (
       analysis,
       middle,
       l2,
+      plant,
     );
     loss = checkProjection(
       assembled,
@@ -1103,20 +1103,22 @@ const assembleModelLods = (
   analysis: ModelBoundsAnalysis,
   middle: ReturnType<typeof buildModelLod1Document>,
   l2: ModelLod2Mesh | undefined,
+  plant: boolean,
 ) => {
   const st = initLodState(compiled, options);
   const baseById = new Map<string, number>();
   st.nodes.forEach((n, i) => n.extras?.ashfoxId && baseById.set(n.extras.ashfoxId, i));
-  const l1Meshes = appendLod1Model(middle, st, baseById, compiled.atlasMeta!);
+  const tier = (level?: 1 | 2) => appendModelTier(middle, st, baseById, compiled.atlasMeta!, level);
+  const l1Meshes = tier(plant ? 1 : undefined);
   const l1Idx =
     l1Meshes.length <= 1
-      ? st.nodes.push({ ...(l1Meshes[0] ?? {}), name: `${sourceDocument.id}_LOD1` }) - 1
+      ? st.nodes.push({ ...l1Meshes[0], name: `${sourceDocument.id}_LOD1` }) - 1
       : st.nodes.push({
           name: `${sourceDocument.id}_LOD1`,
           children: l1Meshes.map((m) => st.nodes.push({ ...m }) - 1),
         }) - 1;
   st.nodes[l1Idx]!.extras = {
-    ...(st.nodes[l1Idx]!.extras ?? {}),
+    ...st.nodes[l1Idx]!.extras,
     ashfoxTier: 1,
     ...(middle.mandatory && { ashfoxMandatory: middle.mandatory }),
   };
@@ -1154,8 +1156,8 @@ const assembleModelLods = (
   const l2Idx =
     st.nodes.push({
       name: `${sourceDocument.id}_LOD2`,
-      ...(sourceDocument.states
-        ? { children: l1Meshes.map((m) => st.nodes.push({ ...m }) - 1) }
+      ...(sourceDocument.states || plant
+        ? { children: (plant ? tier(2) : l1Meshes).map((m) => st.nodes.push({ ...m }) - 1) }
         : l2Res
           ? {
               mesh: l2Res.meshIdx,
@@ -1164,7 +1166,10 @@ const assembleModelLods = (
           : {}),
       extras: { ashfoxTier: 2, ashfoxCastShadow: false },
     }) - 1;
-  const meta = buildLodDocumentMetadata(MODEL_LOD_DISTANCES, analysis.sphere);
+  const meta = buildLodDocumentMetadata(
+    plant ? DEFAULT_STRUCTURE_LOD_DISTANCES : MODEL_LOD_DISTANCES,
+    analysis.sphere,
+  );
   const roots = [...(compiled.document.scenes[0]?.nodes ?? [])];
   const meshRoots = roots.filter((idx) => st.nodes[idx]?.mesh !== undefined);
   const boneRoots = roots.filter((idx) => st.nodes[idx]?.mesh === undefined);
@@ -1179,8 +1184,18 @@ const assembleModelLods = (
   st.nodes[l0Idx] = {
     ...prev,
     name: `${sourceDocument.id}_LOD0`,
-    extras: { ...(prev.extras ?? {}), ashfoxTier: 0, ashfoxLod: meta },
+    extras: { ...prev.extras, ashfoxTier: 0, ...(!plant && { ashfoxLod: meta }) },
   };
-  const assembled = finalizeLodGltf(compiled, st, [...boneRoots, l0Idx, l1Idx, l2Idx]);
+  const levels = [l0Idx, l1Idx, l2Idx];
+  const visible = plant
+    ? [
+        st.nodes.push({
+          name: sourceDocument.name,
+          children: levels,
+          extras: { ashfoxLod: meta },
+        }) - 1,
+      ]
+    : levels;
+  const assembled = finalizeLodGltf(compiled, st, [...boneRoots, ...visible]);
   return { assembled, l0Idx, l1Idx, l2Idx };
 };

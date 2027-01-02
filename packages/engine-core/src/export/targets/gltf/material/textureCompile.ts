@@ -26,7 +26,7 @@ import { ensureGltfSampler, pushGltfImageTexture, type MegaAtlasRect } from './a
 import { bindChannelIndex } from './channelIndex';
 import { channelImage, channelLayout } from '../../../../textures/channels';
 import type { ChannelLayout } from '../../../../../../library/sdk/spec/channels';
-import { createGltfMaterial } from './material';
+import { createGltfMaterial, crownSpecular } from './material';
 import { collectNodeTextureUsage, packModelMegaAtlases, type NodeTextureUsage } from './megaAtlas';
 import { requireResolvedTexture } from './textures';
 
@@ -264,6 +264,11 @@ export const compileGltfTextures = (
       for (const material of acc.materials.slice(first))
         material.extras = { ...material.extras, ashfoxMaterialEffects: binding };
     }
+  }
+  for (const id of usage.crownTextureIds) {
+    const index = singleSidedMaterialByTextureId.get(id) ?? materialByTextureId.get(id)!;
+    const mat = acc.materials[index]!;
+    mat.extensions = { ...mat.extensions, ...crownSpecular(true) };
   }
   return {
     ...acc,

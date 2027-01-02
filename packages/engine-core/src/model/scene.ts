@@ -308,6 +308,8 @@ export const cubeGeometryRotation = (cube: CubeNode): Vec3 => {
 
 /** Scene projection of one canonical charted plane. */
 export interface PlaneNode extends NodeBase {
+  /** A leaf cluster uses this frame for its crown cross-section. */
+  readonly leafCluster?: boolean;
   kind: 'plane';
   /** Primitive-local width and height before the node transform. */
   size: Vec2;

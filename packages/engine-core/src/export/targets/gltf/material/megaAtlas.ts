@@ -35,6 +35,7 @@ type Extent = { width: number; height: number };
 export interface NodeTextureUsage {
   readonly extents?: ReadonlyMap<string, Extent>;
   readonly effectRects: ReadonlyMap<string, ReadonlyMap<string, MaterialRect>>;
+  readonly crownTextureIds: ReadonlySet<string>;
   readonly planeTextureIds: ReadonlySet<string>;
   readonly nonPlaneTextureIds: ReadonlySet<string>;
   readonly tiledTextureIds: ReadonlySet<string>;
@@ -81,6 +82,20 @@ function recordEffectFace(
   effectRects.set(texture.id, rects);
 }
 
+function recordExtent(
+  extents: Map<string, Extent> | undefined,
+  texture: TextureAsset | undefined,
+  uv: readonly [number, number, number, number] | undefined,
+) {
+  if (!extents || !texture || !uv) return;
+  const [x, y, u, v] = uv;
+  const prior = extents.get(texture.id);
+  extents.set(texture.id, {
+    width: Math.max(prior?.width ?? 0, Math.ceil(Math.max(x, u)) + ATLAS_PAD_PX),
+    height: Math.max(prior?.height ?? 0, Math.ceil(Math.max(y, v)) + ATLAS_PAD_PX),
+  });
+}
+
 /** Collect visible plane vs non-plane texture usage and out-of-bounds tiled textures. */
 export const collectNodeTextureUsage = (
   document: ProjectDocument,
@@ -89,24 +104,20 @@ export const collectNodeTextureUsage = (
   const extents = compact ? new Map<string, Extent>() : undefined;
   const visible = effectivelyVisibleSceneNodeIds(document);
   const effectRects = new Map<string, Map<string, MaterialRect>>();
+  const crownTextureIds = new Set<string>();
   const planeTextureIds = new Set<string>();
   const nonPlaneTextureIds = new Set<string>();
   const tiledTextureIds = new Set<string>();
   for (const node of Object.values(document.scene.nodes)) {
     if (!visible.has(node.id) || node.kind === 'bone' || node.kind === 'locator') continue;
     const target = node.kind === 'plane' ? planeTextureIds : nonPlaneTextureIds;
+    if (node.kind === 'plane' && node.leafCluster && node.faces.front.textureId)
+      crownTextureIds.add(node.faces.front.textureId);
     for (const face of Object.values(node.faces)) {
       if (!face.enabled || face.textureId === null) continue;
       target.add(face.textureId);
       const texture = document.textures[face.textureId];
-      if (extents && texture && face.uv) {
-        const [x, y, u, v] = face.uv;
-        const prior = extents.get(texture.id);
-        extents.set(texture.id, {
-          width: Math.max(prior?.width ?? 0, Math.ceil(Math.max(x, u)) + ATLAS_PAD_PX),
-          height: Math.max(prior?.height ?? 0, Math.ceil(Math.max(y, v)) + ATLAS_PAD_PX),
-        });
-      }
+      recordExtent(extents, texture, face.uv);
       if (texture?.materialEffects) {
         recordEffectFace(effectRects, texture, face.uv);
       }
@@ -119,6 +130,7 @@ export const collectNodeTextureUsage = (
     extents,
     effectRects,
     planeTextureIds,
+    crownTextureIds,
     nonPlaneTextureIds,
     tiledTextureIds,
   };
@@ -265,7 +277,7 @@ const collectBuckets = (
     }
     const resolved = resolveTextureRgba(document, tex, usage.planeTextureIds, resolvedTextures);
     if (!resolved) continue;
-    const key = renderStateBucketKey(tex);
+    const key = renderStateBucketKey(tex) + (usage.crownTextureIds.has(tex.id) ? '|crown' : '');
     const list = buckets.get(key) ?? [];
     list.push({ ...resolved, width, height });
     buckets.set(key, list);

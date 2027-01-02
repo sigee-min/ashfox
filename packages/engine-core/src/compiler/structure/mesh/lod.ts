@@ -678,12 +678,13 @@ export const buildStructureLodLevels = (
     raw: 0,
     merged: 0,
   };
-  const crown = mesh.crownShell;
-  const faces = crown ? crown.indices.length / 6 : 0;
-  const textures: Record<string, TextureAsset> = crown
-    ? { [crown.textureId]: mesh.textures[crown.textureId]! }
-    : {};
   const buildTier = (horizon: boolean): StructureBakedMesh => {
+    const crown = mesh.crownLods?.[horizon ? 1 : 0];
+    const leaves = crown ? [crown] : [];
+    const faces = (crown?.indices.length ?? 0) / 6;
+    const textures: Record<string, TextureAsset> = crown
+      ? { [crown.textureId]: mesh.textures[crown.textureId]! }
+      : {};
     ctx.full = new BatchStore();
     ctx.rep = new Set();
     ctx.nonRep = new BatchStore();
@@ -710,7 +711,7 @@ export const buildStructureLodLevels = (
           ...[...ctx.nonRep.values()]
             .filter((b) => b.indices.length > 0)
             .map((b) => finalizeBatchDraft(b, grid.originY ?? 0)),
-          ...(crown ? [crown] : []),
+          ...leaves,
         ],
         textures,
         instances: [],
@@ -728,12 +729,11 @@ export const buildStructureLodLevels = (
       blockSettings,
       options?.tileTextureCache,
     );
-    const allBatches = crown ? [...packed.batches, crown] : packed.batches;
     return {
-      batches: [...allBatches].sort(
+      batches: [...packed.batches, ...leaves].sort(
         (a, b) => compareText(a.layer, b.layer) || compareText(a.textureId, b.textureId),
       ),
-      textures: crown ? { ...packed.textures, ...textures } : packed.textures,
+      textures: { ...packed.textures, ...textures },
       instances: buildInstances(grid, lighting, customModels, horizon, hasEnc),
       rawFaceCount: ctx.raw + faces,
       mergedQuadCount: ctx.merged + faces,

@@ -8,7 +8,7 @@ import type {
 } from './adapter';
 import { regionalWait } from './regionalResidency';
 import { prepareAshfoxTemplate } from './glbPrepare';
-import { texSamplerSig, texViewSig, visitTemplateMeshes } from './helpers';
+import { buildLodGroup, texSamplerSig, texViewSig, visitTemplateMeshes } from './helpers';
 import type { AshfoxHooksDoc, AshfoxInstancedGroup } from './types';
 
 /**
@@ -1316,13 +1316,19 @@ export function createInstancedGroup(
   root.name = `${id}_instanced`;
   const meshes: THREE.InstancedMesh[] = [];
   const offsets: THREE.Matrix4[] = [];
-  visitTemplateMeshes(template.scene, (mesh, offset) => {
-    const inst = new THREE.InstancedMesh(mesh.geometry, mesh.material, count);
-    inst.name = `${mesh.name || id}_instances`;
-    meshes.push(inst);
-    offsets.push(offset);
-    root.add(inst);
-  });
+  visitTemplateMeshes(
+    template.scene,
+    (mesh, offset, level) => {
+      const inst = new THREE.InstancedMesh(mesh.geometry, mesh.material, count);
+      inst.name = `${mesh.name || id}_instances`;
+      meshes.push(inst);
+      offsets.push(offset);
+      (level ?? root).add(inst);
+    },
+    root,
+  );
+  const lod = buildLodGroup(root);
+  const bounds = new THREE.Box3();
   const setMatrix = (index: number, matrix: THREE.Matrix4): void => {
     for (let i = 0; i < meshes.length; i += 1) {
       INSTANCE_SCRATCH.writeMatrix(meshes[i]!, index, matrix, offsets[i]!);
@@ -1336,13 +1342,22 @@ export function createInstancedGroup(
     root,
     meshes,
     count,
-    drawCalls: meshes.length,
+    get drawCalls() {
+      return meshes.filter((mesh) => mesh.parent?.visible).length;
+    },
     setMatrix,
     setTransform: INSTANCE_SCRATCH.transformSetter(setMatrix),
     commit() {
+      bounds.makeEmpty();
       for (const mesh of meshes) {
         mesh.instanceMatrix.needsUpdate = true;
         mesh.computeBoundingSphere();
+        if (lod && mesh.parent === lod.levels[0]?.object)
+          bounds.expandByPoint(mesh.boundingSphere!.center);
+      }
+      if (lod) {
+        bounds.getCenter(lod.position);
+        for (const level of lod.levels) level.object.position.copy(lod.position).negate();
       }
     },
     dispose() {

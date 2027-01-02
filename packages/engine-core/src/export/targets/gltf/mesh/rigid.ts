@@ -1,3 +1,4 @@
+import { optionalLinearVertexColors } from '../../../../textures/vertexColor';
 import { GrowableFloat32, GrowableFloat64, GrowableUint32 } from '../../../../math/typedBuffer';
 import type { ProjectDocument, SceneNode } from '../../../../model';
 import type { GltfMesh, GltfNode, GltfSkin } from '../contract';
@@ -28,6 +29,7 @@ interface MergedGroup {
   positions: Float64Array;
   normals: Float64Array;
   uvs?: Float64Array;
+  colors?: Float64Array;
   joints?: Uint32Array;
   material: number | undefined;
   indices: Uint32Array;
@@ -45,6 +47,18 @@ const appendOwner = (owners: MergedGroup['owners'], prim: GltfPrimitiveData, sta
   owners.length = start + prim.indices.length / 3;
   return owners.fill(prim.owner, start);
 };
+
+// Leave uncoloured geometry neutral when sharing a material with tinted sprigs.
+function mergedColors(primitives: readonly GltfPrimitiveData[], length: number) {
+  if (!primitives.some((prim) => prim.colors)) return;
+  const colors = new Float64Array(length).fill(1);
+  let offset = 0;
+  for (const prim of primitives) {
+    if (prim.colors) colors.set(prim.colors, offset);
+    offset += prim.positions.length;
+  }
+  return colors;
+}
 
 const buildMergedGroups = (
   primitives: readonly (GltfPrimitiveData & { readonly jointId?: string | null })[],
@@ -85,6 +99,7 @@ const buildMergedGroups = (
         owners,
         positions: positions.subarray(),
         normals: normals.subarray(),
+        colors: mergedColors(batch.primitives, positions.length),
         ...(batch.hasUvs ? { uvs: uvs.subarray() } : {}),
         ...(jointIndexById ? { joints: joints.subarray() } : {}),
         material: batch.material,
@@ -119,7 +134,7 @@ const compileQuantizedGroups = (
       group.joints,
       group.material,
       group,
-      undefined,
+      optionalLinearVertexColors(group.colors, 3),
       tangents,
     );
   });
