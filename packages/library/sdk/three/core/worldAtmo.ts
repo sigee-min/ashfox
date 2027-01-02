@@ -640,8 +640,8 @@ export function createAshfoxWorldAtmosphere(
       if (attached && worldRoot !== root) {
         // A new query root inherits the running sky, exposure and weather.
         worldRoot = root;
-        getWorldLighting(root)?.attachPointShadows(scene);
-        prepareMeshes(root);
+        // The live root already owns linked geometry and its point shadow controller.
+        // Rebinding that geometry would discard the page vertex hooks.
         return;
       }
       worldRoot = root;
