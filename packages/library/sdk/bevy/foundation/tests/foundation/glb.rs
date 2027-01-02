@@ -1,6 +1,6 @@
 //! Headless GLB normalization contract tests (no window, renderer, or GPU).
-#![cfg(feature = "client")]
 
+use super::glb;
 use ashfox_bevy_foundation::*;
 use ashfox_spatial::glb::parse_glb;
 use bevy::asset::io::{AssetSourceBuilder as Asb, AssetSourceId::Default as Def, memory::*};
@@ -14,18 +14,6 @@ use std::{env, fs, path::Path, time::*};
 
 #[derive(Resource, Default)]
 struct Ready(usize);
-fn glb(doc: &str, bin: &[u8]) -> Vec<u8> {
-    let (mut j, mut b) = (doc.as_bytes().to_vec(), bin.to_vec());
-    j.resize((j.len() + 3) & !3, b' ');
-    if !b.is_empty() {
-        b.resize((b.len() + 3) & !3, 0);
-        let bh = [b.len() as u32, 0x004E_4942];
-        b.splice(0..0, bh.into_iter().flat_map(u32::to_le_bytes));
-    }
-    let h = [0x4654_6C67, 2, 20 + j.len() + b.len(), j.len(), 0x4E4F_534A];
-    j.splice(0..0, h.into_iter().flat_map(|n| (n as u32).to_le_bytes()));
-    [j, b].concat()
-}
 fn tri(mat: &str) -> Vec<u8> {
     let b = b"\0\0\0\0\0\0\0@\0\0\0\0\0\0\0@\0\0\0\0\0\0\x7f\0\0\x7f\0\0\x7f\0\0\0\0\0\x02\0\0\0\0\0\x01\0\0\0\x01\0\x02\0\0\0\0\0\0\0\0\0\x80?\0\0\0\0\0\0\xff\x7f\0\0\x82Z\0\0\x82Z";
     let m = 16384. / 32767.;

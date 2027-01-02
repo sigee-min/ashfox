@@ -1,5 +1,6 @@
 //! Headless contract tests for `ashfox-bevy-foundation` (no window, renderer, or GPU).
 
+use super::Log;
 use AshfoxWorldPhase::{Active, Idle};
 use ashfox_bevy_foundation::{AshfoxAssetState as St, AshfoxAssetStatusEvent as Ev, *};
 use ashfox_bevy_foundation::{AshfoxAssetTracker as Tr, AshfoxGameManifest as Gm};
@@ -14,8 +15,6 @@ use std::{path::Path, time::*};
 
 const M: &str = r#"{"format":"ashfox-game-assets","version":1,"assets":[{"id":"fantasy_harbor","kind":"world","meta":"w/current.json","coordinateSystem":"gltf2","files":[{"path":"w/current.json","sha256":"abc","byteLength":82}]}]}"#;
 const M2: &str = r#"{"format":"ashfox-game-assets","version":1,"assets":[{"id":"a","kind":"world","meta":"current.json","coordinateSystem":"gltf2","files":[{"path":"current.json","sha256":"0","byteLength":1}]},{"id":"a","kind":"world","meta":"current.json","coordinateSystem":"gltf2","files":[{"path":"current.json","sha256":"0","byteLength":1}]}]}"#;
-#[derive(Resource)]
-struct Log<T>(Vec<T>);
 fn mk(mem: Option<Dir>, ap: AssetPlugin) -> App {
     let mut a = App::new();
     if let Some(d) = mem {
@@ -389,7 +388,7 @@ fn real_cli_export() {
 #[test]
 fn regional_vectors_select_and_walk_alike() {
     use ashfox_bevy_foundation::regional::*;
-    let vectors: Value = from_str(include_str!("../../../spec/regionalVectors.json")).unwrap();
+    let vectors: Value = from_str(include_str!("../../../../spec/regionalVectors.json")).unwrap();
     let list = |v: &Value| v.as_array().unwrap().clone();
     let ray: Vec<u8> = from_value(vectors["ray"].clone()).unwrap();
     let section = read_ray_section(&ray, [0, 0]).unwrap();

@@ -1,5 +1,5 @@
 //! GLB byte-budget and bounded async read contract tests.
-#![cfg(feature = "client")]
+use super::glb;
 use ashfox_bevy_foundation::*;
 use bevy::asset::io::{AssetReaderError::Io, *};
 use std::{io, io::ErrorKind::*, path::Path, pin::Pin, sync::atomic::*, sync::*, task::*};
@@ -30,14 +30,6 @@ impl ErasedAssetReader for R {
         Box::pin(async move { Ok(Box::new(R(self.0.clone(), 0, self.0.2 == 1)) as _) })
     }
     st!(read_meta -> Box<dyn Reader + 'a>, read_directory -> Box<PathStream>, is_directory -> bool, read_meta_bytes -> Vec<u8>);
-}
-fn glb(d: &str, b: &[u8]) -> Vec<u8> {
-    let (mut j, mut b) = (d.as_bytes().to_vec(), b.to_vec());
-    j.resize((j.len() + 3) & !3, b' ');
-    b.resize((b.len() + 3) & !3, 0);
-    let h = [0x46546C67, 2, 28 + j.len() + b.len(), j.len(), 0x4E4F534A];
-    let hb = [b.len() as u32, 0x4E4942].map(u32::to_le_bytes).concat();
-    [h.map(|x| (x as u32).to_le_bytes()).concat(), j, hb, b].concat()
 }
 #[test]
 fn glb_reader_and_decode_budgets() {
