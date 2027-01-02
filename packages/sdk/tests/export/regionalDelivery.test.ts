@@ -46,11 +46,10 @@ import {
   post,
   propCache,
   scope,
-  slopeHalls,
   structureOf,
 } from '../support/regionaldelivery';
 import { insides, withDelivery } from '../../../engine-core/tests/support/regionalfaces';
-import { openWorld, regionalSource } from '../support/regionalworld';
+import { openWorld, regionalSource, STREETS } from '../support/regionalworld';
 
 /** What a regional world delivers, and how the runtime reads and streams it (#3720). */
 // Every block is drawn, also one tagged for interiors such as the lantern on this post.
@@ -111,29 +110,31 @@ const readBack = async (root: string): Promise<void> => {
     next.abort();
     cache.resize(normal);
     const scene = spec.readRegionalScene(await source.file(source.index.header.scene));
-    const readPlanet = (planet: typeof scene.atmosphere.planet) => {
-      const atmosphere = { ...scene.atmosphere, planet };
-      return spec.readRegionalScene(Buffer.from(JSON.stringify({ ...scene, atmosphere })))
-        .atmosphere.planet;
-    };
-    const { planet } = scene.atmosphere;
-    for (const field of ['sunRadiusRad', 'refractionRad'] as const) {
-      assert.throws(() => readPlanet({ ...planet, [field]: 1.57079632 }), new RegExp(field));
-      assert.equal(readPlanet({ ...planet, [field]: 1.5707963 })[field], 1.5707963);
+    if (ranges) {
+      const readPlanet = (planet: typeof scene.atmosphere.planet) => {
+        const atmosphere = { ...scene.atmosphere, planet };
+        return spec.readRegionalScene(Buffer.from(JSON.stringify({ ...scene, atmosphere })))
+          .atmosphere.planet;
+      };
+      const { planet } = scene.atmosphere;
+      for (const field of ['sunRadiusRad', 'refractionRad'] as const) {
+        assert.throws(() => readPlanet({ ...planet, [field]: 1.57079632 }), new RegExp(field));
+        assert.equal(readPlanet({ ...planet, [field]: 1.5707963 })[field], 1.5707963);
+      }
+      const thinShell = { ...planet, radiusKm: 0.01, atmosphereRadiusKm: 0.23 };
+      for (const ozonePeakKm of [0.21999998, 0.22]) {
+        const profile = { ...thinShell, ozonePeakKm };
+        assert.deepEqual(readPlanet(profile), profile);
+      }
+      assert.throws(() => readPlanet({ ...thinShell, ozonePeakKm: 0.22000002 }), /planet/);
+      const smallPlanet = { ...planet, radiusKm: 0.03125, ozonePeakKm: 0.1 };
+      for (const atmosphereRadiusKm of [0.23124999, 0.23125])
+        assert.throws(() => readPlanet({ ...smallPlanet, atmosphereRadiusKm }), /planet/);
+      assert.equal(
+        readPlanet({ ...smallPlanet, atmosphereRadiusKm: 0.23125002 }).atmosphereRadiusKm,
+        0.23125002,
+      );
     }
-    const thinShell = { ...planet, radiusKm: 0.01, atmosphereRadiusKm: 0.23 };
-    for (const ozonePeakKm of [0.21999998, 0.22]) {
-      const profile = { ...thinShell, ozonePeakKm };
-      assert.deepEqual(readPlanet(profile), profile);
-    }
-    assert.throws(() => readPlanet({ ...thinShell, ozonePeakKm: 0.22000002 }), /planet/);
-    const smallPlanet = { ...planet, radiusKm: 0.03125, ozonePeakKm: 0.1 };
-    for (const atmosphereRadiusKm of [0.23124999, 0.23125])
-      assert.throws(() => readPlanet({ ...smallPlanet, atmosphereRadiusKm }), /planet/);
-    assert.equal(
-      readPlanet({ ...smallPlanet, atmosphereRadiusKm: 0.23125002 }).atmosphereRadiusKm,
-      0.23125002,
-    );
     const spatial = new RegionalSpatial(source, 'w', scene.water.length);
     const ground = {
       origin: [-0.5, 100, -0.5],
@@ -162,9 +163,7 @@ const readBack = async (root: string): Promise<void> => {
       for (const row of rows) {
         const { id } = source.index.header.archetypes[row.archetype]!;
         if (id === 'kit.hall') homes.push(row);
-        if (id === 'kit.chest') {
-          chests++;
-        }
+        if (id === 'kit.chest') chests++;
       }
     }
     assert.equal(chests, 1);
@@ -322,10 +321,6 @@ const readBack = async (root: string): Promise<void> => {
       rejectCleanup();
       assert.equal(cancelled, 4);
     }
-    assert.deepEqual(hall.interior!.rooms, gridOf('a/kiln.ashfox').roomRecords);
-    assert.ok(
-      hall.lights!.some((l) => l.room && hall.interior!.rooms.some((r) => r.id === l.room)),
-    );
     const cancel = new AbortController();
     cancel.abort();
     await assert.rejects(source.file(shell, cancel.signal), { name: 'AbortError' });
@@ -333,84 +328,90 @@ const readBack = async (root: string): Promise<void> => {
     for (const tile of source.index.tiles.values()) {
       await source.sections(tile, Object.keys(tile.sections));
     }
-    const tileReader = createRegionalTileReader(source, 1);
-    const groundTile = [...source.index.tiles.values()].find(
-      (t) => t.sections.height && t.sections.nav,
-    )!;
-    const { height, nav, decoration, ...mesh } = groundTile.sections;
-    const read = (sections: typeof mesh) =>
-      tileReader.read({ ...groundTile, sections }, new AbortController().signal);
-    const bare = await read(mesh);
-    const terrainMeshes = bare.meshes.filter(
-      (part) => (part.material as THREE.Material).userData.ashfoxArray === 'terrain',
-    );
-    assert.equal(
-      terrainMeshes.reduce((n, part) => n + part.geometry.index!.count, 0),
-      groundTile.deckIndices,
-    );
-    assert.ok(bare.bytes > 0 && !bare.height);
-    const other = [...source.index.tiles.values()].find((t) => t !== groundTile)!;
-    const beside = await tileReader.read(other, new AbortController().signal);
-    for (const { material } of [...bare.meshes, ...beside.meshes]) {
-      const { ashfoxArray } = (material as THREE.Material).userData;
-      const same = material === terrainMeshes[0]!.material;
-      assert.equal(same, ashfoxArray === 'terrain', 'tiles share equal surfaces');
-    }
-    const walk = await read({ ...mesh, nav: nav! });
-    assert.equal(walk.bytes - bare.bytes, nav!.length);
-    const full = await read(groundTile.sections);
-    assert.equal(full.bytes - walk.bytes, full.height!.byteLength);
-    const bytes = (await source.sections(groundTile, ['mesh'])).get('mesh')!;
-    const lost: (() => void)[] = [];
-    const failures: string[] = [];
-    const previous = globalThis.Worker;
-    let stopped = 0;
-    class InterruptedWorker {
-      onerror!: (event: { message: string }) => void;
-      postMessage(data: unknown, transfer: Transferable[]) {
-        structuredClone(data, { transfer });
-        const message = 'lost ' + lost.length;
-        lost.push(() => this.onerror({ message }));
+    if (ranges) {
+      assert.deepEqual(hall.interior!.rooms, gridOf('a/kiln.ashfox').roomRecords);
+      assert.ok(
+        hall.lights!.some((l) => l.room && hall.interior!.rooms.some((r) => r.id === l.room)),
+      );
+      const tileReader = createRegionalTileReader(source, 1);
+      const groundTile = [...source.index.tiles.values()].find(
+        (t) => t.sections.height && t.sections.nav,
+      )!;
+      const { height, nav, decoration, ...mesh } = groundTile.sections;
+      const read = (sections: typeof mesh) =>
+        tileReader.read({ ...groundTile, sections }, new AbortController().signal);
+      const bare = await read(mesh);
+      const terrainMeshes = bare.meshes.filter(
+        (part) => (part.material as THREE.Material).userData.ashfoxArray === 'terrain',
+      );
+      assert.equal(
+        terrainMeshes.reduce((n, part) => n + part.geometry.index!.count, 0),
+        groundTile.deckIndices,
+      );
+      assert.ok(bare.bytes > 0 && !bare.height);
+      const other = [...source.index.tiles.values()].find((t) => t !== groundTile)!;
+      const beside = await tileReader.read(other, new AbortController().signal);
+      for (const { material } of [...bare.meshes, ...beside.meshes]) {
+        const { ashfoxArray } = (material as THREE.Material).userData;
+        const same = material === terrainMeshes[0]!.material;
+        assert.equal(same, ashfoxArray === 'terrain', 'tiles share equal surfaces');
       }
-      terminate() {
-        stopped++;
+      const walk = await read({ ...mesh, nav: nav! });
+      assert.equal(walk.bytes - bare.bytes, nav!.length);
+      const full = await read(groundTile.sections);
+      assert.equal(full.bytes - walk.bytes, full.height!.byteLength);
+      const bytes = (await source.sections(groundTile, ['mesh'])).get('mesh')!;
+      const lost: (() => void)[] = [];
+      const failures: string[] = [];
+      const previous = globalThis.Worker;
+      let stopped = 0;
+      class InterruptedWorker {
+        onerror!: (event: { message: string }) => void;
+        postMessage(data: unknown, transfer: Transferable[]) {
+          structuredClone(data, { transfer });
+          const message = 'lost ' + lost.length;
+          lost.push(() => this.onerror({ message }));
+        }
+        terminate() {
+          stopped++;
+        }
       }
+      const stop = new AbortController();
+      const attempt = (signal?: AbortSignal) =>
+        tileReader.loader.read(bytes, signal).catch((e) => failures.push(e.message));
+      try {
+        Object.defineProperty(navigator, 'hardwareConcurrency', { value: 2, configurable: true });
+        Reflect.set(globalThis, 'Worker', InterruptedWorker);
+        const both = Promise.all([attempt(), attempt(), attempt(stop.signal)]);
+        await new Promise((done) => setImmediate(done));
+        assert.equal(lost.length, 2);
+        lost[1]!();
+        await new Promise((done) => setImmediate(done));
+        assert.equal(failures.length, 0);
+        stop.abort();
+        lost[0]!();
+        await both;
+        assert.deepEqual(failures, [stop.signal.reason.message, 'lost 0', 'lost 1']);
+        const interrupted = new AbortController();
+        const reading = attempt(interrupted.signal);
+        await new Promise((done) => setImmediate(done));
+        interrupted.abort();
+        await reading;
+        assert.equal(stopped, 3);
+      } finally {
+        Reflect.deleteProperty(navigator, 'hardwareConcurrency');
+        if (previous) Reflect.set(globalThis, 'Worker', previous);
+        else Reflect.deleteProperty(globalThis, 'Worker');
+      }
+      assert.equal((await read(mesh)).bytes, bare.bytes);
+      tileReader.dispose();
+      // Water that names a body the scene does not have is refused by name.
+      await assert.rejects(async () => {
+        const { read } = createRegionalTileReader(source, 0);
+        for (const tile of source.index.tiles.values())
+          await read(tile, new AbortController().signal);
+      }, /Regional tile_[0-9_-]+: water body 0, the scene has 0/);
     }
-    const stop = new AbortController();
-    const attempt = (signal?: AbortSignal) =>
-      tileReader.loader.read(bytes, signal).catch((e) => failures.push(e.message));
-    try {
-      Object.defineProperty(navigator, 'hardwareConcurrency', { value: 2, configurable: true });
-      Reflect.set(globalThis, 'Worker', InterruptedWorker);
-      const both = Promise.all([attempt(), attempt(), attempt(stop.signal)]);
-      await new Promise((done) => setImmediate(done));
-      assert.equal(lost.length, 2);
-      lost[1]!();
-      await new Promise((done) => setImmediate(done));
-      assert.equal(failures.length, 0);
-      stop.abort();
-      lost[0]!();
-      await both;
-      assert.deepEqual(failures, [stop.signal.reason.message, 'lost 0', 'lost 1']);
-      const interrupted = new AbortController();
-      const reading = attempt(interrupted.signal);
-      await new Promise((done) => setImmediate(done));
-      interrupted.abort();
-      await reading;
-      assert.equal(stopped, 3);
-    } finally {
-      Reflect.deleteProperty(navigator, 'hardwareConcurrency');
-      if (previous) Reflect.set(globalThis, 'Worker', previous);
-      else Reflect.deleteProperty(globalThis, 'Worker');
-    }
-    assert.equal((await read(mesh)).bytes, bare.bytes);
-    tileReader.dispose();
-    // Water that names a body the scene does not have is refused by name.
-    await assert.rejects(async () => {
-      const { read } = createRegionalTileReader(source, 0);
-      for (const tile of source.index.tiles.values())
-        await read(tile, new AbortController().signal);
-    }, /Regional tile_[0-9_-]+: water body 0, the scene has 0/);
     flip = true;
     await assert.rejects(source.file(shell), /not the bytes/);
     const [first] = source.index.tiles.values();
@@ -541,7 +542,7 @@ const run = async (root: string): Promise<void> => {
     'at = (90m, 0m); radius = 100m;',
     'at = (36m, 0m); radius = 28m;',
   ).replace('export prop', `export prop chest = "${chestPath}"; export prop`);
-  const village = COMPACT.replace('projection_scale = 0.25', 'projection_scale = 1').replace(
+  const village = COMPACT.replace('projection_scale = 0.25', 'projection_scale = 0.5').replace(
     'preview gate',
     crates + ' preview gate',
   );
@@ -709,29 +710,27 @@ const run = async (root: string): Promise<void> => {
 };
 
 type Bed = readonly [palette: string, floor: string, body: string, imports?: string];
-const crownWorld = (beds: Readonly<Record<string, Bed>>, ids = Object.keys(beds)) =>
+const openRegion = async (read: (path: string) => BodyInit, region: readonly [number, number]) => {
+  const web = await openVoxelWorld('current.json', 'w', loadVoxelModule(), {
+    fetchFn: async (url) => new Response(read(String(url))),
+  });
+  assert.equal(await web.pinSet().keep_loaded([[...region]]), 'ready');
+  return web;
+};
+const crownWorld = (beds: Readonly<Record<string, Bed>>, size = 80, ids = Object.keys(beds)) =>
   openWorld({
-    'a/kit.ashfox': `ashfox 1 module kit { import "std/world/terrain/landscapes" as land; export terrain flat { base = 8m; relief = 0m; sea = 0m; top = land.meadow; soil = land.earth; soil_depth = 2m; }
-      ${ids.map((id) => `export structure ${id} = "./${id}.ashfox" { plinth = 0b; vines = []; }`).join(' ')} }`,
-    'a/plants.ashfox': `ashfox 1 module plants { export design Sprout : block { form = boxes;
-      surface = leaf_shrub; minecraft = "short_grass"; tags = [foliage]; boxes = [ { from = (4,0,4); to = (12,8,12); } ]; }
-      export design Bush : block { form = foliage; surface = leaf_shrub; minecraft = "azalea_leaves"; tags = [foliage]; layer = cutout; }
-      export design Lamp : block { form = full; surface = stone_bricks; minecraft = "stone_bricks";
-        layer = emissive; emissive = { kind = lantern; intensity = 1; color = (1,1,1); radius = 1m; }; } }`,
+    'a/kit.ashfox': `ashfox 1 module kit { export design px : surface_texture { size = 16px; seed = 1; ramp = [#606060, #808080]; layers = [{ kernel = fbm; scale = 4; }]; roughness = { base = 0.9; }; } export design grit : surface { tiles = [grit]; texture = px; flags = { natural = true; }; } export surface gravel { layer a { block = grit; weight = 1; } }
+      export terrain flat { base = 8m; relief = 0m; sea = 0m; top = grit; soil = grit; soil_depth = 2m; } ${STREETS} export prop p = "std/asset/furniture/oak_chair"; ${ids.map((id) => `export structure ${id} = "./${id}.ashfox" { plinth = 0b; vines = []; }`).join(' ')} }`,
+    'a/plants.ashfox': `ashfox 1 module plants { export design Sprout : block { form = boxes; surface = leaf_shrub; minecraft = "short_grass"; tags = [foliage]; boxes = [ { from = (4,0,4); to = (12,8,12); } ]; }
+      export design Bush : block { form = foliage; surface = leaf_shrub; minecraft = "azalea_leaves"; tags = [foliage]; layer = cutout; } export design Lamp : block { form = full; surface = stone_bricks; minecraft = "stone_bricks"; layer = emissive; emissive = { kind = lantern; intensity = 1; color = (1,1,1); radius = 1m; }; } }`,
     ...Object.fromEntries(
       Object.entries(beds).map(([id, [palette, floor, body, imports = '']]) => [
         `a/${id}.ashfox`,
-        `ashfox 1 structure ${id} { import "std/structure/block/solids" as solids;
-      import "./plants.ashfox" as plants; ${imports} enclosure = open; size = (20b, 10b, 16b); palette { ${palette} }
-      floor grade { at = 0b; height = 3b; room path { kind = courtyard; from = (3b, 0b); size = (3b, 16b); floor = ${floor}; } } ${body} }`,
+        `ashfox 1 structure ${id} { import "std/structure/block/solids" as solids; import "./plants.ashfox" as plants; ${imports} enclosure = open; size = (20b, 10b, 16b); palette { ${palette} } floor grade { at = 0b; height = 3b; room path { kind = courtyard; from = (3b, 0b); size = (3b, 16b); floor = ${floor}; } } ${body} }`,
       ]),
     ),
-    'a/w.ashfox': `ashfox 1 world w { import "std/world/surface/paths" as paths; import "./kit.ashfox" as kit; seed = 7; block = 1m;
-      eye_above = 40m; travel = (96m, 96m); projection_scale = 1; terrain ground { preset = kit.flat; size = (96m, 96m); }
-      zone meadow { on = ground; scale = medium; density = paths.woodland; walk_width = 2;
-        walk_surface = paths.country_lane; size = (96b, 96b); at = (0b, 0b); frame = terrain; loops = 0; }
-      path lane { in = meadow; rank = local; street = paths.lane; surface = paths.country_lane; }
-      ${ids.map((id) => `place ${id} { in = meadow; use = kit.${id}; count = 1; }`).join(' ')} preview start { at = (0m, 30m, 40m); target = (0m, 10m, 0m); } }`,
+    'a/w.ashfox': `ashfox 1 world w { import "./kit.ashfox" as kit; seed = 7; block = 1m; eye_above = 12m; travel = (${size}m, ${size}m); projection_scale = 0.25; terrain ground { preset = kit.flat; size = (${size}m, ${size}m); } zone meadow { on = ground; scale = medium; density = kit.inner; walk_width = 2; walk_surface = kit.gravel; size = (${size}b, ${size}b); at = (0b, 0b); frame = terrain; loops = 0; }
+      path lane { in = meadow; rank = local; street = kit.lane; surface = kit.gravel; } populate p { along = lane; use = kit.p; count = 1; } ${ids.map((id) => `place ${id} { in = meadow; use = kit.${id}; count = 1; }`).join(' ')} preview start { at = (0m, 16m, 20m); target = (0m, 8m, 0m); } }`,
   });
 // #5127: two open tiles share one closed tile; 1022 two-faced lit cells plus a pair fill 2048 slots.
 // #5116: mounts of one model under different palette keys keep their own collision.
@@ -792,16 +791,15 @@ const checkCrowns = async (): Promise<void> => {
     planting,
     'import "std/asset/furniture/oak_chair" as chair;',
   ];
-  const beds = () =>
-    crownWorld({
-      a: bed('sprout', 'bush'),
-      b: bed('bush', 'sprout'),
-      full: lit('14b, 6b, 15b'),
-      planter: planted,
-    });
-  await checkWorld(beds(), { cache });
-  const { files } = await worldGenerationFiles(beds(), { jobs: 1 });
-  assert.deepEqual((await worldGenerationFiles(beds(), { jobs: 1 })).files, files);
+  const beds = crownWorld({
+    a: bed('sprout', 'bush'),
+    b: bed('bush', 'sprout'),
+    full: lit('14b, 6b, 15b'),
+    planter: planted,
+  });
+  await checkWorld(beds, { cache });
+  const { files } = await worldGenerationFiles(beds, { jobs: 1 });
+  assert.deepEqual((await worldGenerationFiles(beds, { jobs: 1 })).files, files);
   const read = (path: string) => Buffer.from(files.find((f) => f.path.endsWith(path))!.bytes);
   const { header, tiles } = spec.readRegionalIndex(read(spec.REGIONAL_INDEX_FILE).toString());
   for (const id of ['kit.a', 'kit.b']) {
@@ -846,7 +844,7 @@ const checkCrowns = async (): Promise<void> => {
     }
     assert.deepEqual([openLayers.size, closedLayers.size], [2, 1]);
   }
-  const over = crownWorld({ full: lit('14b, 7b, 15b') });
+  const over = crownWorld({ full: lit('14b, 7b, 15b') }, 48);
   const refused = /kit\.full brick 0,0,0 exceeds .* 2050 faces/;
   await assert.rejects(checkWorld(over, { cache }), refused);
   await assert.rejects(worldGenerationFiles(over, { jobs: 1 }), refused);
@@ -862,21 +860,17 @@ const checkCrowns = async (): Promise<void> => {
       return JSON.parse(rows.subarray(at.offset, at.offset + at.length).toString());
     })
     .find((p: spec.RegionalPlacement) => p.archetype === planter)!;
-  const region = [placed.x, placed.z].map((n) => Math.floor(n / header.tileBlocks));
-  const open = async () => {
-    const web = await openVoxelWorld('current.json', 'w', loadVoxelModule(), {
-      fetchFn: async (url) => new Response(read(String(url))),
-    });
-    assert.equal(await web.pinSet().keep_loaded([region as [number, number]]), 'ready');
-    return web;
-  };
+  const region: [number, number] = [
+    Math.floor(placed.x / header.tileBlocks),
+    Math.floor(placed.z / header.tileBlocks),
+  ];
   const at = (x: number, z: number, up: number): [number, number, number] => {
     let [u, v] = [x - 0.5, z - 0.5]; // the anchor is the middle of the first cell
     for (let turn = 0; turn < placed.turn; turn++) [u, v] = [-v, u];
     return [placed.x + u, placed.y / 2 + originY! + 1 + up, placed.z + v];
   };
   // The movement sweep of the installed server, straight down from above each sample.
-  type Web = Awaited<ReturnType<typeof open>>;
+  type Web = Awaited<ReturnType<typeof openRegion>>;
   const top = ({ runtime }: Web, x: number, z: number) =>
     runtime.trace(at(x, z, 2.5), undefined, [0, -2.5, 0], 1)
       ? +(2.5 - runtime.output[4]! * 2.5).toFixed(4)
@@ -885,8 +879,7 @@ const checkCrowns = async (): Promise<void> => {
     mounts.flatMap(([, x, z, ...samples]) =>
       samples.map(([dx, dz]) => top(web, x + 0.5 + dx, z + 0.5 + dz)),
     );
-  const web = await open();
-  const reloaded = await open();
+  const [web, reloaded] = [await openRegion(read, region), await openRegion(read, region)];
   const solid = mounts.flatMap(([, , , ...samples]) => samples.map((s) => s[2]));
   assert.deepEqual(tops(web), solid);
   const variants = header.archetypes.filter((a) => a.proxy);
@@ -902,23 +895,19 @@ const checkCrowns = async (): Promise<void> => {
   const saved = web.operations.save();
   assert.ok(!('failure' in reloaded.operations.submit(reloaded.spatial.revision, saved)));
   assert.deepEqual(tops(reloaded), tops(web));
-  web.dispose();
-  reloaded.dispose();
+  [web, reloaded].forEach((w) => w.dispose());
 };
 
 /** An edit beside a filled foundation course leaves its materials, also after a saved reload. */
 const checkFilledCourse = async (): Promise<void> => {
-  const { files } = await worldGenerationFiles(slopeHalls(), { jobs: 1 });
+  const slope = openWorld({
+    'a/w.ashfox': `ashfox 1 world w { import "./kit.ashfox" as k; seed = 3; block = 1m; eye_above = 16m; travel = (96m, 96m); projection_scale = 0.05; terrain ground { preset = k.coast; size = (96m, 96m); } zone core { on = ground; scale = medium; density = k.inner; loops = 0; walk_width = 2; walk_surface = k.gravel; } path main { in = core; rank = local; street = k.lane; surface = k.gravel; } place homes { in = core; use = k.hall; count = 2; front = main; } preview gate { at = (16m, 24m, 16m); target = (0m, 10m, 0m); } }`,
+    'a/kit.ashfox': `ashfox 1 module kit { import "std/world/surface/terrain" as ground; export terrain coast { base = 20m; relief = 28m; sea = 0m; top = ground.GrassTopSurface; rock = ground.AlpineRockSurface; rock_slope = 0.5; soil = ground.DirtSurface; soil_depth = 1m; } export surface gravel { layer a { block = ground.BeachSandSurface; weight = 1; } } export structure hall = "./house.ashfox" { plinth = 6b; foundation = gravel; vines = []; } ${STREETS} }`,
+    'a/house.ashfox': `ashfox 1 structure house { import "std/structure/block/solids" as s; import "std/structure/block/shapes" as shapes; size = (7b,7b,7b); origin_y = -1b; palette { p = s.block_oak_planks; door = shapes.block_oak_door(facing = south, half = lower, hinge = left, open = false); } box { from = (0b,-1b,0b); to = (6b,-1b,6b); block = p; } floor ground { at = 0b; height = 5b; room hall { from = (0b,0b); size = (7b,7b); kind = hall; wall = p; floor = p; ceiling = p; interior { dna { arch = rustic; } } } facade hall.south { door { at = center; size = (1b,2b); block = door; hinge = left; } } } anchor gate : std.entry { at = (3b,1b,6b); normal = south; } }`,
+  });
+  const { files } = await worldGenerationFiles(slope, { jobs: 1 });
   const read = (name: string) => Buffer.from(files.find((f) => f.path.endsWith(name))!.bytes);
-  const open = async () => {
-    const web = await openVoxelWorld('current.json', 'w', loadVoxelModule(), {
-      fetchFn: async (url) => new Response(read(String(url))),
-    });
-    assert.equal(await web.pinSet().keep_loaded([[0, -1]]), 'ready');
-    return web;
-  };
-  const live = await open();
-  const reloaded = await open();
+  const [live, reloaded] = [await openRegion(read, [0, -1]), await openRegion(read, [0, -1])];
   const stone = live.operations.blockId('terrain.AlpineRockSurface')!;
   const sand = live.operations.blockId('kit.gravel')!;
   const course = ({ operations }: typeof live) =>
@@ -931,8 +920,7 @@ const checkFilledCourse = async (): Promise<void> => {
   assert.ok(!('failure' in reloaded.operations.submit(reloaded.spatial.revision, saved)));
   assert.deepEqual(reloaded.operations.pick([17.5, 8.75, -6.5], [2, 0, 0])?.cell, beside);
   assert.deepEqual(course(reloaded), [stone, sand, sand]);
-  live.dispose();
-  reloaded.dispose();
+  [live, reloaded].forEach((w) => w.dispose());
 };
 
 registerTest(withDelivery(run).then(checkCrowns).then(checkFilledCourse));
