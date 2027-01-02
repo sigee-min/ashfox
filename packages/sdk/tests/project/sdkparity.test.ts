@@ -319,6 +319,7 @@ let nodeEsm = '';
     });
   assert.deepEqual(sdkErrs, [], 'emitted ashfox-three.ts and consumer failed strict typecheck');
   for (const [extra, re] of [
+    [{ 'three/core/voxelGi/extra.ts': 'export {};' }, /Unlisted SDK modules/],
     [
       {
         'three/core/voxelGi/index.ts':

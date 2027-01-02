@@ -248,6 +248,9 @@ const REEXPORT_LOCAL_RE =
   /^export\s+(?:\*|type\s+\*|(?:type\s+)?\{[^}]*\})\s+from\s+['"]\.\/[^'"]+['"];?\s*$/;
 const ADAPTER_SHADER_KEY_RE = /^three\/adapters\/([^/]+)\/shaders\/(.+\.glsl)$/u;
 
+/** A frame producer module that no list names would drop out of the SDK without an error. */
+const PRODUCER_KEY_RE = /^(?:spec|three\/core)\/(?:voxelGi|sunVisibility|depthSurface)\/.+\.ts$/u;
+
 const readBundleMap = (): Readonly<Record<string, string | undefined>> => {
   const map =
     typeof ASHFOX_SDK_LIBRARY !== 'undefined' ? ASHFOX_SDK_LIBRARY : globalThis.ASHFOX_SDK_LIBRARY;
@@ -444,6 +447,14 @@ export const emitThreeSdk = (options?: SdkGenerationOptions): readonly Generated
   const shaders = createShaderTable(major, library);
   const strip = (source: string, key: string): string =>
     stripImportsAndCollectShaders(source, key, shaders);
+  const listed = new Set([
+    ...THREE_SPEC_MODULES.map((file) => `spec/${file}`),
+    ...THREE_CORE_MODULES.map((file) => `three/core/${file}`),
+  ]);
+  const unlisted = Object.keys(library).filter(
+    (key) => PRODUCER_KEY_RE.test(key) && !listed.has(key),
+  );
+  if (unlisted.length > 0) throw new Error(`Unlisted SDK modules: ${unlisted.join(', ')}`);
   const spec = (file: string) => strip(readSdkSpecFile(file), `spec/${file}`);
   const moduleSections = [
     readEmbeddedSource('language/motion.ts'),
