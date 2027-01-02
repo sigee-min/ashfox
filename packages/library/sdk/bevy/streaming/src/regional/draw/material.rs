@@ -59,6 +59,8 @@ pub(crate) struct TerrainParams {
 #[derive(Asset, AsBindGroup, TypePath, Clone, Debug)]
 /// The regional texture arrays and lighting shared by static and editable terrain.
 pub struct RegionalTerrain {
+    #[texture(116, filterable = false, visibility(fragment))]
+    shore: Option<Handle<Image>>,
     #[uniform(111)]
     bounds: [Vec4; 255],
     #[uniform(110)]
@@ -159,6 +161,7 @@ pub(crate) fn terrain_material(
             ..Default::default()
         },
         extension: RegionalTerrain {
+            shore: None,
             bounds: std::array::from_fn(|i| {
                 array.layers.get(i).and_then(|l| l.plant_bounds).map_or(
                     Vec4::ZERO,
@@ -278,25 +281,48 @@ pub(crate) fn sync_surfaces(
     look: Res<AshfoxRegionalLook>,
     (weather, time): (Option<Res<AshfoxWetnessState>>, Option<Res<Time>>),
     assets: Surfaces,
-    state: Res<crate::regional::plugin::AshfoxRegionalState>,
+    mut state: ResMut<crate::regional::plugin::AshfoxRegionalState>,
+    mut images: ResMut<Assets<Image>>,
+    origin: super::spawn::Origin,
 ) {
     let plan = registry.as_ref().and_then(|r| r.get(&look.key));
-    let surfaces = state
-        .open
-        .as_ref()
-        .and_then(|o| o.picture.surfaces.as_ref());
-    let (Some(plan), Some(surfaces)) = (plan, surfaces) else {
+    let (Some(open), Some(plan)) = (state.open.as_mut(), plan) else {
         return;
     };
-    let seconds = time.map_or(0.0, |t| t.elapsed_secs());
+    let header = &open.index.header;
+    open.picture.publish_shore(
+        header.tile_blocks as usize,
+        header.block_meters as f32,
+        plan,
+        &mut images,
+    );
+    let shore = &open.picture.shore;
+    let surfaces = open.picture.surfaces.as_ref();
+    let Some(surfaces) = surfaces else {
+        return;
+    };
+    let seconds = time.as_ref().map_or(0.0, |t| t.elapsed_secs());
+    // The native view clock wraps. Bind only its epoch so a moving shore
+    // never forces every terrain and rock material to rebuild each frame.
+    let epoch = time.map_or(0., |t| (t.elapsed() - t.elapsed_wrapped()).as_secs_f32());
     let weather = weather.map_or_else(|| AshfoxWetnessState::from_plan(plan), |w| *w);
     let rooms = assets
         .rooms
         .as_ref()
         .map(|r| r.binding(&look.key))
         .unwrap_or_default();
+    let anchor = origin.anchor_cell().0.as_dvec3() * origin.config().cell_size_m;
     // Only rain animates the wet shader's ripple phase. Water has its own clock.
     let wet = |mut params: AshfoxWetParams| {
+        params.shore_grid = shore.grid;
+        params.shore_origin = anchor.as_vec3().extend(epoch);
+        params.shore_bounds = shore.bounds
+            - Vec4::new(
+                anchor.x as f32,
+                anchor.z as f32,
+                anchor.x as f32,
+                anchor.z as f32,
+            );
         params.apply_state(
             plan,
             weather,
@@ -311,13 +337,15 @@ pub(crate) fn sync_surfaces(
     let gain = plan.emissive.stage_gain;
     let changed = |m: &ashfox_bevy_look::AshfoxWetMaterial| {
         let e = &m.extension;
-        e.layers.room_end != rooms.0
+        e.shore != shore.image
+            || e.layers.room_end != rooms.0
             || e.rooms != rooms.1
             || e.layers.glow_gain != gain
             || e.params != wet(e.params)
     };
     let bind = |m: &mut ashfox_bevy_look::AshfoxWetMaterial| {
         let e = &mut m.extension;
+        e.shore = shore.image.clone();
         (e.layers.room_end, e.rooms) = rooms.clone();
         e.layers.glow_gain = gain;
         e.params = wet(e.params);
@@ -344,9 +372,14 @@ pub(crate) fn sync_surfaces(
         let params = wet(material.extension.wet);
         let wind = plan.wind;
         let changed = |e: &RegionalTerrain| {
-            e.wind != wind || e.params.lamp != lamp || e.params.tint != tint || e.wet != params
+            e.shore != shore.image
+                || e.wind != wind
+                || e.params.lamp != lamp
+                || e.params.tint != tint
+                || e.wet != params
         };
         let bind = |e: &mut RegionalTerrain| {
+            e.shore = shore.image.clone();
             e.wind = wind;
             e.params.lamp = lamp;
             e.params.tint = tint;

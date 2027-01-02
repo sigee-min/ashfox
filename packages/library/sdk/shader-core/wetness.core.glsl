@@ -86,17 +86,8 @@ float ashfoxWetVerticalSheen(float wetMask, float upFacing, float viewFresnel, f
   return wetMask * vertical * viewFresnel * gain;
 }
 
-float ashfoxWetShoreMask(float worldY, float localWaterY, float shoreProximity, float upFacing, float skyExposure, float dryCutoff) {
-  if (shoreProximity <= 0.001 || skyExposure <= dryCutoff) {
-    return 0.0;
-  }
-  float shoreH = worldY - localWaterY;
-  if (shoreH < -0.05 || shoreH > 0.35) {
-    return 0.0;
-  }
-  float heightFade = 1.0 - smoothstep(0.0, 0.35, max(shoreH, 0.0));
-  float expFade = smoothstep(dryCutoff, 1.0, skyExposure);
-  return saturate(shoreProximity) * heightFade * 0.85 * smoothstep(0.05, 0.45, upFacing) * expFade;
+float ashfoxWetBand(float height, float coverage) {
+  return height < 0.0 ? 0.0 : coverage * (1.0 - smoothstep(0.0, 1.2, height));
 }
 
 void ashfoxApplyWetnessPbr(inout vec3 albedo, inout float roughness, inout vec3 normal, float wetMask, float puddleMask, float porosity, vec4 darkenDropMinFlatten) {

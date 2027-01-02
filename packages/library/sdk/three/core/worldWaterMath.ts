@@ -36,20 +36,6 @@ export function packTerrainLayerEmission(
   return colors;
 }
 
-export interface AshfoxWaterElevationGrid {
-  readonly minX: number;
-  readonly minZ: number;
-  readonly cellSize: number;
-  readonly cols: number;
-  readonly rows: number;
-  readonly maxWaterY: Float32Array;
-  readonly wetMask: Uint8Array;
-}
-
-export const WATER_GRID_CELL_M = 4;
-export const WATER_GRID_MAX_DIM = 256;
-export const WATER_SKIRT_SPAN_M = 1024;
-
 export function checkTerrainAtlasGrid(
   width: number,
   height: number,
@@ -96,31 +82,4 @@ export function sliceAtlasToArrayBuffer(
     }
   }
   return out;
-}
-
-export function createEmptyElevationGrid(
-  minX: number,
-  minZ: number,
-  maxX: number,
-  maxZ: number,
-): AshfoxWaterElevationGrid {
-  const spanX = Math.max(WATER_GRID_CELL_M, maxX - minX);
-  const spanZ = Math.max(WATER_GRID_CELL_M, maxZ - minZ);
-  const cellSize = Math.max(
-    WATER_GRID_CELL_M,
-    Math.ceil(Math.max(spanX, spanZ) / WATER_GRID_MAX_DIM),
-  );
-  const cols = Math.max(1, Math.ceil(spanX / cellSize));
-  const rows = Math.max(1, Math.ceil(spanZ / cellSize));
-  const maxWaterY = new Float32Array(cols * rows);
-  maxWaterY.fill(-Infinity);
-  return {
-    minX,
-    minZ,
-    cellSize,
-    cols,
-    rows,
-    maxWaterY,
-    wetMask: new Uint8Array(cols * rows),
-  };
 }

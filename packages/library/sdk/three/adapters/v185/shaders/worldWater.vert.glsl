@@ -18,7 +18,6 @@ varying float vDepth;
 varying vec3 vCascade;
 varying float vViewZ;
 varying float vWaveCrest;
-varying float vMarine;
 varying float vSkyAccess;
 varying float vSkyExposure;
 
@@ -46,6 +45,12 @@ void main() {
     vec3 waveDisp;
     vec3 waveNormal;
     ashfoxWaterSurface(wp.xz, flow * uBodyMotion[vWaterBody].y, _water_depth, _water_cascade.xy, waves, seconds, wn, waveDisp, waveNormal);
+    if (wn.y > 0.95 && _water_cascade.y == 0.0) {
+      vec4 contact = ashfoxWaterSurfaceAt(wp.xz, wp.y, 1.0, waves.xy, seconds);
+      float offshore = smoothstep(0.0, 1.2, vUv.x);
+      waveDisp = mix(vec3(0.0, contact.y, 0.0), waveDisp, offshore);
+      waveNormal = normalize(mix(vec3(-contact.w * 0.860129, 1.0, -contact.w * 0.510077), waveNormal, offshore));
+    }
     vec3 disp = fade * waveDisp;
     wn = normalize(mix(wn, waveNormal, fade));
     wp.xyz += disp;
@@ -55,7 +60,6 @@ void main() {
   vWorldNormal = wn;
   vFlow = flow;
   vDepth = floor(_water_depth) / 64.0;
-  vMarine = fract(_water_depth);
   vCascade = _water_cascade;
   vSkyAccess = uHasSkyAccess > 0.5 ? clamp(_sky_edge.x, 0.0, 1.0) : 1.0;
   vSkyExposure = uHasSkyExposure > 0.5 ? clamp(_sky_edge.y, 0.0, 1.0) : vSkyAccess;

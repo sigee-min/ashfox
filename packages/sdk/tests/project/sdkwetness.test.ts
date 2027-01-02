@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import * as THREE from 'three';
 import {
   DEFAULT_WETNESS_STATE,
   WETNESS_TUNING,
@@ -10,10 +9,6 @@ import {
 } from '../../../library/sdk/spec';
 import { DEFAULT_POST_FILM_GRADE } from '../../../library/sdk/spec/post';
 import * as lookWire from '../../../library/sdk/spec/lookWire';
-import {
-  createAshfoxWorldAtmosphere,
-  createEmptyElevationGrid,
-} from '../../../library/sdk/three/adapters/v185';
 import { resolveLook } from '../../../engine-core/src/compiler/look/resolve';
 import { presetSchemas } from '../../../engine-core/src/project/world/presetSchema';
 import { environment } from '../../../engine-core/src/compiler/world/weather';
@@ -136,6 +131,8 @@ registerTest(
   (async () => {
     await runBrowserModule<void, unknown>(
       `import * as THREE from 'three'; import { createAshfoxRuntime } from './packages/library/sdk/three/adapters/v185';
+      import { createRegionalShore } from './packages/library/sdk/three/core/regionalShore';
+      import { threeAdapter } from './packages/library/sdk/three/core/adapter';
       ${THREE_TEST_PRELUDE}
       ${REGIONAL_PAGE}
       export async function run(p: { fixture: any; ps: unknown[] }) {
@@ -177,37 +174,33 @@ registerTest(
             w.setWetness({ rainIntensity: 0, surfaceWetness: 0, puddleCoverage: 0 });
             for (const [id, dt, exp] of seq) { w.setWeather(id); w.update(dt, cam); const v = w.atmosphere!.getWetnessUniforms().uAshfoxPuddleCoverage.value; ok(exp === 0 ? v === 0 : Math.abs(v - exp) < 1e-12, id + ' ' + v); }
           }
+          const atm = w.atmosphere!, uniforms = atm.getWetnessUniforms(), clock = {value:0};
+          atm.setWetness({surfaceWetness:0.5});
+          const banks = createRegionalShore(1,4,[{waveLengthM:4,waveAmplitudeM:0.1},{waveLengthM:0,waveAmplitudeM:0}],clock);
+          const tiles = new Map();
+          for (const [x,y,slot,level] of [[-1,2,0,0],[0,5,1,1]]) {
+            const g = new THREE.PlaneGeometry(1,1).rotateX(-Math.PI/2).translate(x+0.5,y,0.5);
+            g.setAttribute('uv1',new THREE.Float32BufferAttribute(Array(4).fill([0,slot/255]).flat(),2));
+            tiles.set(new THREE.Mesh(g),{x,z:0,level});
+          }
+          const {surfaceFilm,weatherPars} = threeAdapter().shaders.aerial;
+          const target = new THREE.WebGLRenderTarget(1,1), pixel = new Uint8Array(4);
+          const probe = new THREE.Mesh(new THREE.PlaneGeometry(2,2),new THREE.ShaderMaterial({uniforms,
+            vertexShader:'void main(){gl_Position=vec4(position.xy,0.,1.);}',
+            fragmentShader:surfaceFilm+weatherPars+'void main(){gl_FragColor=vec4(ashfoxShoreContact(vec3(-0.5,2.1,0.5)),ashfoxShoreContact(vec3(0.5,5.,0.5)),ashfoxShoreContact(vec3(-3.,2.1,0.5)),uAshfoxSurfaceWetness);}'
+          }));
+          for (const water of [new Map(),tiles,new Map()]) {
+            banks.sync(water); atm.setShoreMap(banks.map); renderer.setRenderTarget(target); renderer.render(probe,cam);
+            renderer.readRenderTargetPixels(target,0,0,1,1,pixel);
+            ok((water.size ? pixel[0]>220 && pixel[1]===255 : !pixel[0] && !pixel[1]) && !pixel[2] && Math.abs(pixel[3]-128)<=1,'shore and rain '+pixel);
+          }
+          renderer.setRenderTarget(null); target.dispose(); banks.dispose();
           w.dispose(); rt.dispose();
           eq(renderer.getContext().getError(), 0, 'glErr');
         } finally { renderer.dispose(); renderer.forceContextLoss(); }
       }`,
       { fixture: await regionalFixture(), ps: [...pS.values()].map((r) => r.profile) },
     );
-    const scene = new THREE.Scene();
-    const atmo = createAshfoxWorldAtmosphere(scene);
-    const grid = createEmptyElevationGrid(-32, -32, 32, 32);
-    grid.wetMask[10 * 16 + 10] = 1;
-    grid.maxWaterY[10 * 16 + 10] = 18.0;
-    atmo.setShoreGrid(grid);
-    const wu = atmo.getWetnessUniforms();
-    const data = wu.uAshfoxShoreMap.value.image.data as Uint8Array;
-    const bounds = wu.uAshfoxShoreBounds.value;
-    const range = wu.uAshfoxShoreRange.value;
-    const sampleShore = (wx: number, wy: number, wz: number, skyExp: number): string => {
-      const gx = Math.min(
-        grid.cols - 1,
-        Math.max(0, Math.floor((wx - bounds.x) * bounds.z * grid.cols)),
-      );
-      const gz = Math.min(
-        grid.rows - 1,
-        Math.max(0, Math.floor((wz - bounds.y) * bounds.w * grid.rows)),
-      );
-      const o = (gz * grid.cols + gx) * 4;
-      const localY = range.x + ((data[o]! * 256 + data[o + 1]!) / 65535) * range.y;
-      return `ashfoxWetShoreMask(${gf(wy)}, ${gf(localY)}, ${gf(data[o + 2]! / 255)}, 1.0, ${gf(skyExp)}, 0.02)`;
-    };
-    atmo.dispose();
-
     const helper = `
 vec4 evalPbrSurface(float skyExp, float wetLevel, float puddleCov, float rainInt, float ripTime) {
   vec3 albedo = vec3(0.6); float rough = 0.85; vec3 n = normalize(vec3(0.15, 0.98, 0.12));
@@ -231,12 +224,12 @@ vec4 evalPbrSurface(float skyExp, float wetLevel, float puddleCov, float rainInt
     const pf = (basin: number, wet: number, level: number, up: number) =>
       `ashfoxSurfacePoolFilm(vec2(0.0), ${gf(basin)}, 0.2, ${gf(wet)}, ${gf(level)}, ${gf(up)}, vec2(0.0))`;
     const bindProbes = [
-      `vec4(${sampleShore(13.5, 18.1, 10, 1.0)}, ${sampleShore(-20, 18.1, -20, 1.0)}, ${sampleShore(-20, 2.1, -20, 1.0)}, ${sampleShore(13.5, 18.1, 10, 0.0)})`,
+      `vec4(ashfoxWetBand(-0.001,1.0),ashfoxWetBand(0.0,1.0),ashfoxWetBand(1.2,1.0),ashfoxWetBand(1.201,1.0))`,
       `evalPbrSurface(1.0, 0.0, 0.0, 0.0, 0.0)`,
       `evalPbrSurface(0.0, 0.95, 0.85, 0.9, 1.5)`,
       `evalPbrSurface(1.0, 0.95, 0.85, 0.9, 0.5)`,
       `evalPbrSurface(1.0, 0.95, 0.85, 0.9, 2.2)`,
-      `vec4(ashfoxBankCapillaryMask(0.15, 0.0, 1.0, 0.0, 0.65), ashfoxBankCapillaryMask(0.30, 0.0, 1.0, 0.0, 0.65), ashfoxBankCapillaryMask(0.80, 0.0, 1.0, 0.0, 0.65), ashfoxBankCapillaryMask(0.32, 0.0, 1.0, 0.0, 0.08))`,
+      `vec4(ashfoxWetBand(0.6,1.0),ashfoxWetFilmAlbedo(vec3(1.),0.,1.,1.).r,ashfoxWetFilmAlbedo(vec3(1.),1.,1.,1.).r,ashfoxWetSurfaceRoughness(0.8,0.,1.,0.,0.5,1.,0.65,0.12))`,
       `vec4(ashfoxPorousWetAlbedo(vec3(0.5, 0.16, 0.12), 0.95, 0.65, 0.8), ashfoxPorousWetAlbedo(vec3(0.5, 0.16, 0.12), 0.95, 0.08, 0.8).r)`,
       `vec4(ashfoxPomDirectionalVis(0.0, 1.0, 0.4), ashfoxPomDirectionalVis(1.0, 1.0, 0.4), ashfoxPomDirectionalVis(1.0, 1.0, -0.2), ashfoxPomDirectionalVis(1.0, 0.0, 0.4))`,
       `vec4(ashfoxPomSun(vec3(0.58, 0.5, 0.85), vec2(0.58, 0.5), normalize(vec3(0.7, 0.0, 0.7)), 0.0, 0.045, 1.0, vec4(0.0, 0.0, 1.0, 1.0)), ashfoxPomSun(vec3(0.58, 0.5, 0.85), vec2(0.58, 0.5), normalize(vec3(-0.7, 0.0, 0.7)), 0.0, 0.045, 1.0, vec4(0.0, 0.0, 1.0, 1.0)), ashfoxPomSun(vec3(0.42, 0.5, 0.85), vec2(0.42, 0.5), normalize(vec3(0.7, 0.0, 0.7)), 0.0, 0.045, 1.0, vec4(0.0, 0.0, 1.0, 1.0)), ashfoxPomSun(vec3(0.42, 0.5, 0.85), vec2(0.42, 0.5), normalize(vec3(-0.7, 0.0, 0.7)), 0.0, 0.045, 1.0, vec4(0.0, 0.0, 1.0, 1.0)))`,
@@ -254,11 +247,15 @@ vec4 evalPbrSurface(float skyExp, float wetLevel, float puddleCov, float rainInt
     ]);
     const [shore, dryBase, sheltered, wetT0, wetT1, cap, alb, vis, rev, elig, poolR, seam] =
       bindRows!;
-    assert.ok(shore![0] > 0.5 && shore![1] === 0 && shore![2] === 0 && shore![3] === 0);
+    assert.deepEqual([...shore!], [0, 1, 0, 0]);
     assert.deepEqual([...sheltered!], [...dryBase!]);
     assert.ok(wetT0![0] < dryBase![0] && wetT0![1] < 0.15 && wetT0![2] !== wetT1![2]);
     assert.ok(
-      cap![0] > 0.7 && cap![1] > 0.1 && cap![1] < cap![0] && cap![2] === 0 && cap![3] === 0,
+      Math.abs(cap![0] - 0.5) < 1e-5 &&
+        Math.abs(cap![1] - 0.7) < 1e-5 &&
+        cap![1] === cap![2] &&
+        cap![3] >= 0.089 &&
+        cap![3] < 0.8,
     );
     assert.ok(
       alb![0] < 0.25 &&

@@ -164,7 +164,6 @@ const THREE_CORE_MODULES: readonly string[] = [
   'impact/index.ts',
   'worldLights.ts',
   'worldCascades.ts',
-  'worldShore.ts',
   'worldAtmoMaterials.ts',
   'cloudVolume.ts',
   'worldSkyCloud.ts',

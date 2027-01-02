@@ -31,7 +31,7 @@ const SHADER_KERNELS = Object.freeze({
   'effect.vert.glsl': 'effect',
   'post.glsl': 'post filmGrade',
   'sunVisibility/shafts.frag.glsl': 'aerial',
-  'worldAerial.glsl': 'noise surface terrainCrevice terrainPom aerial wetness',
+  'worldAerial.glsl': 'noise surface terrainCrevice terrainPom aerial waterMotion wetness',
   'worldFlora.glsl': 'flora flora',
   'worldParticles.frag.glsl': 'particleIds particleMask',
   'worldParticles.vert.glsl': 'noise particles particleIds particleQuad',

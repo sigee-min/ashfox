@@ -56,16 +56,17 @@ vec3 ashfoxWaterSunCaustics(vec3 bedWorld, float surfaceY, vec3 sunDir, float ti
 }
 
 // Procedural vertical-depth contact and cascade/rapids foam; zero in open deep water away from cascades.
-float ashfoxWaterFoam(float vertDepthM, vec2 flowUv, float time, float cascadeMask, float style, float strength, float bandM, float persistenceS) {
+float ashfoxWaterFoam(float vertDepthM, float shoreM, vec2 flowUv, float time, float cascadeMask, float style, float strength, float bandM, float persistenceS) {
   if (style < 0.5 || strength <= 0.0) {
     return 0.0;
   }
-  float depth = max(vertDepthM, 0.0);
+  float depth = vertDepthM;
   float band = max(bandM, 0.02);
   float drift = 1.0 / clamp(persistenceS / 1.8, 0.25, 2.5);
   float isSurf = smoothstep(1.0, 2.0, style) * (1.0 - smoothstep(2.0, 3.0, style));
   float isRapids = smoothstep(2.0, 3.0, style);
-  float contactMask = 1.0 - smoothstep(0.0, band, depth);
+  float contactMask = depth < 0.0 ? 0.0 : (1.0 - smoothstep(0.25, 0.8, depth))
+    * (1.0 - smoothstep(0.0, band, shoreM));
   float crestThresh = 0.48 - isRapids * 0.16;
   float crestEnv = smoothstep(crestThresh, 0.92, saturate(cascadeMask));
   if (contactMask <= 0.0 && crestEnv <= 0.0) {
@@ -75,7 +76,8 @@ float ashfoxWaterFoam(float vertDepthM, vec2 flowUv, float time, float cascadeMa
   float contactFoam = 0.0;
   if (contactMask > 0.0) {
     float n2 = ashfoxValueNoise(flowUv * 11.0 - vec2(time * 0.17, time * 0.14) * drift);
-    float innerEdge = 1.0 - smoothstep(0.0, band * 0.32, depth);
+    float front = 0.25 + 0.18 * sin(time * drift * 2.1 + 5.0 * n1);
+    float innerEdge = 1.0 - smoothstep(0.0, 0.34, abs(depth - front));
     contactFoam = contactMask * smoothstep(0.38, 0.80, n1 * 0.55 + n2 * 0.45 + innerEdge * 0.42);
   }
   float crestFoam = crestEnv > 0.0 ? crestEnv * smoothstep(0.42, 0.78, n1) * (0.45 + isRapids * 0.55) : 0.0;

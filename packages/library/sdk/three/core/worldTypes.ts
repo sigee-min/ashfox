@@ -2,7 +2,6 @@ import type { WorldWeatherEffect } from '../../spec/ambient';
 import type { RegionalScene } from '../../spec/regionalIndex';
 import type { WorldLightAppearance, WorldLightEnclosure } from '../../spec/lightFixtures';
 import type * as THREE from 'three';
-import type { AshfoxWaterElevationGrid } from './worldWaterMath';
 import type { LookQualityTier, LookTimeKey } from '../../spec/look';
 import type { AshfoxWetnessState, WorldPrecipKind } from '../../spec/wetness';
 
@@ -31,8 +30,9 @@ export interface AshfoxWetnessUniforms {
   readonly uAshfoxPuddleCoverage: { value: number };
   readonly uAshfoxRippleTime: { value: number };
   readonly uAshfoxShoreMap: { value: THREE.DataTexture };
-  readonly uAshfoxShoreBounds: { value: THREE.Vector4 };
-  readonly uAshfoxShoreRange: { value: THREE.Vector4 };
+  readonly uAshfoxShoreWaves: { value: THREE.Vector4[] };
+  readonly uAshfoxShoreTime: { readonly value: number };
+  readonly uAshfoxShoreGrid: { value: THREE.Vector4 };
   readonly uAshfoxWetTuning: { value: THREE.Vector4 };
   readonly uAshfoxWetRipple: { value: THREE.Vector4 };
 }
@@ -83,9 +83,10 @@ export interface AshfoxWorldWaterEnv {
 
 /** Per column the height of the nearest water and how near it is, as the wet ground shader reads it. */
 export interface AshfoxShoreMap {
+  readonly waves: THREE.Vector4[];
+  readonly clock: { readonly value: number };
   texture: THREE.DataTexture;
-  readonly bounds: THREE.Vector4;
-  readonly range: THREE.Vector4;
+  readonly grid: THREE.Vector4;
 }
 
 export interface AshfoxWorldAtmosphere {
@@ -109,7 +110,6 @@ export interface AshfoxWorldAtmosphere {
   setSubterraneanFactor(factor: number): void;
   setWetness(partial: Partial<AshfoxWetnessState>): AshfoxWetnessState;
   getWetness(): AshfoxWetnessState;
-  setShoreGrid(grid: AshfoxWaterElevationGrid | null): void;
   /** The shore map a regional world keeps itself. */
   setShoreMap(map: AshfoxShoreMap): void;
   syncWetness(): void;

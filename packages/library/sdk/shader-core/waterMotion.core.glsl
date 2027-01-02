@@ -102,3 +102,11 @@ vec3 ashfoxWaterNormal(vec3 n, vec2 p, vec2 flow, float packedDepth, vec2 cascad
   ashfoxWaterSurface(p, flow, packedDepth, cascadeMask, motion, seconds, n, disp, normal);
   return normal;
 }
+
+// The incoming swell at a contact. Return mean, displacement, coverage and slope.
+vec4 ashfoxWaterSurfaceAt(vec2 xz, float mean, float coverage, vec2 wave, float seconds) {
+  if (wave.x <= 0.0 || coverage <= 0.0) return vec4(mean, 0.0, coverage, 0.0);
+  float k = 6.2831853 / wave.x;
+  float phase = k * dot(xz, vec2(0.860129, 0.510077)) - sqrt(9.81 * k) * seconds;
+  return vec4(mean, wave.y * sin(phase), coverage, wave.y * k * cos(phase));
+}

@@ -8,6 +8,9 @@ const ASHFOX_WET_INT_R: f32 = 0.474; // Lekner & Dorf (1988) water->air TIR refl
 const ASHFOX_WET_FILM_ROUGHNESS: f32 = 0.16;
 
 struct AshfoxWetParams {
+    shore_grid: vec4<f32>,
+    shore_origin: vec4<f32>,
+    shore_bounds: vec4<f32>,
     surface_wetness: f32,
     rain_intensity: f32,
     puddle_coverage: f32,
@@ -21,6 +24,63 @@ struct AshfoxWetParams {
     response: vec4<f32>,
     cloud_cover: f32,
     ripple_rate: f32,
+}
+
+@group(3) @binding(116) var shore_pages: texture_2d<f32>;
+
+fn shore_read(i: u32) -> vec4<f32> {
+    return textureLoad(shore_pages, vec2<i32>(i32(i % 2048u), i32(i / 2048u)), 0);
+}
+
+// Return a single column, never a filtered height between two bodies.
+fn shore_column(block: vec2<f32>, grid: vec4<f32>) -> i32 {
+    let mask = u32(grid.z) - 1u;
+    for (var level = 0u; level < u32(grid.w); level++) {
+        let cell = floor(block / f32(1u << level));
+        let tile = floor(cell / grid.x);
+        let key = vec2<u32>(vec2<i32>(tile));
+        var at = ((key.x * 73856093u) ^ (key.y * 19349663u) ^ level) & mask;
+        for (var probe = 0u; probe <= mask; probe++) {
+            let entry = shore_read(at);
+            if entry.w == 0.0 { break; }
+            if all(entry.xyz == vec3<f32>(tile, f32(level))) {
+                let local = vec2<u32>(cell - tile * grid.x);
+                let index = local.x + local.y * u32(grid.x);
+                return i32(shore_read(u32(entry.w) + index / 4u)[index % 4u]);
+            }
+            at = (at + 1u) & mask;
+        }
+    }
+    return 0;
+}
+
+fn shore_contains(point: vec2<f32>, bounds: vec4<f32>) -> bool {
+    return all(point >= bounds.xy) && all(point < bounds.zw);
+}
+
+fn ashfox_wet_band(point: vec3<f32>, wet: AshfoxWetParams, seconds: f32) -> f32 {
+    let grid = wet.shore_grid;
+    if grid.z == 0. || !shore_contains(point.xz, wet.shore_bounds) { return 0.; }
+    let world = point + wet.shore_origin.xyz;
+    let block = world.xz / grid.y;
+    var column = shore_column(block, grid);
+    var reach = 1.;
+    if column == 0 {
+        reach = 0.;
+        let dirs = array<vec2<f32>,4>(vec2(-1.,0.), vec2(1.,0.), vec2(0.,-1.), vec2(0.,1.));
+        for (var i = 0u; i < 4u; i++) {
+            let w = dot(fract(block) - 0.5, dirs[i]) + 0.5;
+            if w <= reach { continue; }
+            let next = shore_column(block + dirs[i], grid);
+            if next != 0 { column = next; reach = w; }
+        }
+        if column == 0 { return 0.; }
+    }
+    let mean = f32(column >> 4u) * grid.y * 0.5 - wet.shore_origin.y;
+    let wave = shore_read(u32(grid.z) + u32((column & 15) - 1));
+    let surface = ashfox_water_surface_at(point.xz, mean, reach, wave.xy, seconds * wave.z);
+    let h = point.y - (surface.x + surface.y);
+    return select(surface.z * (1. - smoothstep(0., 1.2, h)), 0., h < 0.);
 }
 
 fn ashfox_wet_smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
@@ -177,6 +237,7 @@ fn ashfox_eval_wet_surface(
     world_pos: vec3<f32>,
     basin: f32,
     wet: AshfoxWetParams,
+    clock: f32,
 ) -> AshfoxWetSurfaceResult {
     var res = AshfoxWetSurfaceResult(
         base_color,
@@ -186,16 +247,19 @@ fn ashfox_eval_wet_surface(
         0.0,
     );
     let rain_wet = clamp(wet.surface_wetness, 0.0, 1.0);
-    if (rain_wet <= 0.001 || metallic >= 0.5) {
+    let contact = ashfox_wet_band(world_pos, wet, clock + wet.shore_origin.w);
+    if (max(rain_wet, contact) <= 0.001 || metallic >= 0.5) {
         return res;
     }
     let up_facing = clamp(normalize(geom_normal).y, -1.0, 1.0);
     let absorb_wet = rain_wet * mix(wet.wall_coating, 1.0, max(up_facing, 0.0));
     let pool_mask = ashfox_pool_mask(world_pos.xz, basin, up_facing, wet);
     let film_cov = max(absorb_wet, pool_mask);
-    res.base_color = ashfox_lekner_dorf_wet_albedo(base_color, film_cov * wet.response.z, wet.porosity);
+    let rain_color = ashfox_lekner_dorf_wet_albedo(base_color, film_cov * wet.response.z, wet.porosity);
+    res.base_color = min(rain_color, base_color * (1. - 0.30 * contact));
     let film_r = mix(dry_roughness, min(dry_roughness, max(ASHFOX_WET_FILM_ROUGHNESS, wet.response.w)), absorb_wet);
-    res.perceptual_roughness = mix(film_r, wet.response.w, pool_mask);
+    let contact_r = mix(dry_roughness, max(0.089, dry_roughness * 0.55), contact);
+    res.perceptual_roughness = min(contact_r, mix(film_r, wet.response.w, pool_mask));
     var n = shading_normal;
     if (pool_mask > 0.001 && wet.ripple_rate > 0.0) {
         let pn = ashfox_wet_pool_normal(world_pos.xz, wet.ripple_time, wet.rain_intensity);
@@ -203,6 +267,6 @@ fn ashfox_eval_wet_surface(
     }
     res.normal = n;
     res.pool_mask = pool_mask;
-    res.film_cov = film_cov;
+    res.film_cov = max(film_cov, contact);
     return res;
 }

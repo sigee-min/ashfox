@@ -77,7 +77,6 @@ varying float vDepth;
 varying vec3 vCascade;
 varying float vViewZ;
 varying float vWaveCrest;
-varying float vMarine;
 varying float vSkyAccess;
 varying float vSkyExposure;
 
@@ -449,7 +448,6 @@ void main() {
   float fallMask = clamp(max(vCascade.y, smoothstep(ASHFOX_FALL_VERT_MIN, ASHFOX_FALL_VERT_MAX, isVert)), 0.0, 1.0);
   float impactMask = clamp(vCascade.z, 0.0, 1.0);
 
-  float flowSpd = length(vFlow);
   float boundaryM = uHasDepth > 0.5 ? max(vDepth, 0.0) : 0.0;
   float t = uTime * max(uMotionSpeed, 0.0);
   float distNormFade = 1.0 - smoothstep(uToksvigDistM, uToksvigDistM * 5.0, dist);
@@ -489,6 +487,7 @@ void main() {
   vec2 safeRefrUv = screenUv;
   vec3 bedWorldPos = vWorldPos;
   bool bedVisible = false;
+  float foamDepth = -1.0;
   // Packed wall depth is the height of the fall, not its optical thickness.
   float vertDepthM = mix(boundaryM, min(1.6, boundaryM), fallMask);
   vec3 refrN = normalize(mix(surfN, N, uRefraction));
@@ -505,8 +504,18 @@ void main() {
   if (uHasSceneDepth > 0.5) {
     // The unshifted sample has to pass the same visibility test as the bent ray.
     float depth = texture2D(uSceneDepthMap, screenUv).r;
+    // The eye ray often ends on the bank. Aim below the surface instead.
+    // Two dry corners halve the packed depth at the rim. Use it only for aim.
+    vec3 aim = vWorldPos - vec3(0.0, min(0.8, 2.0 * boundaryM), 0.0);
+    vec4 clipBed = uSceneProjection * (viewMatrix * vec4(aim, 1.0));
+    vec2 bedUv = clipBed.xy / clipBed.w * 0.5 + 0.5;
+    float bedRaw = texture2D(uSceneDepthMap, bedUv).r;
+    vec3 bedPoint = waterScenePosition(bedUv, bedRaw, uSceneProjectionInverse);
+    vec3 bedFace = cross(dFdx(bedPoint), dFdy(bedPoint));
     if (waterRawDepthValid(depth) && linearizeSceneDepth(depth) > vViewZ) {
       vec3 center = waterScenePosition(screenUv, depth, uSceneProjectionInverse);
+      if (!below && clipBed.w > 0.0 && ashfoxWaterUvInside(bedUv, 0.0) && waterRawDepthValid(bedRaw)
+          && abs(bedFace.y) > 0.9 * length(bedFace)) foamDepth = vWorldPos.y - bedPoint.y;
       if ((vWorldPos.y - center.y) * side > 0.0 || fallMask > 0.5) {
         bedWorldPos = center;
         bedVisible = true;
@@ -537,7 +546,6 @@ void main() {
   float shoreDepthM = uHasDepth > 0.5 ? boundaryM : vertDepthM;
   float clarity = clamp(uClarity, 0.0, 1.0);
 
-  float marine = clamp(vMarine, 0.0, 1.0);
   float skyAccess = clamp(vSkyAccess, 0.0, 1.0);
   float waterCloudTrans = ashfoxSampleCloudTransmittanceField(
     uCloudFieldTex,
@@ -700,9 +708,7 @@ void main() {
       float churn = waterChurn(vec2(vUv.x, drop), rim, t, footprint);
       foam = step(0.5, uFoamStyle) * uFoamStrength * (ribbons + rim * 0.32 + churn);
     } else {
-      float motion = max(flowSpd * uFlowSpeed, marine * step(1.5, uFoamStyle));
-      foam = ashfoxWaterFoam(vUv.x, worldXZ - drift * t, t, crestMask, uFoamStyle, uFoamStrength, foamBandM, uFoamPersistenceS) * (0.35 + 0.65 * distNormFade);
-      foam *= clamp(motion, 0.0, 1.0) * (1.0 - smoothstep(foamBandM, max(0.001, 2.0 * foamBandM), shoreDepthM));
+      foam = ashfoxWaterFoam(foamDepth, vUv.x, worldXZ - drift * t, t, crestMask, uFoamStyle, uFoamStrength, foamBandM, uFoamPersistenceS) * (0.35 + 0.65 * distNormFade);
       float edge = max(impactMask, crestMask * 0.7);
       if (edge > 0.0 && uFoamStyle > 0.0) foam += uFoamStrength * (0.7 * edge + 2.5 * waterChurn(worldXZ, edge, t, footprint));
     }

@@ -264,9 +264,6 @@
     "packages/library/sdk/three/core/worldPointShadows.ts::createWorldPointShadows": {
       "cognitive": 70
     },
-    "packages/library/sdk/three/core/worldShore.ts::packShoreGridTexture": {
-      "cognitive": 61
-    },
     "packages/library/sdk/three/core/worldUnderwater.ts::createAshfoxUnderwaterController": {
       "cognitive": 28
     },
