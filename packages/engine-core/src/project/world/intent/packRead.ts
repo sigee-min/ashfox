@@ -182,7 +182,10 @@ const readOwnExport = (cursor: Cursor): OwnExport | null => {
     return null;
   }
   const file = current(cursor).kind === 'string' ? consume(cursor).value : undefined;
-  if (direct || (file !== undefined && ['structure', 'light'].includes(kind.value) && isSymbol(cursor, '{'))) {
+  if (
+    direct ||
+    (file !== undefined && ['structure', 'light'].includes(kind.value) && isSymbol(cursor, '{'))
+  ) {
     consume(cursor);
     if (kind.value === 'district') {
       const { body, span } = parseDistrict(cursor, name, start);

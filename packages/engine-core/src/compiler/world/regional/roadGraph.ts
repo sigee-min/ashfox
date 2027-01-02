@@ -123,10 +123,7 @@ const runsOf = (nodes: readonly RoadNode[]) => {
   return runs.sort((a, b) => order(a[0]!, b[0]!) || order(a[1]!, b[1]!));
 };
 
-export const roadOf = (
-  lines: readonly RoadLine[],
-  surfaces: ReadonlyMap<string, string>,
-): Road => {
+export const roadOf = (lines: readonly RoadLine[], surfaces: ReadonlyMap<string, string>): Road => {
   const nodes = graphOf(lines, surfaces);
   const runs = runsOf(nodes);
   const leading = new Map<RoadNode, readonly RoadNode[]>();

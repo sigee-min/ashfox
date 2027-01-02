@@ -39,10 +39,7 @@ const policiesOf = (input: RegionalInput) => {
   return { policies, ofPath };
 };
 
-const omitted = (
-  { intent }: RegionalInput,
-  { omissions }: LightPlan,
-): RegionalPlan['warnings'] => {
+const omitted = ({ intent }: RegionalInput, { omissions }: LightPlan): RegionalPlan['warnings'] => {
   // A spot another lamp is near enough to light is no gap.
   const gaps = omissions.filter(({ reason }) => reason !== 'separation');
   if (gaps.length === 0) return [];
@@ -85,9 +82,7 @@ export const lightZones = (
     const plinths = new Map(
       lamps.flatMap(({ plinth }) => (plinth ? [[cellKey(plinth.x, plinth.z), plinth]] : [])),
     );
-    const kit = lamps.flatMap(({ object, file }) =>
-      file ? [[object.packId, file] as const] : [],
-    );
+    const kit = lamps.flatMap(({ object, file }) => (file ? [[object.packId, file] as const] : []));
     return {
       ...entry,
       zone: {

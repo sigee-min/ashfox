@@ -367,11 +367,7 @@ const WORLD_FIELD_TABLE = deepFreeze({
     ),
   },
   at: {
-    use: packRef(
-      ['structure', 'prop', 'actor', 'block', 'light'],
-      'Asset to place once.',
-      true,
-    ),
+    use: packRef(['structure', 'prop', 'actor', 'block', 'light'], 'Asset to place once.', true),
     position: field(
       { valueKind: 'coord3', units: BLOCK_OR_METRE, required: true },
       'Signed world position (x, y, z) in blocks or metres. Grid fixtures address whole cells.',

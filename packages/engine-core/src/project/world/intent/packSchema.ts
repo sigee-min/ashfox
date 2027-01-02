@@ -343,7 +343,11 @@ export const WORLD_PACK_TABLE = deepFreeze({
       help: 'What stands along the street.',
     },
     lot_edge: linked('edge', 'What closes the front of a lot, such as a hedge or a wall.', false),
-    lights: linked('light', 'Road lights at junctions, entrances and, with a spacing, between.', false),
+    lights: linked(
+      'light',
+      'Road lights at junctions, entrances and, with a spacing, between.',
+      false,
+    ),
   },
   profile: {
     distance: {

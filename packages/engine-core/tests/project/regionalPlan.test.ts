@@ -292,14 +292,15 @@ const cases: readonly (() => void)[] = [
     const street = (id: string, from: string, to: string) =>
       `path ${id} { in = q; rank = local; street = k.lit; surface = k.paving; from = ${from}; to = ${to}; }`;
     const zone = `zone q { on = ground; scale = small; density = k.outer; size = (48b, 48b); at = (0b, 0b); frame = terrain; loops = 0; civic = a; walk_width = 2; walk_surface = k.paving; }
-      ${plaza('a', -20, 0)} ${plaza('b', 20, 0)} ${plaza('c', 0, -20)}`;
-    const streets = [street('ab', 'a', 'b'), street('ac', 'a', 'c')];
+      ${plaza('a', -20, 0)} ${plaza('b', 20, 0)} ${plaza('c', 0, -20)} ${plaza('d', 0, 20)}`;
+    const streets = [street('ab', 'a', 'b'), street('cd', 'c', 'd')];
     for (const preset of ['flat', 'slope']) {
-      const lit = (paths: readonly string[]) => {
-        const source = `${zone} ${paths.join(' ')}`;
-        const result = regional.planRegionalWorld(
-          inputOf(1, source, { preset, size: 64, bare: true }),
-        );
+      const lit = (paths: readonly string[], rural = false) => {
+        const input = inputOf(1, `${zone} ${paths.join(' ')}`, { preset, size: 64, bare: true });
+        const [kit, ...rest] = input.packs;
+        const beam = { ...kit!.content.beam!, ...(rural && { spacing: undefined }) };
+        const packs = [{ ...kit!, content: { ...kit!.content, beam } }, ...rest];
+        const result = regional.planRegionalWorld({ ...input, packs });
         assert.ok(result.ok, result.ok ? '' : result.error.message);
         const tiles = tilesOf(result.plan);
         const lamps = tiles.flatMap((t) => t.objects).filter(({ id }) => id.startsWith('light:'));
@@ -308,6 +309,14 @@ const cases: readonly (() => void)[] = [
       const { tiles, lamps } = lit(streets);
       assert.ok(lamps.length >= 4, `${preset}: ${lamps.length} lamps`);
       assert.deepEqual(lit([...streets].reverse()).lamps, lamps, 'the source order moved a lamp');
+      // A rural street has the lamps of its junctions and entrances, and none between.
+      const ends = lit(streets, true).lamps.map(({ id }) => id);
+      assert.ok(ends.length < lamps.length, `${preset}: a long run is not divided`);
+      assert.deepEqual(
+        ends.filter((id) => !lamps.some((lamp) => lamp.id === id)),
+        [],
+        'an anchor moved with the spacing',
+      );
       const ground = new Map(tiles.flatMap((t) => t.ground).map((c) => [`${c.x},${c.z}`, c]));
       for (const [at, { origin, id }] of lamps.entries()) {
         const under = ground.get(`${origin.x},${origin.z}`);
@@ -324,7 +333,7 @@ const cases: readonly (() => void)[] = [
         assert.equal(height, origin.y, `${id} floats or is buried`);
         for (const other of lamps.slice(at + 1))
           assert.ok(
-            Math.hypot(other.origin.x - origin.x, other.origin.z - origin.z) >= 5,
+            Math.hypot(other.origin.x - origin.x, other.origin.z - origin.z) >= 9,
             `${id} and ${other.id} crowd`,
           );
       }
