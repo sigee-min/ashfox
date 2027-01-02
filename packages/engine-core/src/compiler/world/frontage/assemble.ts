@@ -10,7 +10,6 @@ import {
   crossOffsets,
   fail,
   forEachCrossCell,
-  forEachStreetCell,
   gridIndex,
   inGrid,
   isLandCell,
@@ -18,6 +17,7 @@ import {
   stableId,
   waterBeside,
 } from './grid';
+import { forEachStreetCell, widthAt } from './crossSection';
 import type { Network, Street } from './networkState';
 import type {
   Bounds2,
@@ -57,18 +57,27 @@ const at = (grid: UsableGrid, cells: Drafts, x: number, z: number): Draft | unde
 interface Meeting extends WalkCell {
   readonly headings: ReadonlySet<string>;
   readonly streets: readonly Street[];
+  /** The widest of the streets that meet here, where they meet. */
+  readonly width: number;
 }
 export const meetingsOf = (
   grid: UsableGrid,
   streets: readonly Street[],
 ): ReadonlyMap<number, Meeting> => {
-  const out = new Map<number, WalkCell & { headings: Set<string>; streets: Street[] }>();
+  type Found = WalkCell & {
+    headings: Set<string>;
+    streets: Street[];
+    width: number;
+  };
+  const out = new Map<number, Found>();
   for (const s of streets) {
     s.line.forEach((c, i) => {
       const key = gridIndex(grid, c.x, c.z);
-      const here = out.get(key) ?? { ...c, headings: new Set<string>(), streets: [] };
+      const none = { headings: new Set<string>(), streets: [], width: 0 };
+      const here = out.get(key) ?? { ...c, ...none };
       out.set(key, here);
       if (!here.streets.includes(s)) here.streets.push(s);
+      here.width = Math.max(here.width, widthAt(s.street.profile, s.along[i]!));
       for (const n of [s.line[i - 1], s.line[i + 1]])
         if (n) here.headings.add(`${n.x - c.x},${n.z - c.z}`);
     });
@@ -102,7 +111,6 @@ const rasterize = (
   pave(grid, cells, [...net.plazas, ...squares]);
   const onPlaza = (c: WalkCell) => at(grid, cells, c.x, c.z)?.surface === 'plaza';
   for (const s of streets) {
-    const { lo, hi } = crossOffsets(s.width);
     // Inside a plaza a street adds no ground: its width must not stick out past the border. A
     // slanting run keeps its mouth, or its band would leave the square corner to corner only.
     const put = (x: number, z: number, from: WalkCell, lie: number) => {
@@ -116,12 +124,11 @@ const rasterize = (
         cur.routeIds.push(s.pathId);
       }
     };
-    forEachStreetCell(s.line, lo, hi, put);
+    forEachStreetCell(s, 0, put);
   }
   for (const meeting of meetingsOf(grid, streets).values()) {
     if (meeting.headings.size < 3) continue;
-    const width = Math.max(...meeting.streets.map((s) => s.width));
-    const { lo, hi } = crossOffsets(width);
+    const { lo, hi } = crossOffsets(meeting.width);
     forEachCrossCell(meeting.x, meeting.z, 0, true, lo, hi, (x, z) => {
       const cell = at(grid, cells, x, z);
       if (cell?.surface === 'street') cell.surface = 'junction';
@@ -132,7 +139,6 @@ const rasterize = (
 
 /** The street cells next to a junction or plaza, and those the class spaces along the line. */
 const markCrossings = (grid: UsableGrid, cells: Drafts, s: Street): Cell2[] => {
-  const { lo, hi } = crossOffsets(s.width);
   const out: Cell2[] = [];
   const every = s.street.crossingEvery;
   const meeting = (c: WalkCell | undefined) => {
@@ -147,6 +153,7 @@ const markCrossings = (grid: UsableGrid, cells: Drafts, s: Street): Cell2[] => {
     const spaced = every !== undefined && i > 0 && i % every === 0;
     if (at(grid, cells, c.x, c.z)?.surface !== 'street') return;
     if (!spaced && !meeting(prev) && !meeting(next)) return;
+    const { lo, hi } = crossOffsets(widthAt(s.street.profile, s.along[i]!));
     const axis = (prev && axisOf(prev, c) === 0) || (next && axisOf(c, next) === 0) ? 0 : 1;
     forEachCrossCell(c.x, c.z, axis, false, lo, hi, (x, z) => {
       const cell = at(grid, cells, x, z);
@@ -207,7 +214,6 @@ const sidesOf = (input: FrontageInput, cells: Drafts, streets: readonly Street[]
       ...Array<Band>(sidewalk).fill('sidewalk'),
       ...Array<Band>(verge).fill('verge'),
     ];
-    const { lo, hi } = crossOffsets(s.width);
     for (const [step, band] of bands.entries()) {
       const put = (x: number, z: number, from: WalkCell) => {
         if (!inGrid(grid, x, z)) return;
@@ -219,7 +225,7 @@ const sidesOf = (input: FrontageInput, cells: Drafts, streets: readonly Street[]
         const id = stableId(band, seed, s.pathId, { x, z });
         out.set(i, { id, x, z, y: from.y, routeId: s.pathId, band, step });
       };
-      forEachStreetCell(s.line, lo - step - 1, hi + step + 1, put);
+      forEachStreetCell(s, step + 1, put);
     }
   }
   return [...out.values()]
@@ -269,7 +275,8 @@ export const edgesOf = (
     pathId: s.pathId,
     classPathId: s.classPathId,
     rank: s.rank,
-    width: s.width,
+    profile: s.street.profile,
     centerline: s.line,
+    along: s.along,
     crossings: built.crossings[index]!,
   }));

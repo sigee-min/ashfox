@@ -734,6 +734,27 @@ Then `terrain ground { preset = shore.cove; size = (256m, 256m); }` uses its ter
 A surface mixes its layers in patches of `patch` blocks.
 `weight` is the share of the layer. `edge` is its share in the shoulder of a street.
 
+### street
+
+A `street` states its travel way with `width`, or with a `profile` block that gives one `width` for
+each rising `distance` along the street. State one of them. The way runs smoothly between two
+distances and keeps the first and last width outside them. Each cell takes a whole number of
+blocks. Distance is counted from the end of the street with the lesser `x`, then `z`.
+
+A `band` block paves a strip of the way, flush with it. `offset` is the signed distance of its
+middle from the centre line, positive towards `+z` where the street runs towards `+x`, and `width` is
+how wide it is. A band stays inside the narrowest width. Junctions, crossings, bridges and stairs
+keep their own surfaces.
+
+```text
+export street market_lane {
+  profile { distance = [0b, 24b, 48b]; width = [4b, 5b, 4b]; }
+  band left { offset = -1b; width = 1b; surface = wear; }
+  band right { offset = 1b; width = 1b; surface = wear; }
+  ...
+}
+```
+
 ### actor
 
 A `resident` or `animal` walks at `speed` metres per second. A ground animal needs

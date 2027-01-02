@@ -4,7 +4,7 @@ import { evaluateStructureQuality } from '../../src/audit/structure/evaluate';
 import { compileDirectoryStructure } from '../../src/compiler/directory/structure';
 import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 import { regionalTile } from '../../src/compiler/world/regional';
-import { openWorld, COAST_TERRAIN } from '../../../sdk/tests/support/regionalworld';
+import { openWorld, COAST_TERRAIN, STREETS } from '../../../sdk/tests/support/regionalworld';
 import * as wi from '../../src/project/world/intent';
 import { fieldsForBlock } from '../../src/project/world/intent/schema';
 import { registerTest } from '../support/pending';
@@ -121,6 +121,17 @@ const PACK_BAD: [string, string, string][] = [
   ['rise = 0.5b', 'rise = 0.25b', 'world.invalid-street'],
   ['bypass = 3b; ', '', 'world.invalid-square'],
   ['edges = hedge; opening', 'opening', 'world.missing-field'],
+  ['width = 3b; bend', 'bend', 'world.invalid-street'],
+  [
+    'width = 3b; bend',
+    'profile { distance = [8b, 8b]; width = [3b, 3b]; } bend',
+    'world.invalid-street',
+  ],
+  [
+    'shoulder {',
+    'band w { offset = 2b; width = 1b; surface = lane; } shoulder {',
+    'world.invalid-street',
+  ],
   ['from = top; ', '', 'world.invalid-edge'],
   ['= trees.maple_autumn', '= trees.maple_winter', 'world.pack-missing-export'],
   ['shore_wish = 6b', 'shore_wish = 0b', 'world.invalid-street'],
@@ -207,7 +218,61 @@ const BAD =
     .split('|')
     .map((r) => r.split('~') as [string, string, string]);
 const G = 'medieval_harbor modern_city desert_outpost orbital_base forest unseen'.split(' ');
+/** The paving of every ground cell of a flat world with one profiled, twice banded street. */
+const banded = (ends: string, z: number) => {
+  const plaza = (id: string, x: number, z: number) =>
+    `plaza ${id} { in = core; size = (7b, 7b); at = (${x}b, ${z}b); frame = zone; style = k.yard; }`;
+  const { plan } = openWorld({
+    'a/kit.ashfox': `ashfox 1 module kit { import "std/world/surface/terrain" as ground;
+      import "std/structure/block/solids" as s; ${COAST_TERRAIN}
+      export terrain flat { base = 7m; relief = 0m; sea = 4m; top = ground.GrassTopSurface; }
+      export surface wear { layer a { block = s.block_oak_planks; weight = 1; } }
+      ${STREETS.replace(
+        'width = 3b;',
+        'profile { distance = [0b, 24b, 48b]; width = [4b, 5b, 4b]; }',
+      ).replace(
+        'shoulder {',
+        `band l { offset = -1b; width = 1b; surface = wear; }
+        band r { offset = 1b; width = 1b; surface = wear; } shoulder {`,
+      )} }`,
+    'a/w.ashfox': `ashfox 1 world w { import "./kit.ashfox" as k; seed = 3; block = 1m;
+      eye_above = 32m; travel = (128m, 128m); projection_scale = 16;
+      terrain ground { preset = k.flat; size = (128m, 128m); }
+      zone core { on = ground; scale = medium; density = k.inner; loops = 0; walk_width = 2; walk_surface = k.gravel; civic = a; }
+      ${plaza('a', -48, -16)} ${plaza('b', 48, z)}
+      path main { in = core; rank = local; street = k.lane; surface = k.gravel; ${ends} }
+      preview map { at = (0m, 30m, 40m); target = (0m, 0m, 0m); } }`,
+  }).layOut();
+  return new Map(
+    [...plan.tiles.keys()]
+      .flatMap((key) => {
+        const [tx, tz] = key.split(',').map(Number) as [number, number];
+        return regionalTile(plan, { tx, tz }).ground;
+      })
+      .map((c) => [`${c.x},${c.z}`, c] as const),
+  );
+};
+
 const run = async (): Promise<void> => {
+  // The widths 4, 5, 4 and both bands follow the line through its bend.
+  const bent = banded('from = a; to = b;', 16);
+  const way = [...bent.values()].filter((c) => /street|crossing/.test(c.surface));
+  const across = (x: number) => way.filter((c) => c.x === x).length;
+  assert.deepEqual([-40, -24, 0].map(across), [4, 5, 4]);
+  const strips = new Set(way.flatMap((c) => (c.paving === 'kit.wear' ? [`${c.x},${c.z}`] : [])));
+  let pieces = 0;
+  for (const seed of strips) {
+    pieces += 1;
+    const queue = [seed];
+    for (const key of queue) {
+      strips.delete(key);
+      const [x, z] = key.split(',').map(Number) as [number, number];
+      for (const n of [`${x + 1},${z}`, `${x - 1},${z}`, `${x},${z + 1}`, `${x},${z - 1}`])
+        if (strips.delete(n)) queue.push(n);
+    }
+  }
+  assert.equal(pieces, 2, 'two unbroken bands');
+  assert.deepEqual(banded('from = b; to = a;', -16), banded('from = a; to = b;', -16));
   const [P, A] = [pack('kit.ashfox', kit('s')), pack('alt.ashfox', kit('a'))];
   for (const m of [1, 2, 4])
     assert.equal(go(S.replace('block = 1m', `block = ${m}m`), [P]).intent?.blocksPerTile, 64 / m);

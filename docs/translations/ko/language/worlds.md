@@ -598,6 +598,26 @@ structure 파일은 `y = 0` 아래까지 내려갈 수 있습니다. [배](#boat
 surface는 `patch` 블록 크기의 얼룩으로 layer를 섞습니다.
 `weight`는 그 층의 비율이고 `edge`는 길의 갓길(shoulder)에서의 비율입니다.
 
+### street
+
+`street`은 통행로를 `width`로 정하거나 `profile` 블록으로 정합니다. `profile`은 길을 따라 커지는
+`distance`마다 `width`를 하나씩 줍니다. 둘 중 하나만 씁니다. 두 거리 사이에서는 폭이 부드럽게
+변하고, 바깥에서는 처음 폭과 마지막 폭을 유지합니다. 각 칸은 정수 블록 폭을 차지합니다. 거리는 `x`가
+작은 쪽, 같으면 `z`가 작은 쪽 끝에서 잽니다.
+
+`band` 블록은 통행로의 한 줄을 같은 높이로 포장합니다. `offset`은 중심선에서 띠 가운데까지의 부호
+있는 거리이고, 길이 `+x`로 갈 때 `+z` 쪽이 양수입니다. `width`는 띠의 폭입니다. 띠는 가장 좁은 폭
+안에 있어야 합니다. 교차로, 횡단보도, 다리, 계단은 각자의 바닥재를 유지합니다.
+
+```text
+export street market_lane {
+  profile { distance = [0b, 24b, 48b]; width = [4b, 5b, 4b]; }
+  band left { offset = -1b; width = 1b; surface = wear; }
+  band right { offset = 1b; width = 1b; surface = wear; }
+  ...
+}
+```
+
 ### actor
 
 `resident`와 `animal`은 초당 `speed`미터를 걷습니다. 지상 동물은 먹이를 먹는 시간인

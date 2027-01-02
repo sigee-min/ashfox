@@ -7,6 +7,7 @@
 import type { WorldBlockIntent } from '../../../project/world/intent';
 import type { Run } from '../regional/volume';
 import type { AccessFailureReason, AccessReservation } from '../access';
+import type { WidthProfile } from './crossSection';
 
 export type ZoneScale = 'small' | 'medium' | 'large'; // source: #3715
 export type PathRank = 'access' | 'local' | 'central'; // source: #3715
@@ -61,7 +62,7 @@ export interface ZoneSpec {
 /** What the solver reads of a street class, in whole blocks (source: #3715). */
 export interface StreetClass {
   /** Cells across the travel way. */
-  readonly width: number;
+  readonly profile: WidthProfile;
   /** Shortest straight run between two turns. */
   readonly bend: number;
   /** Steepest climb, rise over run. */
@@ -208,8 +209,10 @@ export interface PublicEdge {
   /** The path whose class gives the street its section. */
   readonly classPathId: string;
   readonly rank: PathRank;
-  readonly width: number;
+  readonly profile: WidthProfile;
   readonly centerline: readonly WalkCell[];
+  /** The distance of each cell of the centre line along the way. */
+  readonly along: readonly number[];
   readonly crossings: readonly Cell2[];
 }
 interface LotBase {

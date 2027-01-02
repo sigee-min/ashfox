@@ -499,7 +499,7 @@ export const routeSegment = (
   street: StreetClass,
   ends: RouteEnds,
 ): { ok: true; cells: WalkCell[] } | { ok: false; error: FrontageError } => {
-  const { width } = street;
+  const { widest: width } = street.profile;
   if (!inGrid(ws.grid, start.x, start.z) || !inGrid(ws.grid, goal.x, goal.z))
     return fail('invalid_input', 'bounds', { pathId });
   const cache = getStepCache(ws, width);

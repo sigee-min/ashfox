@@ -118,6 +118,11 @@ export const sectionOf = (
     },
     end: squareOf(packs, end.square, span),
     junction: hub && squareOf(packs, hub.square, span),
+    bands: street.bands.map(({ offset, width, surface: at }) => ({
+      offset,
+      width,
+      surface: surfaceOf(packs, at, span),
+    })),
     edges: street.edges ?? [],
     lotEdge: street.lot_edge,
   };

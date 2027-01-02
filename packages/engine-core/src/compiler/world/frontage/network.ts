@@ -32,6 +32,7 @@ import {
   endsAt,
   frontOf,
   joining,
+  joinLegs,
   keep,
   lengthFor,
   restamp,
@@ -84,7 +85,7 @@ const layMain = (ctx: NetworkCtx, path: PathInput): FrontageError | null => {
   const { street } = path;
   const noRoom = fail('no_frontage', 'no_room_for_width', {
     pathId: path.id,
-    required: street.width,
+    required: street.profile.widest,
   }).error;
   const length = lengthFor(ctx, path);
   const chain = ctx.placed.length > 1 ? chainPlazas(ctx, path) : null;
@@ -94,7 +95,7 @@ const layMain = (ctx: NetworkCtx, path: PathInput): FrontageError | null => {
   if (ctx.placed.length === 0) {
     const mean = { x: comp.meanX, z: comp.meanZ };
     // Where the streets start, the whole width keeps the class's distance from water.
-    const inner = street.shoreLimit + crossOffsets(street.width).hi;
+    const inner = street.shoreLimit + crossOffsets(street.profile.widest).hi;
     const usable = ws.grid.usable.map((free, i) => (ws.shore[i]! > inner ? free : 0));
     // A zone with a bank starts on it; one without starts in the middle of its land.
     const bank = usable.map((free, i) => (beside(ws.shore[i]!, street) ? free : 0));
@@ -105,7 +106,10 @@ const layMain = (ctx: NetworkCtx, path: PathInput): FrontageError | null => {
     starts = [{ ...site.center, y: site.y }];
   } else {
     starts = ctx.placed.flatMap((pl) =>
-      CARDINALS.map((dir) => ({ ...plazaBorderCell(ws, pl, dir, street.width), y: pl.y })),
+      CARDINALS.map((dir) => ({
+        ...plazaBorderCell(ws, pl, dir, street.profile.widest),
+        y: pl.y,
+      })),
     );
   }
   const first = bestStretch(ctx, path, starts, length, true);
@@ -118,7 +122,7 @@ const layMain = (ctx: NetworkCtx, path: PathInput): FrontageError | null => {
     (to.x - from.x) * out.x + (to.z - from.z) * out.z < 0;
   const others = ctx.placed.length === 0 ? [first.from] : starts;
   const second = bestStretch(ctx, path, others, length, true, opposite);
-  if (second) keep(ctx, path.id, path, second.cells, true, second.key);
+  if (second && keep(ctx, path.id, path, second.cells, true, second.key)) joinLegs(ctx);
   return null;
 };
 /** Joins two streets or plazas at their closest cells, else at the next ones along the target. */
@@ -355,7 +359,7 @@ export const solveNetwork = (
   const paths = input.paths.slice().sort((a, b) => compareText(a.id, b.id));
   const bad = validateNet(input, plazasIn, paths);
   if (bad) return { ok: false, error: bad };
-  const reqW = Math.max(1, ...paths.map((p) => p.street.width));
+  const reqW = Math.max(1, ...paths.map((p) => p.street.profile.widest));
   const comp = findMainComponent(input.grid, reqW, cutFill);
   if (!comp) return fail('no_frontage', 'no_room_for_width', { required: reqW });
   // The main path is the highest rank; `paths` is in ID order, which breaks ties.

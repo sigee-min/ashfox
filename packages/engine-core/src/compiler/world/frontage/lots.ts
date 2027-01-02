@@ -22,7 +22,6 @@ import {
   crossOffsets,
   fail,
   fillBounds,
-  forEachStreetCell,
   inBounds,
   gridIndex,
   inGrid,
@@ -37,6 +36,7 @@ import {
   stableId,
   turnedPart,
 } from './grid';
+import { forEachStreetCell } from './crossSection';
 import type { HeldWalks } from '../access';
 import type { Assembly } from './assemble';
 import { walkDoors, type PlacedDoor, type Walked, type WalkSite, type WalkMemo } from './doors';
@@ -634,11 +634,8 @@ const writtenBy = (
   squares: ReadonlySet<string>,
 ): ((slot: Slot) => boolean) => {
   const wrote = new Set<string>();
-  for (const { pathId, width, pieces } of authored) {
-    const { lo, hi } = crossOffsets(width);
-    for (const piece of pieces)
-      forEachStreetCell(piece, lo, hi, (x, z) => void wrote.add(`${pathId} ${x},${z}`));
-  }
+  for (const s of authored)
+    forEachStreetCell(s, 0, (x, z) => void wrote.add(`${s.pathId} ${x},${z}`));
   return ({ anchor, owner }) =>
     squares.has(owner!) || wrote.has(`${owner} ${anchor.x},${anchor.z}`);
 };
@@ -657,7 +654,7 @@ const onBank =
       return gridIndex(grid, x, z);
     };
     // Straight back over the whole way and its sides, the other side's ground begins.
-    const other = at(-(street!.width + 2 * sideOf(street!)));
+    const other = at(-(street!.profile.widest + 2 * sideOf(street!)));
     if (publicMap.has(other)) return false;
     return (side === 'water') === shore[at(1)]! < shore[other]!;
   };

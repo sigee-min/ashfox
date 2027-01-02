@@ -293,7 +293,7 @@ export const standingAt = (
 
 /** Cells from a centerline cell to the first cell of a house beside a straight street. */
 const startOf = (street: StreetClass, dir: Cardinal, { yard }: House): number => {
-  const { lo, hi } = crossOffsets(street.width);
+  const { lo, hi } = crossOffsets(street.profile.widest);
   const front = Math.max(sideOf(street) + street.setback[0], yard);
   return (dir.dx + dir.dz > 0 ? hi : -lo) + front + 1;
 };
@@ -383,7 +383,7 @@ const stationSites = (grid: UsableGrid, houses: readonly House[], free: Free) =>
 
 /** Index a run only when a free footprint reaches it. */
 const turnsBack = (line: readonly Cell2[], street: StreetClass) => {
-  const by = Math.floor(street.width / 2) + sideOf(street);
+  const by = Math.floor(street.profile.widest / 2) + sideOf(street);
   const runs: { cells: readonly Cell2[]; bounds: Bounds2 }[] = [];
   const size = 16;
   return (at: Bounds2) => {

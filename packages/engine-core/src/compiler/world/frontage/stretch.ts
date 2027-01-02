@@ -45,7 +45,7 @@ export const freshPart = (
   while (to + 1 < cells.length && !joins(cells[++to]!));
   const part = cells.slice(from, to + 1);
   // Crossing a street takes its width; a longer run along one is that street again.
-  const widest = Math.max(...ctx.paths.map((path) => path.street.width));
+  const widest = Math.max(...ctx.paths.map((path) => path.street.profile.widest));
   let run = 0;
   for (const c of part) {
     run = pubState[gridIndex(grid, c.x, c.z)] === 1 ? run + 1 : 0;
