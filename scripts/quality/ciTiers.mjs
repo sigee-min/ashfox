@@ -21,7 +21,7 @@ export const requirements = ({ engine, cli, capture }) => {
   return {
     native: uses('native', engine),
     chrome: capture.length > 0 || uses('chrome', [...engine, ...cli]),
-    cli: uses('cli', [...cli, ...capture]),
+    cli: uses('cli', [...engine, ...cli, ...capture]),
   };
 };
 

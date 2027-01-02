@@ -134,7 +134,8 @@
       "horse",
       "horse-flipbook",
       "knight",
-      "knight-flipbook"
+      "knight-flipbook",
+      "packages/engine-core/tests/export/gamewireBevy.test.ts"
     ],
     "native": ["packages/engine-core/tests/export/gamewireBevy.test.ts"]
   },
