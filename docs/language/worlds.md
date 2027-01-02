@@ -647,15 +647,15 @@ A pack can pass on an export of another pack: `export <kind> <name> = alias.name
 
 The std packs are under `std/world/`.
 
-| Pack                 | Exports                                                                                                                    |
-| -------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `terrain/landscapes` | `green_coast`, `open_plain`, `meadow`, `earth`, `rock`, `beach`, `pebble_bed`                                              |
-| `surface/paths`      | `country_lane`, `paved_street`, `stone_quay`                                                                               |
-| `surface/terrain`    | ground textures such as `GrassTopSurface`, `DirtSurface`, `BeachSandSurface`                                               |
-| `prop/countryside`   | `lantern`, `bench`, `crate`, `barrel`, `sacks`, `boulder`, `oak`, `birch`, `fruit_tree`, `pine`, `spruce`                  |
-| `block/vegetation`   | `short_grass`, `tall_grass`, `wildflowers`, `flower_border`, `silver_grass`, `ferns`, `reeds`, `dry_grass`, `alpine_grass` |
-| `actor/folk`         | `villager`, `sheep`, `seabirds`                                                                                            |
-| `audio/beds`         | `sea_coast`                                                                                                                |
+| Pack                 | Exports                                                                                                                                    |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `terrain/landscapes` | `green_coast`, `open_plain`, `meadow`, `earth`, `rock`, `beach`, `pebble_bed`                                                              |
+| `surface/paths`      | `country_lane`, `paved_street`, `stone_quay`                                                                                               |
+| `surface/terrain`    | ground textures such as `GrassTopSurface`, `DirtSurface`, `BeachSandSurface`                                                               |
+| `prop/countryside`   | `lantern`, `bench`, `crate`, `barrel`, `sacks`, `boulder`, `oak`, `birch`, `fruit_tree`, `pine`, `spruce`                                  |
+| `block/vegetation`   | `short_grass`, `medium_grass`, `tall_grass`, `wildflowers`, `flower_border`, `silver_grass`, `ferns`, `reeds`, `dry_grass`, `alpine_grass` |
+| `actor/folk`         | `villager`, `sheep`, `seabirds`                                                                                                            |
+| `audio/beds`         | `sea_coast`                                                                                                                                |
 
 ## World props and kits
 
@@ -992,9 +992,13 @@ It lets walkers and light through. Picking and removing it leaves the supporting
 
 To change the base pigments in a project module, import `std/world/block/plant` as `plant` and write
 `export design sage : crossed_block { base = plant.vegetation; ramp = [#335141, #567a56, #95ae68, #c6d18b]; }`.
+The module also exports `turf` and `tall`, a lower and a higher silhouette. These bases are tufts:
+four cards lean apart and fill the block. A plant on the base `upright` keeps two crossed cards.
+The world cell sets the pose, so it stays the same after edits, reloads and across tiles.
 The base supplies a 128 × 128 texture. Replace `strokes` to change the silhouette.
 Each stroke has a start and end in pixels measured from the upper left, a starting
 `width`, an optional final `tip` diameter and a zero-based `ink` index into the ramp.
+An optional `via` point bends the stroke towards it.
 
 ## Two worlds
 

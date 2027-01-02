@@ -10,6 +10,7 @@
  */
 
 import { AMBIENT_EMITTER_SHAPES, AMBIENT_SPRITE_SHAPES } from '../spec/ambient.ts';
+import { CARD_LAYOUTS } from '../spec/cards.ts';
 import { SURFACE_TUNING } from '../spec/surface.ts';
 
 export type ShaderCoreDialect = 'glsl' | 'wgsl';
@@ -18,6 +19,7 @@ export type ShaderCoreModule =
   | 'noise'
   | 'aerial'
   | 'flora'
+  | 'cards'
   | 'waterMotion'
   | 'waterOptics'
   | 'waterSurface'
@@ -44,6 +46,7 @@ const DEPENDENCIES: Readonly<Record<ShaderCoreModule, readonly ShaderCoreModule[
   noise: [],
   aerial: [],
   flora: [],
+  cards: [],
   waterMotion: [],
   waterOptics: [],
   waterSurface: ['noise', 'waterOptics'],
@@ -346,6 +349,27 @@ const projectSurfaceTuning = (source: string): string =>
     return Number.isInteger(value) ? `${value}.0` : String(value);
   });
 
+/** The rows of the card layouts as early returns, which both dialects can write. */
+const projectCardLayouts = (source: string): string => {
+  const row = (test: string, values: readonly number[]) =>
+    `if (${test}) return vec4(${values.map((v) => (Number.isInteger(v) ? `${v}.0` : v)).join(', ')});`;
+  const layouts = Object.values(CARD_LAYOUTS);
+  const rows = {
+    ashfoxCardSpreadRows: layouts.map(({ width, spread, jitter }, kind) =>
+      row(`kind == ${kind}`, [...width, spread, jitter]),
+    ),
+    ashfoxCardPoseRows: layouts.flatMap(({ cards }, kind) =>
+      cards.map(({ turn, offset, lean, height }, card) =>
+        row(`kind == ${kind} && card == ${card}`, [turn, offset, lean, height]),
+      ),
+    ),
+  };
+  return Object.entries(rows).reduce(
+    (text, [name, lines]) => replaceCalls(text, name, () => lines.join('\n  ')),
+    source,
+  );
+};
+
 const declarations = (module: ShaderCoreModule, _dialect: ShaderCoreDialect): string[] => {
   if (module !== 'particleIds') return [];
   const prefix = 'const int';
@@ -364,7 +388,12 @@ export const emitShaderCore = (
   if (!translate) throw new Error(`shader-core: dialect '${dialect}' has no registered translator`);
   assertPureKernel(module, source);
   const header = `// Generated from packages/library/sdk/shader-core/${module}.core.glsl (${dialect}); do not edit.`;
-  const projected = module === 'surface' ? projectSurfaceTuning(source) : source;
+  const projected =
+    module === 'surface'
+      ? projectSurfaceTuning(source)
+      : module === 'cards'
+        ? projectCardLayouts(source)
+        : source;
   const tile = declarations(module, dialect);
   const body = translate(projected);
   return [header, ...tile, ...normalizeLines(body)].join('\n');

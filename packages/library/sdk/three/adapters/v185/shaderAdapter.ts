@@ -27,6 +27,7 @@ import {
 } from '../../core/adapter';
 import { parseGlslSections } from '../../core/glslSections';
 import { terrainVariationToMask } from '../../core/worldSurface';
+import cardsGlsl from './shaders/cards.glsl';
 import crowdSkinGlsl from './shaders/crowdSkin.glsl';
 import scatterGlsl from './shaders/worldScatter.glsl';
 import worldAerialGlsl from './shaders/worldAerial.glsl';
@@ -563,6 +564,7 @@ const SHADOW_BAKE_PCSS_WITH_CLOUDS = SHADOW_BAKE_SECTIONS.pcss_pars!.replace(
 
 /** r185 GLSL program wrappers around the shader-core generated blocks, plus their tuning headers. */
 export const THREE_V185_SHADERS: ThreeShaderBridge = Object.freeze({
+  cards: cardsGlsl,
   crowdSkin: crowdSkinGlsl,
   worldSkyVert: worldSkyVertGlsl,
   worldSkyFrag: waterMedium + WORLD_SKY_FRAG_WITH_CLOUDS,

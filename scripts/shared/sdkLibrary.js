@@ -26,6 +26,7 @@ const readText = (filename) => fs.readFileSync(filename, 'utf8').replace(/\r\n/g
 
 /** The shader-core kernels that each Three.js template marks, in the order of their blocks. */
 const SHADER_KERNELS = Object.freeze({
+  'cards.glsl': 'cards',
   'cloudDensity.glsl': 'cloudDensity',
   'effect.frag.glsl': 'erosion',
   'effect.vert.glsl': 'effect',

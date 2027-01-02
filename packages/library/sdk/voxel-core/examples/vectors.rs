@@ -265,7 +265,7 @@ fn main() -> Result<(), Error> {
         assert!(live.cell_box(cell, 0)?.is_none());
         let view = Projection::subscribe(&live, budget)?;
         let (page, quads, _) = view.geometry(0).unwrap();
-        assert_eq!(quads.len(), 8);
+        assert_eq!(quads.len(), 10);
         for (i, q) in quads.iter().enumerate() {
             let face = page.palette().faces()[(q[1] >> 21) as usize];
             assert_eq!(face.uv & 255 == Face::CROSSED, i >= 6);
@@ -273,12 +273,13 @@ fn main() -> Result<(), Error> {
             assert_eq!(face.uv >> 8 != 0, i >= 6);
         }
         // A plant is lit from its own side of the cell: behind a wall lies no light.
-        let (mut rows, mut sides) = ([[0; 4]; 32], Vec::new());
+        let (mut rows, mut sides) = ([[0; 4]; 40], Vec::new());
         ground_vertices(&mut rows, quads, page.palette().faces(), |_, side| {
             sides.push(side);
             Ok([0; 4])
         })?;
-        assert_eq!(sides[24..], [1, 1, 1, 1, 5, 5, 5, 5]);
+        let own = [1, 0, 5, 4].map(|side| [side; 4]);
+        assert_eq!(sides[24..], own.as_flattened()[..]);
         // An edit that ends the contact takes the plant along, across a brick border too:
         // removed, bottom slab, stair, block without collision, then top slab and full block.
         let solid =
@@ -348,7 +349,7 @@ fn main() -> Result<(), Error> {
         let leaf = Block::resolved("oak", &leaves, 4, 0, air, [63; 2], surface)?;
         let rows = [plants[0], leaf];
         let w = World::open(expected, &rows, &field, budget)?;
-        for (above, opaque, total) in [(1, 2, 8), (2, 2, 6)] {
+        for (above, opaque, total) in [(1, 4, 10), (2, 2, 6)] {
             let live = edit_cell(&w, cell, 0, above)?.snapshot;
             let view = Projection::subscribe(&live, budget)?;
             let (page, quads, ends) = view.geometry(0).unwrap();

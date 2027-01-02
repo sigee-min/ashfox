@@ -30,6 +30,7 @@ import { QUALITY_NAMES, type BloomSettings, type QualityGroups } from './quality
  * Module runs only the shared wire and part rules, so every host loads it as-is.
  */
 import type { AmbientPresetId, WorldAmbientPresetMap } from './ambient.ts';
+import { CARD_LAYOUT_NAMES, type CardLayoutName } from './cards.ts';
 import type { ResolvedCamera } from './camera.ts';
 import type { WorldTimeStage } from './timeStages.ts';
 import { readTimeline } from './lookWire.ts';
@@ -301,6 +302,8 @@ export function validSurfaceBindings(extras: RegionalMaterialExtras, alphaMode?:
 export interface RegionalLayer extends SurfaceResponse {
   /** Crossed terrain only. Left, top and exclusive right in the 128-texel pattern. */
   readonly plantBounds?: readonly [number, number, number];
+  /** How the cards of that pattern stand in their cell. Only and always beside the bounds. */
+  readonly cards?: CardLayoutName;
   /** Rain wets it; false on leaves. */
   readonly wet: boolean;
   readonly snow: boolean;
@@ -1130,6 +1133,7 @@ const FILE_WIRE: WireTable = {
 
 const LAYER_WIRE: WireTable = {
   plantBounds: wireOptional('vec3'),
+  cards: wireOptional('enum', CARD_LAYOUT_NAMES),
   wet: wireRequired('flag'),
   snow: wireRequired('flag'),
   triplanar: wireRequired('flag'),
@@ -1224,6 +1228,26 @@ const checkSlots = (array: RegionalTextureArray | RegionalPropPage, label: strin
   }
 };
 
+const checkCards = (
+  { cards, plantBounds }: Pick<RegionalLayer, 'cards' | 'plantBounds'>,
+  glows: boolean,
+  name: string,
+): void => {
+  if (!cards !== !plantBounds) fail(name + ' needs bounds and cards together');
+  if (!plantBounds) return;
+  const [left, top, right] = plantBounds;
+  if (
+    glows ||
+    !plantBounds.every(Number.isInteger) ||
+    left < 0 ||
+    left >= right ||
+    right > 128 ||
+    top < 0 ||
+    top >= 128
+  )
+    fail(name + ' invalid crossed bounds');
+};
+
 const checkArray = (value: unknown, extra: WireTable, label: string): void => {
   const array = checked<RegionalTextureArray>(value, { ...ARRAY_WIRE, ...extra }, label);
   checkSlots(array, label);
@@ -1237,19 +1261,7 @@ const checkArray = (value: unknown, extra: WireTable, label: string): void => {
       LAYER_WIRE,
       name,
     );
-    if (value.plantBounds) {
-      const [left, top, right] = value.plantBounds;
-      if (
-        'glowFrom' in extra ||
-        !value.plantBounds.every(Number.isInteger) ||
-        left < 0 ||
-        left >= right ||
-        right > 128 ||
-        top < 0 ||
-        top >= 128
-      )
-        fail(name + ' invalid crossed bounds');
-    }
+    checkCards(value, 'glowFrom' in extra, name);
     if (!isSurfaceFamily(family)) fail(name + ' invalid material family');
     if (families.add(surfaceFamilyKey(family)).size > MAX_SURFACE_FAMILIES)
       fail(label + ' too many material families');

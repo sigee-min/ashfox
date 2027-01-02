@@ -436,11 +436,12 @@ Ordered surface rule in a terrain or terrain_source.
 
 ### `crossed_base`
 
-Two intersecting cutout planes rooted in one voxel
+Cutout cards rooted in one voxel
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
 | `surface` | `{"kind":"ref","target":"export"}` | false | — | Surface supplying the material family. |
+| `cards` | `{"kind":"enum","values":["pair","tuft"]}` | true | `"tuft"` | A tuft leans four cards apart across the block. A pair crosses two narrower upright ones. |
 | `size` | `{"kind":"number","unit":"texel","min":128,"max":128,"integer":true}` | false | — | Texture side. |
 | `ramp` | `{"kind":"list","of":{"kind":"color"},"minItems":1,"maxItems":16}` | false | — | Pigments from shadow to highlight. |
 | `strokes` | `{"kind":"list","of":{"kind":"record","schema":"paint_stroke"},"minItems":1,"maxItems":512}` | false | — | Silhouette painted in order. |
@@ -865,6 +866,7 @@ Tapered stroke in texture pixels
 | --- | --- | --- | --- | --- |
 | `from` | `{"kind":"vec2","unit":"none"}` | false | — | Start point from the upper left. |
 | `to` | `{"kind":"vec2","unit":"none"}` | false | — | End point from the upper left. |
+| `via` | `{"kind":"vec2","unit":"none"}` | true | — | Control point that bends the stroke towards it. |
 | `width` | `{"kind":"number","unit":"none","min":1,"max":128,"integer":false}` | false | — | Starting diameter. |
 | `tip` | `{"kind":"number","unit":"none","min":0,"max":128,"integer":false}` | true | `0` | Final diameter. |
 | `ink` | `{"kind":"number","unit":"none","min":0,"max":15,"integer":true}` | false | — | Zero-based ramp index. |

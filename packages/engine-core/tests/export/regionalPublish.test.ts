@@ -492,8 +492,16 @@ registerTest(
     assert.ok(plants.every((o) => o.origin.y % 2 === 0));
     const { heights, decorations } = regionalTile(plan, { tx: -1, tz: -1 });
     for (const { cells } of decorations) assert.ok(cells.every((i) => heights[i]! % 2 === 0));
+    const grasses = ['short', 'medium', 'tall', 'dry', 'alpine', 'silver'].map((n) => n + '_grass');
+    const sown = [...grasses, 'wildflowers', 'flower_border', 'reeds'];
+    const beds = sown.map(
+      (use, i) => `at g${i} { use = v.${use}; position = (${2 * i}b, 7b, 12b); facing = east; }`,
+    );
+    const garden = plain
+      .replace('import ', 'import "std/world/block/vegetation" as v; import ')
+      .replace('preview', beds.join(' ') + ' preview');
     const carved = deliveryWorld(
-      plain.replace(
+      garden.replace(
         'terrain ground {',
         `terrain ground {
       volume cellar { op = subtract; shape = chamber; low = (-6b, -6b, -5b); high = (6b, -2b, 6b); }
@@ -510,11 +518,12 @@ registerTest(
       if (record.kind !== 'index') continue;
       const text = Buffer.from(record.bytes).toString();
       const { layers } = spec.readRegionalHeader(text).arrays.terrain;
-      // The coarse mips reach both sides beyond the full-resolution blades.
-      assert.deepEqual(
-        layers.flatMap((l) => l.plantBounds ?? []),
-        [0, 31, 128],
+      // All but the reeds are tufts whose artwork reaches over at least nine tenths of a card.
+      const plants = layers.flatMap(({ cards, plantBounds: b }) =>
+        b ? [[cards, b[2] - b[0]]] : [],
       );
+      assert.deepEqual(plants.map(([cards]) => cards).sort(), ['pair', ...Array(8).fill('tuft')]);
+      assert.ok(plants.every(([cards, width]) => cards === 'pair' || Number(width) >= 0.9 * 128));
       for (const bounds of [
         [6, 61, 6],
         [0, 128, 128],

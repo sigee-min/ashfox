@@ -40,13 +40,6 @@ out float voxelRise;
 flat out float voxelGround;
 // The eye in brick space and the block top the plant stands on.
 flat out vec4 voxelStand;
-// One integer mix of the world cell, shared with the other renderer.
-uint plantHash(uvec3 c){
-  uint h=(c.x*0x8da6b343u)^(c.y*0xd8163841u)^(c.z*0xcb1ab31fu);
-  h=(h^(h>>16u))*0x7feb352du;
-  h=(h^(h>>15u))*0x846ca68bu;
-  return h^(h>>16u);
-}
 #endif
 uniform ivec2 voxelGaps[7];
 #ifdef VOXEL_TRIM
@@ -174,47 +167,29 @@ vec2 st=vec2(faceU[u]>0.?position[u]-origin[u]:limits.x-(position[u]-origin[u]),
 vec3 tangentU=faceU;
 #ifdef ASHFOX_PLANTS
 if((face.y&64u)!=0u){
-  vec3 crop=vec3(uvec3(face.z,face.z>>8u,face.z>>16u)&255u)/128.;
+  vec3 crop=vec3(uvec3(face.z&127u,(face.z>>8u)&255u,(face.z>>16u)&255u))/128.;
   st=mix(crop.xy,vec2(crop.z,1.),st);
+  // A positive side stands on the far plane of its cell.
+  origin[axis]-=float(positive);
   ivec3 cell=ivec3(voxelPage.xyz)+ivec3(origin+.5);
-  uint h=plantHash(uvec3(cell)), g=plantHash(uvec3(cell)+1u);
-  vec4 bytes=vec4(uvec4(g,g>>8u,g>>16u,g>>24u)&255u)/255.;
-  // Any angle of the whole turn is equally likely.
-  float turned=float(h&1023u)*(6.2831853/1024.);
-  float width=.72+.04*bytes.x;
-  // The shift takes what the turned planes leave of the cell.
-  float reach=max(abs(cos(turned+.7853982)),abs(sin(turned+.7853982)))*width*.5;
-  vec2 room=vec2(.5-reach);
-  // The square root moves most shifts toward the ends of the room.
-  vec2 pull=bytes.yz*2.-1.;
-  vec2 shift=sign(pull)*sqrt(abs(pull))*room;
-  vec2 root=origin.xz+.5+shift;
-  float angle=turned+(axis==0?.7853982:-.7853982);
-  vec2 dir=vec2(cos(angle),sin(angle));
   float v=1.-st.y;
   float meters=length(modelMatrix[0].xyz);
   vec3 foot=(modelMatrix*vec4(origin+.5,1.)).xyz;
   // The ID pass is a raw shader: take the eye from the view matrix every pass declares.
   vec3 view=(-viewMatrix[3].xyz*mat3(viewMatrix)-foot)/meters;
   voxelStand=vec4(origin+.5+view,origin.y);
-  // The column seed only spreads where each tuft ends, before its page gives way.
-  float kept=smoothstep(0.,.5+.5*bytes.w,voxelKept);
-  float rise=v*min(.85+.3*float((h>>10u)&255u)/255.,1./max(1.-crop.y,.001));
-  position.y=origin.y+rise*kept;
-  uv1.y=1.;
   float phase=dot(vec2(cell.xz)+.5,vec2(.53,.37));
   float wave=.65*sin(phase-voxelTime*2.)+.35*sin(phase*3.+voxelTime*3.);
-  vec2 sway=voxelWind.xz/max(4.,length(voxelWind.xz));
-  float mirror=(h&0x40000u)!=0u?-1.:1.;
-  // Where one side has less room than the swing, the whole swing moves inward: the tip
-  // stays in its cell and sways as far as every other.
-  vec2 swing=.1*abs(sway);
-  vec2 lean=max(swing-room-shift,0.)-max(swing-room+shift,0.);
-  position.xz=root+(dir*(st.x-.5)*width*mirror+(.1*sway*wave+lean)*v)*kept;
+  vec2 sway=.1*voxelWind.xz/max(4.,length(voxelWind.xz));
+  uint h=ashfoxCellHash(cell.x,cell.y,cell.z), g=ashfoxCellHash(cell.x+1,cell.y+1,cell.z+1);
+  int kind=int(face.z>>7u)&1, card=2*positive+axis/2;
+  position=ashfoxCardPoint(origin,kind,card,h,g,vec2(st.x,v),crop.y,voxelKept,abs(sway),sway*wave);
+  uv1.y=1.;
+  vec2 dir=ashfoxCardAlong(kind,card,h);
+  tangentU=vec3(dir.x,0.,dir.y);
   uv=st;
   voxelRise=v;
   voxelGround=float(face.z>>24u);
-  tangentU=vec3(dir.x,0.,dir.y);
   normal=vec3(0.,1.,0.);
   voxelOutward=normal;
   voxelLocal=position;
@@ -357,7 +332,7 @@ function voxelInputs(
     Object.assign(shader.uniforms, tables, { voxelUvScale });
     shader.vertexShader =
       (trim && !corners ? '#define VOXEL_TRIM\n' : '') +
-      plants +
+      (plants && plants + threeAdapter().shaders.cards) +
       voxelDeclarations +
       shader.vertexShader.replace(
         /void main\s*\(\s*\)\s*\{/,

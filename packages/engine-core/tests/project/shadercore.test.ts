@@ -8,6 +8,7 @@ import {
   type ShaderCoreDialect,
   type ShaderCoreModule,
 } from '../../../../packages/library/sdk/shader-core/emit';
+import { CARD_LAYOUTS } from '../../../../packages/library/sdk/spec/cards';
 import { SURFACE_TUNING } from '../../../../packages/library/sdk/spec/surface';
 import { emitGlslCore, gf, probeSwitch, runWebgl2Probes } from '../support/chromeHarness';
 import { registerTest } from '../support/pending';
@@ -73,7 +74,21 @@ registerTest(
       uint h = ashfoxBlockHash(ivec3(x, y, z));
       _ashfoxOut = vec4(float(h & 3u), float(h) / 4294967296.0, 0.0, 1.0);
     `;
-    const [pRows, sRows, hRows] = await runWebgl2Probes([
+    // The corners of all tuft cards in 16 cells on either side of a seam, in the strongest wind.
+    const cardMain = `
+      int x = (id & 3) - 2; int z = (id >> 2) - 2;
+      vec3 low = vec3(9.0); vec3 high = vec3(-9.0); vec3 first = vec3(0.0); bool rooted = true;
+      for (int i = 0; i < ${CARD_LAYOUTS.tuft.cards.length * 4}; i++) {
+        bool top = (i & 2) != 0;
+        vec3 p = ashfoxCardPoint(vec3(0.0), 1, i >> 2, ashfoxCellHash(x, 5, z), ashfoxCellHash(x + 1, 6, z + 1),
+          vec2(float(i & 1), float(top)), 0.0, 1.0, vec2(0.1), vec2(0.1));
+        low = min(low, p); high = max(high, p); rooted = rooted && (top || p.y == 0.0);
+        if (i == 0) first = p;
+      }
+      rooted = rooted && all(greaterThan(low.xz, vec2(0.02))) && all(lessThan(high.xz, vec2(0.98)));
+      _ashfoxOut = vec4(min(high.x - low.x, high.z - low.z), float(rooted), first.xz);
+    `;
+    const [pRows, sRows, hRows, cardRows] = await runWebgl2Probes([
       {
         label: 'core-particles-weather',
         glsl: emitGlslCore('noise', 'particles', 'particleSurface', 'weather'),
@@ -92,7 +107,13 @@ registerTest(
         main: hashMain,
         count: 1024,
       },
+      { label: 'core-cards', glsl: emitGlslCore('cards'), main: cardMain, count: 16 },
     ]);
+    for (const [span, rooted] of cardRows!) {
+      assert.ok(span >= 0.85 && span <= 0.9501, `a tuft spans ${span} of its block`);
+      assert.equal(rooted, 1, 'every card stands on the block top inside its cell');
+    }
+    assert.equal(new Set(cardRows!.map(String)).size, 16, 'each cell has its own pose');
     assert.deepEqual(pRows![0]!.slice(0, 3), [0, 0, 0]);
     assert.ok(Math.abs(pRows![1]![0]! - 2) < 1e-4 && Math.abs(pRows![1]![1]! + 4) < 1e-4);
     assert.ok(Math.abs(pRows![2]![0]! - pRows![3]![0]!) < 1e-3);

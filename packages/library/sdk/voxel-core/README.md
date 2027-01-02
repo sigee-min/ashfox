@@ -76,9 +76,9 @@ collects foreign facing ranks in reusable worker scratch and remaps touching
 rectangles while clipping. Water sheets remain in the water section and leave
 the terrain surface exposed. Structure cutouts and crossed terrain blocks use rule one. Linking a terrain
 palette marks the latter with UV bit 6 in memory. Each occupies one selectable,
-light-transmitting cell with no collision or support. Its two unmerged negative
-X and Z unit records select diagonal planes in the ground span. Both sides use
-the same layer. Anchored models remain outside the brick grid.
+light-transmitting cell with no collision or support. Its four unmerged upright
+unit records stand in the ground span, and the axis and sign of each name one card
+of the plant's layout. Both sides use the same layer. Anchored models remain outside the brick grid.
 
 ## Placement and seams
 

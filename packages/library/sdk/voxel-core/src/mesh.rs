@@ -377,7 +377,7 @@ impl Mesher {
             *cursor += 1;
         }
         // Crossed pages draw all six terrain directions together. Append their
-        // diagonals to that span after opaque depth, without another draw.
+        // cards to that span after opaque depth, without another draw.
         Ok(core::array::from_fn(|i| ends[i + usize::from(i >= 5)]))
     }
 
@@ -602,10 +602,10 @@ impl Mesher {
         let other = front.and_then(|b| Surface::at(b, j));
         let own = Surface::at(brick, i).expect("validated occupancy");
         if own.palette.crossed(own.state) {
-            // Two independent unit records. Their X/Z basis selects the diagonal.
-            if d.face == 0 || d.face == 4 {
+            // One unit record per upright side. Its axis and sign name the card.
+            if d.axis != 1 {
                 let b = &own.state.boxes[0];
-                self.emit(d.pack(i, 0, d.rect(b), b.faces[0]))?;
+                self.emit(d.pack(i, if d.high { 64 } else { 0 }, d.rect(b), b.faces[0]))?;
             }
             return Ok(None);
         }
