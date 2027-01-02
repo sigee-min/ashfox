@@ -318,7 +318,11 @@ class RegionalStream<Loaded, Mounted> {
       : this.roots;
     this.target = new Set(next);
     this.above = this.ancestorsOf(next);
-    if (this.clipped === this.bounded) return;
+    if (this.clipped !== this.bounded) this.rebound(next);
+  }
+
+  /** Moves the retained cover into or out of the authored rectangle without a gap. */
+  private rebound(next: readonly string[]): void {
     this.clipped = this.bounded;
     this.replacement = undefined;
     this.preparation = undefined;

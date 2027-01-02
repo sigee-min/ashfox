@@ -136,6 +136,7 @@ export class RegionalPresentation {
   }
   preparing?: Promise<void>;
   sky?: AshfoxWorldAtmosphere;
+  skyRoot?: THREE.Object3D;
   releaseSky?: () => void;
   constructor(read: typeof fetch) {
     this.reader = requestFrom(read, 4);
@@ -157,8 +158,65 @@ export class RegionalPresentation {
     if (this.selected === key) return true;
     this.selected = key;
     this.balanceLights();
-    this.sky?.attach(world.root);
+    this.raiseSky(world.root);
     return true;
+  }
+  /** Loads into a placement's slot. The request that asked last wins, and the cover
+   * it replaces stays until its successor has entered. */
+  async place(
+    key: string,
+    caller: AbortSignal | undefined,
+    load: (signal: AbortSignal) => Promise<AshfoxRegionalWorldHandle>,
+    retiring: (world: AshfoxRegionalWorldHandle) => void,
+  ) {
+    const { worlds, pending } = this;
+    if (new Set([...worlds.keys(), ...pending.keys(), key]).size > 2)
+      throw new RangeError('Regional placement capacity');
+    pending.get(key)?.abort();
+    const scope = new AbortController();
+    pending.set(key, scope);
+    const signal = caller ? AbortSignal.any([scope.signal, caller]) : scope.signal;
+    try {
+      const world = await load(signal);
+      if (signal.aborted) {
+        world.dispose();
+        signal.throwIfAborted();
+      }
+      const previous = worlds.get(key);
+      const release = world.dispose;
+      world.dispose = () => {
+        if (worlds.get(key) === world) {
+          worlds.delete(key);
+          if (this.selected === key) this.selected = undefined;
+          this.balanceLights();
+        }
+        retiring(world);
+        release();
+      };
+      worlds.set(key, world);
+      this.selected ??= key;
+      if (this.current === world) this.raiseSky(world.root);
+      previous?.dispose();
+      this.balanceLights();
+      return world;
+    } finally {
+      if (pending.get(key) === scope) pending.delete(key);
+      this.retireSky();
+    }
+  }
+  /** The running sky follows the query root, also past the release of its last one. */
+  private raiseSky(root: THREE.Object3D) {
+    if (root === this.skyRoot || !this.sky) return;
+    this.skyRoot = root;
+    this.sky.attach(root);
+  }
+  /** One sky serves every placement, so it ends only when none is shown or loading. */
+  retireSky() {
+    if (this.worlds.size || this.pending.size) return;
+    this.sky?.dispose();
+    this.sky = this.skyRoot = this.fill = this.startSky = undefined;
+    this.releaseSky?.();
+    this.releaseSky = undefined;
   }
   release(key: string) {
     this.pending.get(key)?.abort();
@@ -169,6 +227,7 @@ export class RegionalPresentation {
     for (const pending of this.pending.values()) pending.abort();
     this.pending.clear();
     for (const world of this.worlds.values()) world.dispose();
+    this.retireSky();
     this.uploads.dispose();
   }
 }
@@ -328,6 +387,39 @@ const createStream = (
     },
   );
 
+type RegionalGridPlacement = AshfoxRegionalWorldLoadOptions['placement'];
+
+/** The slot a load asks for: the placement's key, else the world's own name. */
+export function regionalPlacementKey(placement: RegionalGridPlacement, name: string): string {
+  const key = placement?.key ?? name;
+  if (!key.trim()) throw new RangeError('Empty placement key');
+  if (!placement) return key;
+  const { blocks, turns } = placement;
+  if (
+    blocks.length !== 3 ||
+    !blocks.every((v) => Number.isInteger(v) && Math.abs(v) <= 2147483648 && v < 2147483648) ||
+    ![0, 1, 2, 3].includes(turns)
+  )
+    throw new RangeError('Invalid grid placement');
+  return key;
+}
+
+/** Puts a hidden root on its grid placement before anything reads its frame. */
+function seatRegionalRoot(
+  root: THREE.Group,
+  name: string,
+  placement: RegionalGridPlacement,
+  blockMeters: number,
+): void {
+  if (placement) {
+    root.position.fromArray(placement.blocks).multiplyScalar(blockMeters);
+    root.rotation.y = (placement.turns * Math.PI) / 2;
+    root.updateMatrixWorld();
+  }
+  root.visible = false;
+  root.name = name;
+}
+
 class RegionalWorld {
   private readonly extent: ReturnType<typeof extentOf>;
   private readonly root = new THREE.Group();
@@ -434,14 +526,7 @@ class RegionalWorld {
     const { header, tiles } = source.index;
     this.extent = extentOf(source.index);
     const { bm, heightMin, heightMax, min, max } = this.extent;
-    if (options.placement) {
-      const { blocks, turns } = options.placement;
-      this.root.position.fromArray(blocks).multiplyScalar(bm);
-      this.root.rotation.y = (turns * Math.PI) / 2;
-      this.root.updateMatrixWorld();
-    }
-    this.root.visible = false;
-    this.root.name = `world_${world.id}`;
+    seatRegionalRoot(this.root, `world_${world.id}`, options.placement, bm);
     const { timeStages, weatherPresets } = world.worldState;
     const snow = world.artDirection.palette[world.worldState.snowMaterial]!;
     this.worldState = {
@@ -1541,6 +1626,7 @@ class RegionalWorld {
     });
     this.atmosphere = atmosphere;
     this.options.presentation.sky = atmosphere;
+    this.options.presentation.skyRoot = this.root;
     atmosphere.attach(this.root, camera);
     atmosphere.setEnabled(enabled);
     atmosphere.setShoreMap(this.shore.map);
@@ -1957,14 +2043,7 @@ class RegionalWorld {
     const presentation = this.options.presentation;
     presentation.frames.delete(this.handle);
     if (this.sky) presentation.startSky = undefined;
-    if (presentation.worlds.size === 0) {
-      presentation.sky?.dispose();
-      presentation.sky = undefined;
-      presentation.fill = undefined;
-      presentation.startSky = undefined;
-      presentation.releaseSky?.();
-      presentation.releaseSky = undefined;
-    }
+    presentation.retireSky();
     this.releaseSky?.();
     this.atmosphere = undefined;
     this.sky = undefined;

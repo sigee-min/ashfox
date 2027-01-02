@@ -32,46 +32,59 @@ function openQueries(blocks: WorkerBlock[], cover: ReturnType<typeof openQueryCo
   return cover(blocks as QueryCover[]).run;
 }
 
-/** Attach to a dedicated MessagePort in either a module Worker or a Node worker thread. */
-export function serveSimulation(port: SimulationPort) {
+/** The installed revision of one port. A query must name the generation it was built for. */
+function createSimulationTable() {
   let blocks = new Map<number, WorkerBlock>();
   let generation = 0;
   let cover = openQueryCover();
   let run: ReturnType<typeof openQueries> | undefined;
+  return {
+    release(named: number) {
+      if (named !== generation) return;
+      cover = openQueryCover();
+      run = undefined;
+      blocks.clear();
+    },
+    install(command: Extract<QueryCommand<WorkerBlock>, { type: 'install' }>) {
+      if (command.module) installSimulationModule(command.module);
+      requireSimulationModule();
+      const next = new Map(command.changed);
+      for (const id of command.order) {
+        if (next.has(id)) continue;
+        const block = blocks.get(id);
+        if (!block) throw new Error('Missing simulation block');
+        next.set(id, block);
+      }
+      const ordered = command.order.map((id) => next.get(id)!);
+      if (!ordered.some((block) => block.kind === 'base')) cover = openQueryCover();
+      run = openQueries(ordered, cover);
+      blocks = next;
+      generation = command.generation;
+    },
+    query(named: number, batch: SimulationBatch) {
+      if (!run || named !== generation) throw new Error('Stale simulation generation');
+      return run(batch);
+    },
+  };
+}
+
+/** Attach to a dedicated MessagePort in either a module Worker or a Node worker thread. */
+export function serveSimulation(port: SimulationPort) {
+  const table = createSimulationTable();
   port.addEventListener('message', (event) => {
     const command = (event as { data: QueryCommand<WorkerBlock> }).data;
+    const { generation } = command;
     try {
-      if (command.type === 'release') {
-        if (command.generation === generation) {
-          cover = openQueryCover();
-          run = undefined;
-          blocks.clear();
-        }
-        port.postMessage({ generation: command.generation }, []);
-      } else if (command.type === 'install') {
-        if (command.module) installSimulationModule(command.module);
-        requireSimulationModule();
-        const next = new Map(command.changed);
-        for (const id of command.order) {
-          if (next.has(id)) continue;
-          const block = blocks.get(id);
-          if (!block) throw new Error('Missing simulation block');
-          next.set(id, block);
-        }
-        const ordered = command.order.map((id) => next.get(id)!);
-        if (!ordered.some((block) => block.kind === 'base')) cover = openQueryCover();
-        run = openQueries(ordered, cover);
-        blocks = next;
-        generation = command.generation;
-        port.postMessage({ generation }, []);
-      } else {
-        if (!run || command.generation !== generation)
-          throw new Error('Stale simulation generation');
-        const output = run(command.batch);
+      if (command.type === 'run') {
+        const output = table.query(generation, command.batch);
         port.postMessage({ generation, output }, [output.buffer as ArrayBuffer]);
+        return;
       }
+      if (command.type === 'release') table.release(generation);
+      else table.install(command);
+      port.postMessage({ generation }, []);
     } catch (error) {
-      port.postMessage({ generation: command.generation, error: String(error) }, []);
+      port.postMessage({ generation, error: String(error) }, []);
     }
   });
   port.start();

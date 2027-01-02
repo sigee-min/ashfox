@@ -223,7 +223,7 @@
     },
     "packages/library/sdk/three/core/runtime.ts::createAshfoxRuntime": {
       "lines": 242,
-      "cognitive": 64
+      "cognitive": 62
     },
     "packages/library/sdk/three/core/temporalCamera/frameBindings.ts::createPhase2FrameController": {
       "lines": 231,
@@ -236,8 +236,8 @@
       "cognitive": 29
     },
     "packages/library/sdk/three/core/worldAtmo.ts::createAshfoxWorldAtmosphere": {
-      "lines": 491,
-      "cognitive": 149
+      "lines": 488,
+      "cognitive": 146
     },
     "packages/library/sdk/three/core/worldAtmoMaterials.ts::bindAerialWorldMaterial": {
       "cognitive": 39
@@ -252,8 +252,7 @@
       "cognitive": 42
     },
     "packages/library/sdk/three/core/worldLights.ts::createWorldLighting": {
-      "lines": 210,
-      "cognitive": 99
+      "cognitive": 70
     },
     "packages/library/sdk/three/core/worldParticles.ts::createWorldParticlesController": {
       "cognitive": 57

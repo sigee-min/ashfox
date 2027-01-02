@@ -33,6 +33,7 @@ import { readGameAssetsManifest } from '../../spec/gameManifest';
 import type { AshfoxRegionalWorldHandle } from './regionalTypes';
 import {
   loadRegionalWorld,
+  regionalPlacementKey,
   RegionalPresentation,
   type AshfoxRegionalWorldOptions,
 } from './regionalWorld';
@@ -92,7 +93,6 @@ interface RuntimeWorldDeps {
   readonly fetchFn: typeof fetch | undefined;
   readonly playback: AshfoxRegionalWorldOptions['playback'];
   readonly ambiencePool: AshfoxRegionalWorldOptions['ambiencePool'];
-  readonly presentation: () => RegionalPresentation;
   readonly isDisposed: () => boolean;
   /** Disposes the actors and crowds that the world owns. */
   readonly disposeEntities: (world: AshfoxRegionalWorldHandle) => void;
@@ -120,79 +120,46 @@ async function findWorld(
 function bindWorldEntity(world: AshfoxEntityWorld, root: THREE.Object3D) {
   return { world, unbind: world.bindDynamicEntity(root) };
 }
-function createRuntimeWorldLoader(
-  opts: AshfoxRuntimeOptions,
-  deps: RuntimeWorldDeps,
-): AshfoxRuntime['loadWorld'] {
-  return async (idOrUrl, worldOpts = {}) => {
+/** The regional placements of a runtime: one presentation, made by the first load. */
+function createRuntimeWorlds(opts: AshfoxRuntimeOptions, deps: RuntimeWorldDeps) {
+  let presentation: RegionalPresentation | undefined;
+  const loadWorld: AshfoxRuntime['loadWorld'] = async (idOrUrl, worldOpts = {}) => {
     if (deps.isDisposed()) throw new Error('Ashfox runtime disposed');
     const { renderer = opts.renderer, camera = opts.camera, quality = opts.quality } = worldOpts;
     if (!renderer) throw new Error('A world needs a renderer');
-    const presentation = deps.presentation();
-    const placementKey = worldOpts.placement?.key ?? idOrUrl;
-    if (!placementKey.trim()) throw new RangeError('Empty placement key');
-    if (worldOpts.placement) {
-      const { blocks, turns } = worldOpts.placement;
-      if (
-        blocks.length !== 3 ||
-        !blocks.every((v) => Number.isInteger(v) && Math.abs(v) <= 2147483648 && v < 2147483648) ||
-        ![0, 1, 2, 3].includes(turns)
-      )
-        throw new RangeError('Invalid grid placement');
-    }
-    const { worlds, pending } = presentation;
-    if (new Set([...worlds.keys(), ...pending.keys(), placementKey]).size > 2)
-      throw new RangeError('Regional placement capacity');
-    pending.get(placementKey)?.abort();
-    const scope = new AbortController();
-    pending.set(placementKey, scope);
-    const signal = worldOpts.signal
-      ? AbortSignal.any([scope.signal, worldOpts.signal])
-      : scope.signal;
-    try {
-      const asset = await findWorld(opts, deps.getManifest, idOrUrl);
-      signal.throwIfAborted();
-      const world = await loadRegionalWorld({
-        ...worldOpts,
-        ...asset,
-        presentation,
-        placementKey,
-        signal,
-        scene: opts.scene,
-        renderer,
-        camera,
-        quality,
-        fetchFn: deps.fetchFn,
-        ambiencePool: deps.ambiencePool,
-        playback: deps.playback,
-        onDiagnostic: opts.onDiagnostic,
-      });
-      if (signal.aborted || deps.isDisposed()) {
-        world.dispose();
+    const owner = (presentation ??= new RegionalPresentation(deps.fetchFn ?? fetch));
+    const placementKey = regionalPlacementKey(worldOpts.placement, idOrUrl);
+    return owner.place(
+      placementKey,
+      worldOpts.signal,
+      async (signal) => {
+        const asset = await findWorld(opts, deps.getManifest, idOrUrl);
         signal.throwIfAborted();
-        throw new Error('Ashfox runtime disposed');
-      }
-      const previous = worlds.get(placementKey);
-      const release = world.dispose;
-      world.dispose = () => {
-        if (worlds.get(placementKey) === world) {
-          worlds.delete(placementKey);
-          if (presentation.selected === placementKey) presentation.selected = undefined;
-          presentation.balanceLights();
-        }
-        deps.disposeEntities(world);
-        release();
-      };
-      worlds.set(placementKey, world);
-      presentation.selected ??= placementKey;
-      if (presentation.current === world && previous) presentation.sky?.attach(world.root);
-      previous?.dispose();
-      presentation.balanceLights();
-      return world;
-    } finally {
-      if (pending.get(placementKey) === scope) pending.delete(placementKey);
-    }
+        return loadRegionalWorld({
+          ...worldOpts,
+          ...asset,
+          presentation: owner,
+          placementKey,
+          signal,
+          scene: opts.scene,
+          renderer,
+          camera,
+          quality,
+          fetchFn: deps.fetchFn,
+          ambiencePool: deps.ambiencePool,
+          playback: deps.playback,
+          onDiagnostic: opts.onDiagnostic,
+        });
+      },
+      deps.disposeEntities,
+    );
   };
+  const api: Pick<AshfoxRuntime, 'loadWorld' | 'selectWorld' | 'releaseWorld'> = {
+    loadWorld,
+    selectWorld: (key) => presentation?.select(key) ?? false,
+    releaseWorld: (key) => presentation?.release(key),
+  };
+  return { api, current: () => presentation?.current, dispose: () => presentation?.dispose() };
 }
 
 function createManifestLoader(
@@ -318,7 +285,6 @@ export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {
   const floraClock = { value: 0 };
   const instancedGroups = new Set<AshfoxInstancedGroup>();
   const crowds = new Set<AshfoxCrowdHandle>();
-  let presentation: RegionalPresentation | undefined;
   const entityBindings = new Map<THREE.Object3D, ReturnType<typeof bindWorldEntity>>();
   const services = registerFeedback(playback, actorEngines);
   const hotReloadHandles = new Set<AshfoxHotReloadHandle>();
@@ -410,12 +376,11 @@ export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {
     return group;
   };
 
-  const loadWorld = createRuntimeWorldLoader(opts, {
+  const worlds = createRuntimeWorlds(opts, {
     getManifest,
     fetchFn,
     ambiencePool: services.ambience,
     playback,
-    presentation: () => (presentation ??= new RegionalPresentation(fetchFn ?? fetch)),
     isDisposed: () => disposed,
     disposeEntities: disposeWorldEntities,
   });
@@ -506,12 +471,10 @@ export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {
     },
     spawnInstanced,
     createCrowd,
-    loadWorld,
+    ...worlds.api,
     get queryWorld() {
-      return presentation?.current;
+      return worlds.current();
     },
-    selectWorld: (key) => presentation?.select(key) ?? false,
-    releaseWorld: (key) => presentation?.release(key),
     feedback: services.feedback,
     spawnVfx: (id, anchor, spawn) => services.spawnVfx(id, anchor, null, spawn),
     ...handlers,
@@ -535,7 +498,7 @@ export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {
       invalidateManifest();
       for (const h of [...hotReloadHandles]) h.close();
       hotReloadHandles.clear();
-      presentation?.dispose();
+      worlds.dispose();
       for (const a of [...actors]) a.dispose();
       actors.clear();
       for (const g of [...instancedGroups]) g.dispose();

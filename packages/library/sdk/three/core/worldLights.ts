@@ -264,6 +264,20 @@ function resolveLightPoolBudget(
   return { count, shadows, faceBudget: spec.pointShadowFacesPerFrame };
 }
 
+/** Three compiles the scene-wide point shadow count into every material, so the roots
+ * split one tier's sampler and face budget while each ranks its local lights. */
+function shareLightPool(
+  budget: ReturnType<typeof resolveLightPoolBudget>,
+  { position, total }: { readonly position: number; readonly total: number },
+) {
+  const share = (n: number) => Math.floor((n + total - 1 - position) / total);
+  return {
+    count: share(budget.count),
+    shadows: share(budget.shadows),
+    faceBudget: share(budget.faceBudget),
+  };
+}
+
 function buildSlots(
   group: THREE.Group,
   count: number,
@@ -400,6 +414,62 @@ function lightSelectionView(root: THREE.Object3D) {
   };
 }
 
+/** The slots that one new ranking may reuse, demote or challenge. */
+function createSlotTriage() {
+  return {
+    droppedNonShadow: [] as PointSlot[],
+    droppedShadow: [] as PointSlot[],
+    ineligibleShadow: [] as PointSlot[],
+    eligibleShadow: [] as PointSlot[],
+    nonShadowIdle: { empty: 0, dropped: 0 } as IdleCursor,
+    shadowIdle: { empty: 0, dropped: 0 } as IdleCursor,
+  };
+}
+
+function queueShadowSlot(
+  triage: ReturnType<typeof createSlotTriage>,
+  slot: PointSlot,
+  nearby: NonNullable<ReturnType<typeof rankNearbyLights>>,
+  slotMap: LightKeyTable<PointSlot>,
+) {
+  const { ranked } = slot;
+  const kept = !ranked && stillCompeting(slot, nearby, slotMap);
+  if (kept) slot.ranked = slot.entry;
+  if (!ranked && !kept) triage.droppedShadow.push(slot);
+  else if (ranked && !isShadowEligible(slot.entry!.source)) triage.ineligibleShadow.push(slot);
+  else triage.eligibleShadow.push(slot);
+}
+
+function sortSlots(
+  triage: ReturnType<typeof createSlotTriage>,
+  slots: readonly PointSlot[],
+  nearby: NonNullable<ReturnType<typeof rankNearbyLights>>,
+  slotMap: LightKeyTable<PointSlot>,
+  count: number,
+  shadows: number,
+) {
+  const { droppedNonShadow, droppedShadow, ineligibleShadow, eligibleShadow } = triage;
+  droppedNonShadow.length = droppedShadow.length = 0;
+  ineligibleShadow.length = eligibleShadow.length = 0;
+  let nonShadowEmpty = count;
+  let shadowEmpty = shadows;
+  for (let i = 0; i < slots.length; i += 1) {
+    const slot = slots[i]!;
+    slot.ranked = findRankedEntry(nearby, slot.entry);
+    slot.contested = false;
+    if (!slot.entry) {
+      if (!slot.shadowSlot) nonShadowEmpty = Math.min(nonShadowEmpty, i);
+      else shadowEmpty = Math.min(shadowEmpty, i);
+    } else if (slot.shadowSlot) queueShadowSlot(triage, slot, nearby, slotMap);
+    else if (!slot.ranked) droppedNonShadow.push(slot);
+  }
+  sortDropped(droppedNonShadow);
+  sortDropped(droppedShadow);
+  sortDropped(ineligibleShadow);
+  Object.assign(triage.nonShadowIdle, { empty: nonShadowEmpty, dropped: 0 });
+  Object.assign(triage.shadowIdle, { empty: shadowEmpty, dropped: 0 });
+}
+
 export function createWorldLighting(
   root: THREE.Object3D,
   state?: AshfoxWorldStateMeta,
@@ -417,16 +487,9 @@ export function createWorldLighting(
   let slots = buildSlots(group, count, shadows, pointShadows);
   let selection = createLightSelectionScratch(count);
   let slotMap = createLightKeyTable<PointSlot>(count);
-  const droppedNonShadow: PointSlot[] = [];
-  const droppedShadow: PointSlot[] = [];
-  const ineligibleShadow: PointSlot[] = [];
-  const eligibleShadow: PointSlot[] = [];
-  const resetQueues = () => {
-    droppedNonShadow.length = droppedShadow.length = 0;
-    ineligibleShadow.length = eligibleShadow.length = 0;
-  };
-  const nonShadowIdle: IdleCursor = { empty: 0, dropped: 0 };
-  const shadowIdle: IdleCursor = { empty: 0, dropped: 0 };
+  const triage = createSlotTriage();
+  const { droppedNonShadow, droppedShadow, ineligibleShadow, eligibleShadow } = triage;
+  const { nonShadowIdle, shadowIdle } = triage;
   const { location, ahead, viewFrustum } = lightSelectionView(root);
   const emission = state?.timeStages.find((k) => k.stage === state.defaultStage)?.emission ?? 1;
   let resolvedSchedule: ResolvedLightSchedule | undefined;
@@ -439,16 +502,10 @@ export function createWorldLighting(
       clearPointSlot(slot, slotMap);
     }
   };
-  let poolIndex = 0;
-  let poolSize = 1;
+  let pool = { position: 0, total: 1 };
   const rebuildPool = (quality: LookQualityTier, scene?: THREE.Scene) => {
-    const budget = resolveLightPoolBudget(index, state, { ...options, quality });
-    // Three compiles the scene-wide point shadow count into every material.
-    // Keep one tier's sampler and face budget while each root ranks local lights.
-    const share = (n: number) => Math.floor((n + poolSize - 1 - poolIndex) / poolSize);
-    budget.count = share(budget.count);
-    budget.shadows = share(budget.shadows);
-    budget.faceBudget = share(budget.faceBudget);
+    const tier = resolveLightPoolBudget(index, state, { ...options, quality });
+    const budget = shareLightPool(tier, pool);
     activeQuality = quality;
     if (scene) attachedScene = scene;
     if (budget.count === count && budget.shadows === shadows && budget.faceBudget === faceBudget)
@@ -461,7 +518,6 @@ export function createWorldLighting(
     slots = buildSlots(group, count, shadows, pointShadows);
     selection = createLightSelectionScratch(count);
     slotMap = createLightKeyTable<PointSlot>(count);
-    resetQueues();
     initial = 'live';
   };
   const rooms = createRoomLight(() => slots, options?.environment);
@@ -496,8 +552,7 @@ export function createWorldLighting(
       return pointShadows.compile(...args);
     },
     setShare(position: number, total: number) {
-      poolIndex = position;
-      poolSize = total;
+      pool = { position, total };
       rebuildPool(activeQuality);
     },
     setQuality: rebuildPool,
@@ -520,40 +575,7 @@ export function createWorldLighting(
       selection.roomLighting = rooms.texture !== null;
       const nearby = rankNearbyLights(index, location, ahead, residents, outdoor, selection);
       if (!nearby) return clearSlots();
-      resetQueues();
-      let nonShadowEmpty = count;
-      let shadowEmpty = shadows;
-      for (let i = 0; i < slots.length; i += 1) {
-        const slot = slots[i]!;
-        const ranked = findRankedEntry(nearby, slot.entry);
-        slot.ranked = ranked;
-        slot.contested = false;
-        if (slot.shadowSlot) {
-          if (!slot.entry) {
-            if (i < shadowEmpty) shadowEmpty = i;
-          } else if (!ranked) {
-            if (stillCompeting(slot, nearby, slotMap)) {
-              slot.ranked = slot.entry;
-              eligibleShadow.push(slot);
-            } else droppedShadow.push(slot);
-          } else if (!isShadowEligible(slot.entry.source)) {
-            ineligibleShadow.push(slot);
-          } else {
-            eligibleShadow.push(slot);
-          }
-        } else if (!slot.entry) {
-          if (i < nonShadowEmpty) nonShadowEmpty = i;
-        } else if (!ranked) {
-          droppedNonShadow.push(slot);
-        }
-      }
-      sortDropped(droppedNonShadow);
-      sortDropped(droppedShadow);
-      sortDropped(ineligibleShadow);
-      nonShadowIdle.empty = nonShadowEmpty;
-      nonShadowIdle.dropped = 0;
-      shadowIdle.empty = shadowEmpty;
-      shadowIdle.dropped = 0;
+      sortSlots(triage, slots, nearby, slotMap, count, shadows);
       let ineligibleShadowCursor = 0;
       // Pass 1: free slots first, then sustained challenges to active shadow owners.
       if (shadows > 0) {

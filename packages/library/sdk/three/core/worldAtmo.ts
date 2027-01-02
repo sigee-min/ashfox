@@ -289,6 +289,30 @@ function createAtmosphereSun(
   };
 }
 
+/** Canopy meshes go to the visibility owner; the others take the sky's material hooks. */
+function bindRootMeshes(
+  root: THREE.Object3D,
+  meshes: readonly THREE.Mesh[],
+  stores: {
+    readonly materials: ReturnType<typeof createWorldMaterialStore>;
+    readonly canopy: CanopyVisibilityOwner;
+  },
+  csm: ThreeCsm | null,
+  usePcss: boolean,
+): void {
+  const bound = new Set<THREE.Material>();
+  const rootCanopy: THREE.Mesh[] = [];
+  for (const mesh of meshes) {
+    if (bindCanopyMesh(mesh)) {
+      rootCanopy.push(mesh);
+      continue;
+    }
+    const owner = findEntityWetExposureOwner(mesh) ?? root;
+    stores.materials.prepareMesh(mesh, owner, csm, usePcss, bound);
+  }
+  stores.canopy.sync(root, rootCanopy);
+}
+
 export function createAshfoxWorldAtmosphere(
   scene: THREE.Scene,
   renderer?: THREE.WebGLRenderer,
@@ -421,17 +445,8 @@ export function createAshfoxWorldAtmosphere(
     const meshes = precollected ?? collectRootMeshes(root);
     bindWorldRootPom(root, owner, { waterTuning: options?.waterTuning, quality: tier }, meshes);
     syncWorldFloraSunDir(root, lightDir, meshes);
-    const bound = new Set<THREE.Material>();
     const usePcss = Boolean(csm && qualitySpec.shadowFilter === 'pcss');
-    const rootCanopy: THREE.Mesh[] = [];
-    for (const mesh of meshes) {
-      if (bindCanopyMesh(mesh)) {
-        rootCanopy.push(mesh);
-        continue;
-      }
-      materials.prepareMesh(mesh, findEntityWetExposureOwner(mesh) ?? root, csm, usePcss, bound);
-    }
-    canopy.sync(root, rootCanopy);
+    bindRootMeshes(root, meshes, { materials, canopy }, csm, usePcss);
   };
 
   const disposeUnshadowedSun = (): void => {
