@@ -1228,6 +1228,26 @@ const checkSlots = (array: RegionalTextureArray | RegionalPropPage, label: strin
   }
 };
 
+const checkCards = (
+  { cards, plantBounds }: Pick<RegionalLayer, 'cards' | 'plantBounds'>,
+  glows: boolean,
+  name: string,
+): void => {
+  if (!cards !== !plantBounds) fail(name + ' needs bounds and cards together');
+  if (!plantBounds) return;
+  const [left, top, right] = plantBounds;
+  if (
+    glows ||
+    !plantBounds.every(Number.isInteger) ||
+    left < 0 ||
+    left >= right ||
+    right > 128 ||
+    top < 0 ||
+    top >= 128
+  )
+    fail(name + ' invalid crossed bounds');
+};
+
 const checkArray = (value: unknown, extra: WireTable, label: string): void => {
   const array = checked<RegionalTextureArray>(value, { ...ARRAY_WIRE, ...extra }, label);
   checkSlots(array, label);
@@ -1241,20 +1261,7 @@ const checkArray = (value: unknown, extra: WireTable, label: string): void => {
       LAYER_WIRE,
       name,
     );
-    if (!value.cards !== !value.plantBounds) fail(name + ' needs bounds and cards together');
-    if (value.plantBounds) {
-      const [left, top, right] = value.plantBounds;
-      if (
-        'glowFrom' in extra ||
-        !value.plantBounds.every(Number.isInteger) ||
-        left < 0 ||
-        left >= right ||
-        right > 128 ||
-        top < 0 ||
-        top >= 128
-      )
-        fail(name + ' invalid crossed bounds');
-    }
+    checkCards(value, 'glowFrom' in extra, name);
     if (!isSurfaceFamily(family)) fail(name + ' invalid material family');
     if (families.add(surfaceFamilyKey(family)).size > MAX_SURFACE_FAMILIES)
       fail(label + ' too many material families');

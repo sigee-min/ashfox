@@ -174,22 +174,20 @@ function visitStraight(
     }
 }
 
-/**
- * Every texel of a bent stroke. Each row across it has one whole width, so its edge has no beads,
- * and stays two texels wide up to its last quarter. Rows of two lie on whole texels of the next
- * mip and pass between them over four rows, so the stroke is still one line there.
- */
-function visitBent(
-  { from, to, width, tip }: Stroke,
-  via: Stroke['from'],
-  size: number,
-  paint: (i: number, j: number) => void,
-) {
+/** One row of texels across a bent stroke: its axis, its place, its whole width and its low edge. */
+interface BentRow {
+  readonly k: 0 | 1;
+  readonly row: number;
+  readonly broad: number;
+  readonly low: number;
+}
+
+function bentRows({ from, to, width, tip }: Stroke, via: Stroke['from'], size: number): BentRow[] {
   const at = (t: number, k: 0 | 1) =>
     (1 - t) ** 2 * from[k] + 2 * t * (1 - t) * via[k] + t * t * to[k];
   const pace = (t: number, k: 0 | 1) =>
     Math.abs((1 - t) * (via[k] - from[k]) + t * (to[k] - via[k]));
-  const rows: { k: 0 | 1; row: number; broad: number; low: number }[] = [];
+  const rows: BentRow[] = [];
   for (let step = 0; step <= 4 * size; step++) {
     const t = step / (4 * size);
     const k = pace(t, 1) >= pace(t, 0) ? 0 : 1;
@@ -200,6 +198,15 @@ function visitBent(
     if (broad > 1 && last?.row === row && last.k === k) continue;
     rows.push({ k, row, broad, low: at(t, k) - broad / 2 });
   }
+  return rows;
+}
+
+/**
+ * Every texel of a bent stroke. Each row across it has one whole width, so its edge has no beads,
+ * and stays two texels wide up to its last quarter. Rows of two lie on whole texels of the next
+ * mip and pass between them over four rows, so the stroke is still one line there.
+ */
+function visitBent(rows: readonly BentRow[], size: number, paint: (i: number, j: number) => void) {
   const even = (low: number) => 2 * Math.round(low / 2);
   let first = 0;
   for (const [n, { k, row, broad, low }] of rows.entries()) {
@@ -230,7 +237,7 @@ function paintPlant({ size, strokes, ramp, petals }: PlantLayer['texture']) {
       // A plant has no metal. That channel marks the petals instead.
       mr[at + 2] = stroke.ink >= petals ? 255 : 0;
     };
-    if (stroke.via) visitBent(stroke, stroke.via, size, paint);
+    if (stroke.via) visitBent(bentRows(stroke, stroke.via, size), size, paint);
     else visitStraight(stroke, size, paint);
   }
   visitNearest(
