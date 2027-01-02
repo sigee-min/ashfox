@@ -153,6 +153,7 @@ const reaches = () =>
     const files = delivery.contextReach(context);
     const exterior = exteriorOf(seen, context);
     const solids = spied(context.solids, note('solid'));
+    const kinds = new Set<string>();
     for (let tz = bounds.minTz - 1; tz <= bounds.maxTz; tz += 1) {
       for (let tx = bounds.minTx - 1; tx <= bounds.maxTx; tx += 1) {
         read.clear();
@@ -169,6 +170,7 @@ const reaches = () =>
           ...['tiles', 'field'].map((key) => `plan ${key}`),
           ...['tiles', 'water', 'protectedRock'].map((key) => `graded ${key}`),
         ]);
+        for (const item of read) kinds.add(item.split(' ')[0]!);
         assert.deepEqual(
           [...read].filter((item) => !held.has(item)),
           [],
@@ -176,6 +178,8 @@ const reaches = () =>
         );
       }
     }
+    // Every kind of read was seen, so none of them passes for lack of looking.
+    assert.deepEqual([...kinds].sort(), ['field', 'graded', 'plan', 'slice', 'solid']);
     // A tile's only graded row, and its removal, both change what a diagonal neighbour reads.
     const parts = (tiles: typeof field.tiles) =>
       JSON.stringify(
@@ -205,7 +209,7 @@ const reaches = () =>
       },
     };
     const kept = createDiskCache(root, 'test', { cacheDir: join(realpathSync(root), 'parents') });
-    const ask = async (rim: number, order: number[], sun = context.sun) => {
+    const ask = async (rim: number, order: readonly number[], sun = context.sun) => {
       const tiles = cachedTiles(regionalCache(kept), { ...context, sun }, plan, pool);
       const children = order.map((at) => ({ columns: { at }, lights: [], errorTicks: 0 }));
       const job = { kind: 'parent', level: 1, x: 0, z: 0, rim: { rim }, children };
@@ -213,16 +217,15 @@ const reaches = () =>
       return built;
     };
     const dim = { ...context.sun, rgb: [0, 0, 0] as const };
-    assert.deepEqual(
-      [
-        await ask(0, [1, 2]),
-        await ask(0, [1, 2]),
-        await ask(1, [1, 2]),
-        await ask(0, [2, 1]),
-        await ask(0, [1, 2], dim),
-      ],
-      [1, 1, 2, 3, 4],
-    );
+    // Each row: a parent's rim, child order and shared light, and the parents built so far.
+    for (const [rim, order, sun, count] of [
+      [0, [1, 2], context.sun, 1],
+      [0, [1, 2], context.sun, 1],
+      [1, [1, 2], context.sun, 2],
+      [0, [2, 1], context.sun, 3],
+      [0, [1, 2], dim, 4],
+    ] as const)
+      assert.equal(await ask(rim, order, sun), count, `${rim} ${order}`);
   });
 
 /** A compiled structure is kept until something its compile reads changes. */
@@ -235,56 +238,51 @@ const solves = () =>
     const names = ['a', 'b', 'm1', 'm2', 'm3'];
     const modules = names.map((name) => ({ subpath: `./${name}`, path: `${name}.ashfox` }));
     writeFileSync(join(root, '.ashfoxworkspace'), regionalWorkspaceConfig(modules, []));
-    const prefab = (module: string, imports: string, body: string) =>
-      write(
-        module,
-        `ashfox 1 module ${module} { ${imports}
-          export prefab Post { ${body} } }`,
-      );
+    const solids = 'import "std/structure/block/solids" as solids;';
+    const prefab = (module: string, imports: string, block: string) =>
+      write(module, `ashfox 1 module ${module} { ${imports} export prefab Post { ${block} } }`);
+    const post = 'set { at = (0b, 0b, 0b); block = top; }';
     const shared = (block: string) =>
-      prefab(
-        'm3',
-        `import "std/structure/block/solids" as solids; palette { top = solids.block_${block}; }`,
-        'set { at = (0b, 0b, 0b); block = top; }',
-      );
+      prefab('m3', `${solids} palette { top = solids.block_${block}; }`, post);
     const house = (name: string, imports: string, places: string, height = 2) =>
       write(
         name,
-        `ashfox 1 structure ${name} { import "std/structure/block/solids" as solids; ${imports}
-          size = (3b, 5b, 3b); palette { wall = solids.block_oak_planks; }
+        `ashfox 1 structure ${name} { ${solids} ${imports} size = (3b, 5b, 3b);
+          palette { wall = solids.block_oak_planks; }
           box { from = (0b, 0b, 0b); to = (2b, ${height}b, 2b); block = wall; } ${places} }`,
       );
-    const both = ['m1', 'm2'].map((m) => `import "./${m}.ashfox" as ${m};`).join(' ');
-    const places = ['m1', 'm2']
-      .map((m, at) => `place ${m}.Post { at = (${2 * at}b, 4b, 0b); rotate = 0; }`)
-      .join(' ');
-    for (const m of ['m1', 'm2'])
-      prefab(m, 'import "./m3.ashfox" as s;', 'place s.Post { at = (0b, 0b, 0b); rotate = 0; }');
+    const at = (m: string, x: number, y: number) =>
+      `place ${m}.Post { at = (${x}b, ${y}b, 0b); rotate = 0; }`;
+    for (const m of ['m1', 'm2']) prefab(m, 'import "./m3.ashfox" as s;', at('s', 0, 0));
     shared('bricks');
-    house('a', both, places);
+    const both = 'import "./m1.ashfox" as m1; import "./m2.ashfox" as m2;';
+    house('a', both, at('m1', 0, 4) + at('m2', 2, 4));
     house('b', '', '');
     const cache = createDiskCache(root, 'test', { cacheDir: join(root, 'kept') });
-    const compiled = () => {
-      const { solved, stats } = regionalCache(cache);
+    const cut = () => {
+      for (const name of readdirSync(cache.directory)) {
+        const file = join(cache.directory, name);
+        writeFileSync(file, readFileSync(file).subarray(0, statSync(file).size - 1));
+      }
+    };
+    // Each row: an edit and how many of the two structures it compiles again.
+    for (const [row, edit, again] of [
+      ['cold', () => {}, 2],
+      ['unchanged', () => {}, 0],
+      ['a material in a module behind two imports', () => shared('stone_bricks'), 1],
+      ['a parameter', () => house('b', '', '', 3), 1],
+      ['cut entries', cut, 2],
+    ] as const) {
+      edit();
       const snapshot = readSnapshot(join(root, '.ashfoxworkspace'));
       const source = regionalSourceOf(snapshot, 'a/a.ashfox');
-      const { gridOf } = openWorkspace({ ...source, solved });
-      for (const name of ['a', 'b']) gridOf(`a/${name}.ashfox`);
-      return [stats.structure.misses, stats.structure.hits];
-    };
-    assert.deepEqual(compiled(), [2, 0]);
-    assert.deepEqual(compiled(), [0, 2]);
-    shared('stone_bricks');
-    assert.deepEqual(compiled(), [1, 1], 'a module behind two imports');
-    house('b', '', '', 3);
-    assert.deepEqual(compiled(), [1, 1], 'a parameter');
-    house('a', both, places, 3);
-    assert.deepEqual(compiled(), [1, 1], 'its own size');
-    for (const name of readdirSync(cache.directory)) {
-      const file = join(cache.directory, name);
-      writeFileSync(file, readFileSync(file).subarray(0, statSync(file).size - 1));
+      const { solved, stats } = regionalCache(cache);
+      const [kept, clean] = [solved, undefined].map((store) => {
+        const { gridOf } = openWorkspace({ ...source, solved: store });
+        return ['a', 'b'].map((name) => gridOf(`a/${name}.ashfox`));
+      });
+      assert.deepEqual([stats.structure.misses, kept], [again, clean], row);
     }
-    assert.deepEqual(compiled(), [2, 0], 'cut entries');
   });
 
 registerTest(

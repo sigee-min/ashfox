@@ -2,7 +2,7 @@ import type { BuildStage } from './regionalFiles';
 import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { threadId } from 'node:worker_threads';
+import { isMainThread, threadId } from 'node:worker_threads';
 import { AUDIO_POLICY } from '@ashfox/audio-core';
 import {
   ASHFOX_WORKSPACE_COMPILER_FINGERPRINT,
@@ -288,7 +288,8 @@ export const pruneDiskCache = (cache: DiskCacheContext): void => {
       fs.rmSync(entry.file, { force: true });
       total -= entry.size;
     }
-    if (total <= budget || toldSince === cache.since) return;
+    // A worker prunes too; the build that started it says this, once.
+    if (total <= budget || !isMainThread || toldSince === cache.since) return;
     toldSince = cache.since;
     const megabytes = (bytes: number) => Math.ceil(bytes / (1024 * 1024));
     process.stderr.write(

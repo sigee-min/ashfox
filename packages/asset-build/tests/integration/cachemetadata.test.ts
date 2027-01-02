@@ -19,6 +19,7 @@ import {
   createDiskCache,
   pruneDiskCache,
   readCacheBinary,
+  readCacheJson,
   writeCacheBinary,
   writeCacheJson,
 } from '../../src/node/diskCache';
@@ -142,10 +143,15 @@ withTempDir('ashfox-cache-meta-', async (temp) => {
     writeCacheBinary(shared, 'entry', 'first', [interrupted]);
     assert.deepEqual([between, read()], ['second writer', 'first']);
 
-    // Pruning removes old entries and abandoned temporaries, never another name or an entry that
-    // this build used.
+    // With a budget of nothing, of the entries from before this build only the two it hits stay.
     writeCacheJson(shared, 'facts', {});
-    fs.utimesSync(path.join(shared.directory, 'facts.ashfox-json'), 0, 0);
+    writeCacheJson(shared, 'idle', {});
+    writeCacheBinary(shared, 'unused', '', [blob]);
+    const earlier = new Date(shared.since - 10_000);
+    for (const name of fs.readdirSync(shared.directory))
+      fs.utimesSync(path.join(shared.directory, name), earlier, earlier);
+    read();
+    readCacheJson(shared, 'facts', (value): value is object => !!value);
     const [notes, live, dead] = ['notes.json', '.ashfox-tmp-1-a.part', '.ashfox-tmp-1-b.part'];
     for (const name of [notes, live, dead])
       fs.writeFileSync(path.join(shared.directory, name!), '{}');
@@ -158,7 +164,12 @@ withTempDir('ashfox-cache-meta-', async (temp) => {
     process.stderr.write = write;
     delete process.env.ASHFOX_CACHE_BUDGET_MB;
     assert.match(told, /^ashfox: .*over the budget of 0 MB;.*\n$/u);
-    assert.deepEqual(fs.readdirSync(shared.directory).sort(), [live, 'entry.ashfox-bin', notes]);
+    assert.deepEqual(fs.readdirSync(shared.directory).sort(), [
+      live,
+      'entry.ashfox-bin',
+      'facts.ashfox-json',
+      notes,
+    ]);
 
     process.env.ASHFOX_CACHE_DIR = 'relative';
     assert.throws(() => createDiskCache(temp, TOOLCHAIN), { code: 'cache.directory' });

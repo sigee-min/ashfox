@@ -89,6 +89,7 @@ try {
   ]);
 
   // Main push trims to exactly the touched entries, whatever their mtimes.
+  setMtime(path.join(dir, 'hit.ashfox-json'), 3_600_000);
   const out = captured();
   assert.equal(
     finishSeed({ cacheDir: dir, logDir, restored, budgetBytes: 768 * MIB, trim: true, log: out }),

@@ -22,14 +22,10 @@ const everywhere = (plan: RegionalPlan) => {
   return { seed, terrain, summary, ground, surfaces, waterKinds, exterior, ...whole };
 };
 
-/** What the finest tile `(tx, tz)` reads of the plan beside what every tile reads. */
-export const leafReach = (plan: RegionalPlan) => {
-  const terrain = normalizeTerrain(plan.terrain);
-  const { tileBlocks } = terrain;
-  // Water and graded rows are read across the shore band around each of the nine slices.
-  const ring = 1 + Math.ceil((plan.ground.shoreBlocks + 1) / tileBlocks);
+/** The wet cells of the plan, by the tile that holds them. */
+const waterByTile = ({ field }: RegionalPlan, tileBlocks: number) => {
   const water = new Map<string, [string, unknown][]>();
-  for (const [cell, runs] of plan.field.water) {
+  for (const [cell, runs] of field.water) {
     const key = cell
       .split(',')
       .map((at) => floorDiv(Number(at), tileBlocks))
@@ -38,23 +34,47 @@ export const leafReach = (plan: RegionalPlan) => {
     if (found) found.push([cell, runs]);
     else water.set(key, [[cell, runs]]);
   }
+  return water;
+};
+
+/** One thing a tile reads; `name` is stable for one plan. */
+interface Part {
+  readonly name: string;
+  readonly read: () => unknown;
+}
+
+const fieldPart = (
+  { field }: RegionalPlan,
+  water: ReturnType<typeof waterByTile>,
+  key: string,
+): Part => ({
+  name: `field ${key}`,
+  read: () => [field.tiles.get(key) ?? null, water.get(key) ?? null],
+});
+
+const slicePart = ({ tiles, field }: RegionalPlan, key: string): Part => ({
+  name: `slice ${key}`,
+  read: () => [tiles.get(key) ?? null, field.protectedRock.get(key) ?? null],
+});
+
+/** What the finest tile `(tx, tz)` reads of the plan beside what every tile reads. */
+export const leafReach = (plan: RegionalPlan) => {
+  const terrain = normalizeTerrain(plan.terrain);
+  const { tileBlocks } = terrain;
+  // Water and graded rows are read across the shore band around each of the nine slices.
+  const ring = 1 + Math.ceil((plan.ground.shoreBlocks + 1) / tileBlocks);
+  const water = waterByTile(plan, tileBlocks);
   return {
     everywhere: everywhere(plan),
-    /** One part per tile read, in a fixed order; `name` is stable for one plan. */
+    /** One part per thing read, in a fixed order. */
     partsOf: (tx: number, tz: number) => {
-      const parts: { readonly name: string; readonly read: () => unknown }[] = [];
+      const parts: Part[] = [];
       for (let dz = -ring; dz <= ring; dz += 1) {
         for (let dx = -ring; dx <= ring; dx += 1) {
           const [x, z] = [tx + dx, tz + dz];
-          const key = `${x},${z}`;
-          const read = () => [plan.field.tiles.get(key) ?? null, water.get(key) ?? null];
-          parts.push({ name: `field ${key}`, read });
-          if (Math.abs(dx) > 1 || Math.abs(dz) > 1 || !inBounds(terrain, 0, x, z)) continue;
-          const slice = () => [
-            plan.tiles.get(key) ?? null,
-            plan.field.protectedRock.get(key) ?? null,
-          ];
-          parts.push({ name: `slice ${key}`, read: slice });
+          parts.push(fieldPart(plan, water, `${x},${z}`));
+          if (Math.abs(dx) <= 1 && Math.abs(dz) <= 1 && inBounds(terrain, 0, x, z))
+            parts.push(slicePart(plan, `${x},${z}`));
         }
       }
       return parts;
