@@ -1,7 +1,7 @@
 import { voxelResidents } from './resident';
 import { loadPoseModule } from '../actorPose';
 import { requireSimulationModule } from '../../../spec/simulation';
-import type { VoxelModelBlock } from './runtime';
+import type { VoxelModelBlock, VoxelMemory } from './runtime';
 import * as THREE from 'three';
 import { threeAdapter } from '../adapter';
 import { checkVoxel } from '../../../spec/regionalVoxels';
@@ -307,7 +307,7 @@ function voxelPrimary(linked: VoxelView, operations: VoxelOperations, meters: nu
     const eye = root
       .worldToLocal(camera.getWorldPosition(new THREE.Vector3()))
       .divideScalar(meters);
-    if (!root.matrixWorld.equals(new THREE.Matrix4())) return;
+
     const { runtime, arena } = linked;
     try {
       const { tile } = operations.address([
@@ -316,7 +316,12 @@ function voxelPrimary(linked: VoxelView, operations: VoxelOperations, meters: nu
         Math.floor(eye.z),
       ]);
       if (!runtime.abi.room_view(tile, eye.x, eye.y, eye.z)) return;
-      arena.primary = new VoxelPrimaryView(camera, meters, runtime.abi);
+      arena.primary = new VoxelPrimaryView(
+        camera,
+        meters,
+        runtime.abi,
+        root.matrixWorld.clone().invert(),
+      );
       return () => {
         arena.primary = undefined;
       };
@@ -332,8 +337,9 @@ function voxelObserver(source: RegionalSource, spatial: RegionalSpatial, tileBlo
   const observer = spatial.pinSet();
   let previousKey: string | undefined;
   return function observe({ eye }: VoxelSight) {
-    const x = Math.floor((eye[0] * 16) / tileBlocks),
-      z = Math.floor((eye[2] * 16) / tileBlocks);
+    const { minTx, minTz, maxTx, maxTz } = source.index.header.bounds;
+    const x = Math.max(minTx, Math.min(maxTx - 1, Math.floor((eye[0] * 16) / tileBlocks))),
+      z = Math.max(minTz, Math.min(maxTz - 1, Math.floor((eye[2] * 16) / tileBlocks)));
     const key = regionalTileKey(0, x, z);
     if (previousKey === key) return;
     previousKey = key;
@@ -359,10 +365,11 @@ async function loadRegionalVoxels(
   models: FragmentModels,
   publish: (cover: RegionalFragmentCover) => void,
   wind: Pick<VoxelMount['wind'], 'voxelTime' | 'voxelWind'>,
-  blocks?: readonly VoxelModelBlock[],
+  blocks: readonly VoxelModelBlock[],
+  memory: VoxelMemory,
 ) {
   const panes = palette.filter((m) => m.surfaceState === 'glass');
-  const installed = installedBlocks(source.index.header.archetypes, blocks ?? []);
+  const installed = installedBlocks(source.index.header.archetypes, blocks);
   const spawn = sight();
   await loadPoseModule(fetchFn);
   signal.throwIfAborted();
@@ -410,6 +417,7 @@ async function loadRegionalVoxels(
           digest,
           generation,
           blocks: installed,
+          memory,
           decks,
           ...VOXEL_BUDGET,
         },

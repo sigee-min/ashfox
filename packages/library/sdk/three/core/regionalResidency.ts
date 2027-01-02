@@ -31,8 +31,15 @@ export class RegionalResidency {
   private closed = false;
   constructor(private capacity: number) {}
 
+  private peers?: Set<RegionalResidency>;
+  share(peers: Set<RegionalResidency>) {
+    this.peers = peers;
+    peers.add(this);
+  }
   get limit() {
-    return this.capacity;
+    let limit = this.capacity;
+    if (this.peers) for (const peer of this.peers) if (peer !== this) limit -= peer.bytes;
+    return Math.max(0, limit);
   }
 
   resize(limit: number) {
@@ -50,7 +57,9 @@ export class RegionalResidency {
     signal.throwIfAborted();
     return new Promise<void>((done, fail) => {
       const admit = () => {
-        if (this.staging && this.staging + bytes > REGIONAL_REQUEST_BYTES) return false;
+        let staged = 0;
+        for (const peer of this.peers ?? [this]) staged += peer.staging;
+        if (staged && staged + bytes > REGIONAL_REQUEST_BYTES) return false;
         this.waiting.delete(admit);
         signal.removeEventListener('abort', cancel);
         try {
@@ -83,7 +92,7 @@ export class RegionalResidency {
   }
 
   private drain() {
-    for (const admit of this.waiting) if (!admit()) break;
+    for (const peer of this.peers ?? [this]) for (const admit of peer.waiting) if (!admit()) break;
   }
 
   private remove(key: string, entry: RegionalEntry) {
@@ -153,6 +162,8 @@ export class RegionalResidency {
 
   dispose() {
     this.closed = true;
+    this.peers?.delete(this);
+    this.drain();
     this.decoder.dispose();
     for (const [key, entry] of this.entries) this.remove(key, entry);
   }

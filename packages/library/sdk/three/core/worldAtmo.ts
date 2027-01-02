@@ -638,6 +638,13 @@ export function createAshfoxWorldAtmosphere(
 
   const api: AshfoxWorldAtmosphere = {
     attach(root, camera) {
+      if (attached && worldRoot !== root) {
+        // A new query root inherits the running sky, exposure and weather.
+        worldRoot = root;
+        getWorldLighting(root)?.attachPointShadows(scene);
+        prepareMeshes(root);
+        return;
+      }
       worldRoot = root;
       getWorldLighting(root)?.attachPointShadows(scene);
       lighting.clear();

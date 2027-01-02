@@ -453,6 +453,12 @@ export interface AshfoxRuntime {
     opts?: { readonly parent?: THREE.Object3D },
   ): Promise<AshfoxInstancedGroup>;
   createCrowd(id: string, maxCount: number, opts: AshfoxCrowdOptions): Promise<AshfoxCrowdHandle>;
+  /** Update this handle once per frame to drive both placements, selected first.
+   * Query coordinates stay local. The shared sky survives selection changes.
+   * Set stage, weather and wetness on this handle. */
+  readonly queryWorld: AshfoxRegionalWorldHandle | undefined;
+  selectWorld(key: string): boolean;
+  releaseWorld(key: string): void;
   /** A world id of the manifest, or the URL of a world's `current.json`. */
   loadWorld(
     idOrUrl: string,

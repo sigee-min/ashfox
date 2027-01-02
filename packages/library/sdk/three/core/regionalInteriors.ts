@@ -18,7 +18,7 @@ import {
   type RegionalTileRecord,
 } from '../../spec/regionalIndex';
 import { regionalPlacementMatrix, type createRegionalModels } from './regionalDraw';
-import type { AshfoxTileEvent } from './regionalTypes';
+import type { RegionalTileChange } from './regionalTypes';
 
 /** The shown tiles, with the placements each has. */
 type RegionalShown = readonly {
@@ -72,7 +72,7 @@ const createReach = (
       .applyMatrix4(regionalPlacementMatrix(header, { pivot: archetype.pivot }, at, matrix))
       .distanceToPoint(eye);
   };
-  return (ground: RegionalShown, eye: THREE.Vector3, events: AshfoxTileEvent[]): Near[] => {
+  return (ground: RegionalShown, eye: THREE.Vector3, events: RegionalTileChange[]): Near[] => {
     const near: Near[] = [];
     for (const { tile, placements } of ground) {
       for (const at of placements) {
@@ -123,7 +123,7 @@ const createReports = ({ models }: RegionalInteriorsDeps) => {
   const tell = (
     { at, tile }: Pick<Near, 'at' | 'tile'>,
     why: string,
-    events: AshfoxTileEvent[],
+    events: RegionalTileChange[],
     retry = false,
     exterior?: number,
   ) => {
@@ -135,7 +135,7 @@ const createReports = ({ models }: RegionalInteriorsDeps) => {
   return {
     issues,
     tell,
-    available(at: RegionalPlacement, tile: RegionalTileRecord, events: AshfoxTileEvent[]) {
+    available(at: RegionalPlacement, tile: RegionalTileRecord, events: RegionalTileChange[]) {
       const why = models.errors.get(at.archetype);
       if (typeof why === 'string') tell({ at, tile }, why, events, false, at.archetype);
       return why === undefined && models.models.has(at.archetype);
@@ -258,7 +258,7 @@ const createRoomPlan = (
     for (const key of batches().get(id)?.keys() ?? []) files.set(key, sizes[key]!);
     return files;
   };
-  const select = (near: readonly Near[], events: AshfoxTileEvent[]) => {
+  const select = (near: readonly Near[], events: RegionalTileChange[]) => {
     const needed = parts('');
     let left = stream.roomBytes() - [...needed.values()].reduce((a, b) => a + b, 0);
     const selected = near.filter((room) => {
@@ -301,7 +301,7 @@ export const createRegionalInteriors = (header: RegionalHeader, deps: RegionalIn
     update(
       ground: RegionalShown,
       eye: THREE.Vector3,
-      events: AshfoxTileEvent[],
+      events: RegionalTileChange[],
       bind?: BindRooms,
       insideOnly = false,
       still = false,

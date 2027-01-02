@@ -36,12 +36,19 @@ function openQueries(blocks: WorkerBlock[], cover: ReturnType<typeof openQueryCo
 export function serveSimulation(port: SimulationPort) {
   let blocks = new Map<number, WorkerBlock>();
   let generation = 0;
-  const cover = openQueryCover();
+  let cover = openQueryCover();
   let run: ReturnType<typeof openQueries> | undefined;
   port.addEventListener('message', (event) => {
     const command = (event as { data: QueryCommand<WorkerBlock> }).data;
     try {
-      if (command.type === 'install') {
+      if (command.type === 'release') {
+        if (command.generation === generation) {
+          cover = openQueryCover();
+          run = undefined;
+          blocks.clear();
+        }
+        port.postMessage({ generation: command.generation }, []);
+      } else if (command.type === 'install') {
         if (command.module) installSimulationModule(command.module);
         requireSimulationModule();
         const next = new Map(command.changed);
@@ -52,6 +59,7 @@ export function serveSimulation(port: SimulationPort) {
           next.set(id, block);
         }
         const ordered = command.order.map((id) => next.get(id)!);
+        if (!ordered.some((block) => block.kind === 'base')) cover = openQueryCover();
         run = openQueries(ordered, cover);
         blocks = next;
         generation = command.generation;

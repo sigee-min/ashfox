@@ -28,8 +28,13 @@ export interface RegionalRead {
   readonly start: () => Promise<void>;
 }
 
+export interface RegionalUsage {
+  readsInFlight(): Iterable<Promise<void>>;
+  usage(): { resident: number; count: number; bytes: number };
+}
 interface RegionalHost<Loaded, Mounted> {
   /** Bytes that loading the tile fetches. */
+  readonly peers?: Set<RegionalUsage>;
   readonly resume?: () => Promise<void>;
   readonly available?: () => boolean;
   readonly requestBytes: (tile: RegionalTileRecord) => number;
@@ -84,6 +89,8 @@ export interface RegionalStreamStats {
   readonly residentBytes: number;
   /** Tiles mounted by the last step. */
   readonly uploads: number;
+  readonly tileRequests: number;
+  readonly tileUploadBytes: number;
   readonly uploadMs?: number;
   readonly uploadAllowanceMs?: number;
   readonly peakUploadMs?: number;
@@ -153,6 +160,23 @@ class RegionalStream<Loaded, Mounted> {
   private margin = true;
   private roots: readonly string[];
   private readonly unseen = new Set<string>();
+  private readonly horizon = new Set<string>();
+  bounded = false;
+  // Keep horizon tiles outside the authored rectangle out of a shared cover.
+  private clip(keys: readonly string[]): readonly string[] {
+    if (!this.bounded) return keys;
+    const b = this.index.header.bounds;
+    const visit = (key: string): string[] => {
+      const tile = this.index.tiles.get(key)!;
+      const size = 2 ** tile.level,
+        x = tile.x * size,
+        z = tile.z * size;
+      if (x >= b.maxTx || x + size <= b.minTx || z >= b.maxTz || z + size <= b.minTz) return [];
+      if (x >= b.minTx && x + size <= b.maxTx && z >= b.minTz && z + size <= b.maxTz) return [key];
+      return childKeys(tile).flatMap(visit);
+    };
+    return keys.flatMap(visit);
+  }
   private entering?: ReadonlySet<string>;
   private constrained = false;
   private inView?: (tile: RegionalTileRecord) => boolean;
@@ -170,6 +194,8 @@ class RegionalStream<Loaded, Mounted> {
   private replacement?: { key: string; room: boolean };
   private resident = 0;
   private uploads = 0;
+  private tileRequests = 0;
+  private tileUploadBytes = 0;
   private get budgetError() {
     return this.budgetBlocked ? 'The minimum regional cover exceeds the resident budget' : null;
   }
@@ -182,6 +208,7 @@ class RegionalStream<Loaded, Mounted> {
     private readonly budget: RegionalBudget,
     private readonly now: () => number,
   ) {
+    host.peers?.add(this);
     // Without a view there is no proof for any displaced edge.
     this.roots = selectRegionalTiles(index, [0, 0], 0);
     this.target = new Set(this.roots);
@@ -197,7 +224,9 @@ class RegionalStream<Loaded, Mounted> {
     this.preparation =
       scale &&
       new Set(
-        selectRegionalTiles(this.index, eye, reach, (key) => scale(this.index.tiles.get(key)!)),
+        this.clip(
+          selectRegionalTiles(this.index, eye, reach, (key) => scale(this.index.tiles.get(key)!)),
+        ),
       );
     this.replacement = undefined;
     this.budgetBlocked = false;
@@ -275,7 +304,7 @@ class RegionalStream<Loaded, Mounted> {
     // Prepare for a doubling of focal length. Statistics always use the actual view.
     this.scale = scale;
     const pixels = (key: string) => scale?.(this.index.tiles.get(key)!) ?? Infinity;
-    this.roots = selectRegionalTiles(this.index, eye, 0, pixels);
+    this.roots = this.clip(selectRegionalTiles(this.index, eye, 0, pixels));
     this.pixels.clear();
     if (apply) this.applyPrepared();
     const recovering = this.recovering();
@@ -283,10 +312,28 @@ class RegionalStream<Loaded, Mounted> {
       this.replacement = undefined;
     const ahead = this.margin && !recovering && !this.preparation;
     const next = reach
-      ? selectRegionalTiles(this.index, eye, reach, (key) => pixels(key) * (ahead ? 2 : 1))
+      ? this.clip(
+          selectRegionalTiles(this.index, eye, reach, (key) => pixels(key) * (ahead ? 2 : 1)),
+        )
       : this.roots;
     this.target = new Set(next);
     this.above = this.ancestorsOf(next);
+    if (this.bounded) {
+      for (const key of [...this.visible, ...this.unseen]) {
+        if (
+          this.target.has(key) ||
+          this.above.has(key) ||
+          this.ancestorOf(key, (up) => this.target.has(up))
+        )
+          continue;
+        if (this.visible.has(key)) this.show(key, false);
+        this.unseen.delete(key);
+        this.horizon.add(key);
+      }
+    } else if (this.horizon.size) {
+      for (const key of this.horizon) this.unseen.add(key);
+      this.horizon.clear();
+    }
   }
 
   private ancestorsOf(keys: Iterable<string>) {
@@ -334,8 +381,11 @@ class RegionalStream<Loaded, Mounted> {
           continue;
         }
         if (this.uploads) continue;
-        if (!this.work.size) throw new Error('Incomplete regional entry cover');
-        await Promise.race(this.work.keys());
+        const work = this.work.size
+          ? [...this.work.keys()]
+          : [...(this.host.peers ?? [])].flatMap((peer) => [...peer.readsInFlight()]);
+        if (!work.length) throw new Error('Incomplete regional entry cover');
+        await Promise.race(work);
       }
     } finally {
       this.entering = undefined;
@@ -366,9 +416,9 @@ class RegionalStream<Loaded, Mounted> {
           (a.key < b.key ? -1 : Number(a.key > b.key)),
       );
     this.forget(keys);
-    this.upload(keys, flush);
+    this.upload(keys, flush && (this.host.peers?.size ?? 1) === 1);
     this.swap();
-    if (this.resident > this.budget.residentBytes) this.trim();
+    if (this.resident > this.capacity) this.trim();
     else this.ask(flush);
   }
 
@@ -447,9 +497,11 @@ class RegionalStream<Loaded, Mounted> {
       failed,
       lastError: pageError ?? lastError,
       requestBytes: this.reads().bytes,
-      residentLimit: this.budget.residentBytes,
+      residentLimit: this.capacity,
       residentBytes: this.resident,
       uploads: this.uploads,
+      tileRequests: this.tileRequests,
+      tileUploadBytes: this.tileUploadBytes,
     };
   }
 
@@ -469,7 +521,7 @@ class RegionalStream<Loaded, Mounted> {
   }
 
   private trim(): void {
-    const limit = this.budget.residentBytes;
+    const limit = this.capacity;
     if (this.resident <= limit) return;
     if (this.replacement && !this.ready(this.replacement.key)) this.replacement = undefined;
     for (const node of this.nodes.values()) {
@@ -483,7 +535,7 @@ class RegionalStream<Loaded, Mounted> {
   /** Only the mandatory cover must stay mounted through every swap. */
   roomBytes(): number {
     return (
-      this.budget.residentBytes * REFINE_SHARE -
+      this.capacity * REFINE_SHARE -
       this.roots.reduce((sum, key) => {
         const node = this.nodes.get(key);
         return node?.mounted && !this.offscreenRoot(node) ? sum + node.mounted.bytes : sum;
@@ -493,7 +545,7 @@ class RegionalStream<Loaded, Mounted> {
 
   /** Hold the new models together, or wait for a complete covering swap. */
   hold(bytes: number): boolean | 'pending' {
-    let over = this.resident + bytes - this.budget.residentBytes * REFINE_SHARE;
+    let over = this.resident + bytes - this.capacity * REFINE_SHARE;
     if (bytes && over > 0) {
       const spares = [...this.nodes.values()]
         .filter((node) => this.spare(node, true) && node.key !== this.replacement?.key)
@@ -539,6 +591,7 @@ class RegionalStream<Loaded, Mounted> {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.host.peers?.delete(this);
     this.visible.clear();
     for (const node of this.nodes.values()) this.drop(node);
     this.nodes.clear();
@@ -577,7 +630,7 @@ class RegionalStream<Loaded, Mounted> {
   /** A downgrade can exhaust even the reserve. Only an already drawable ancestor
    * can then cover the group, and intermediate levels may have been evicted. */
   private coverFor(key: string, refining?: string): string | undefined {
-    if (this.resident > this.budget.residentBytes)
+    if (this.resident > this.capacity)
       return this.ancestorOf(key, (up) => this.ready(up) && this.error(up) <= 1);
     const tile = this.index.tiles.get(key)!;
     if (tile.level === this.index.header.rootLevel) return;
@@ -608,7 +661,7 @@ class RegionalStream<Loaded, Mounted> {
 
   /** Skip intermediate levels which the new projection cannot show. */
   private refinement(key: string): string[] {
-    return childKeys(this.index.tiles.get(key)!).flatMap((child) =>
+    return this.clip(childKeys(this.index.tiles.get(key)!)).flatMap((child) =>
       this.error(child) > 1 ? this.refinement(child) : [child],
     );
   }
@@ -768,6 +821,7 @@ class RegionalStream<Loaded, Mounted> {
       );
       if (mounted === null) break;
       bytes += mounted;
+      this.tileUploadBytes += mounted;
       this.uploads += 1;
     }
   }
@@ -808,7 +862,7 @@ class RegionalStream<Loaded, Mounted> {
     const { loaded, abort } = load;
     const bytes = this.host.residentBytes(loaded);
     const prefetch = this.prefetch(node);
-    const limit = this.budget.residentBytes * (refines || prefetch ? REFINE_SHARE : 1);
+    const limit = this.capacity * (refines || prefetch ? REFINE_SHARE : 1);
     while (this.resident + bytes > limit) {
       if (evict(!prefetch && !refines)) continue;
       // Stop speculative reads under pressure. A shown group can only yield
@@ -881,6 +935,13 @@ class RegionalStream<Loaded, Mounted> {
   /** Starts the reads that the bounds allow: the most wanted tiles first, then what waits. */
   private ask(flush: boolean): void {
     const active = this.reads();
+    if (this.host.peers)
+      for (const peer of this.host.peers)
+        if (peer !== this) {
+          const usage = peer.usage();
+          active.count += usage.count;
+          active.bytes += usage.bytes;
+        }
     let { count, bytes } = active;
     const admit = (size: number) => {
       if (count < this.budget.requests && (!count || bytes + size <= this.budget.requestBytes)) {
@@ -900,6 +961,7 @@ class RegionalStream<Loaded, Mounted> {
         node.phase.age += admitted;
         continue;
       }
+      this.tileRequests++;
       this.request(node, size);
     }
     if (this.entering) return;
@@ -909,6 +971,18 @@ class RegionalStream<Loaded, Mounted> {
     }
   }
 
+  readsInFlight() {
+    return this.work.keys();
+  }
+  usage() {
+    return { resident: this.resident, ...this.reads() };
+  }
+  private get capacity() {
+    let available = this.budget.residentBytes;
+    if (this.host.peers)
+      for (const peer of this.host.peers) if (peer !== this) available -= peer.usage().resident;
+    return Math.max(0, available);
+  }
   private reads() {
     let count = 0;
     let bytes = 0;

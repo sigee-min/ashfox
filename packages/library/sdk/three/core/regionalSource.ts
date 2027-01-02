@@ -271,15 +271,49 @@ function regionalResponse(
   return body.slice(range.offset, range.offset + range.length);
 }
 
-function requestFrom(fetchFn: typeof fetch, limit: number) {
+export function requestFrom(fetchFn: typeof fetch, limit: number) {
   if (!Number.isSafeInteger(limit) || limit < 0 || limit > 0xffffffff)
     throw new RangeError('Invalid concurrency');
   let active = 0;
-  const waiting: (() => void)[] = [];
+  let inFlight = 0;
+  const waiting = new Set<{ live: () => boolean; bytes: number; start: () => void }>();
+  const drain = () => {
+    while (waiting.size && active < Math.max(1, limit)) {
+      const next = [...waiting].find((job) => job.live()) ?? waiting.values().next().value!;
+      if (active && inFlight + next.bytes > REGIONAL_REQUEST_BYTES) return;
+      waiting.delete(next);
+      inFlight += next.bytes;
+      active++;
+      next.start();
+    }
+  };
   // Opening the directory still needs a reader when no pin can be admitted.
-  const read = async (from: string, init: RequestInit, range?: RegionalRequestRange) => {
-    if (active >= Math.max(1, limit)) await new Promise<void>((resolve) => waiting.push(resolve));
-    else active++;
+  const read = async (
+    from: string,
+    init: RequestInit,
+    live: () => boolean,
+    range?: RegionalRequestRange,
+  ) => {
+    const bytes = range?.length ?? 0;
+    const { signal } = init;
+    await new Promise<void>((resolve, reject) => {
+      const job = {
+        live,
+        bytes,
+        start: () => {
+          signal?.removeEventListener('abort', cancel);
+          resolve();
+        },
+      };
+      const cancel = () => {
+        waiting.delete(job);
+        reject(signal?.reason);
+        drain();
+      };
+      waiting.add(job);
+      signal?.addEventListener('abort', cancel, { once: true });
+      drain();
+    });
     try {
       init.signal?.throwIfAborted();
       const response = await fetchFn(from, init);
@@ -294,9 +328,9 @@ function requestFrom(fetchFn: typeof fetch, limit: number) {
         ),
       };
     } finally {
-      const next = waiting.shift();
-      if (next) next();
-      else active--;
+      active--;
+      inFlight -= bytes;
+      drain();
     }
   };
   return async (
@@ -304,14 +338,17 @@ function requestFrom(fetchFn: typeof fetch, limit: number) {
     signal?: AbortSignal,
     range?: RegionalRequestRange,
     cache?: RequestCache,
+    live = () => false,
   ): Promise<Bytes> => {
     const headers = range && {
       Range: `bytes=${range.offset}-${range.offset + range.length - 1}`,
     };
     signal?.throwIfAborted();
-    const request = read(from, { signal, headers, cache }, range).then(({ response, body }) => {
-      return regionalResponse(from, response, body, range);
-    });
+    const request = read(from, { signal, headers, cache }, live, range).then(
+      ({ response, body }) => {
+        return regionalResponse(from, response, body, range);
+      },
+    );
     return signal ? regionalWait(request, signal) : request;
   };
 }
@@ -356,6 +393,7 @@ const openRegionalPages = async (
   url: string,
   options: {
     readonly fetchFn: typeof fetch;
+    readonly reader?: ReturnType<typeof requestFrom>;
     readonly residentBytes?: number;
     readonly concurrency?: number;
     readonly signal?: AbortSignal;
@@ -363,7 +401,7 @@ const openRegionalPages = async (
   },
 ) => {
   const { fetchFn } = options;
-  const get = requestFrom(fetchFn, options.concurrency ?? 4);
+  const get = options.reader ?? requestFrom(fetchFn, options.concurrency ?? 4);
   const pointer = await get(url, options.signal);
   if (options.sha256 && (await hexDigest(pointer)) !== options.sha256) {
     failSource(`${url} is not the world that the manifest names`);

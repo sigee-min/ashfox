@@ -95,6 +95,31 @@ export const regionalRecovery = async (): Promise<unknown> =>
         cam.position.set(48, 30, 60); cam.lookAt(51, 14, 60); cam.updateMatrixWorld();
         const ready = await w.streamAround(cam);
         ok(ready.readyForView, 'ready before visible edits');
+        const placement = { key:'other', blocks:[108,1,12], turns:1 };
+        const approach = () => rt.loadWorld('current.json', { placement, camera:cam, transcoder, quality:'mobile', enableAtmosphere:false });
+        const cancelled = approach();
+        rt.releaseWorld(placement.key);
+        ok(await cancelled.then(()=>false,()=>true),'cancel incoming');
+        lostWorker = true;
+        ok(await approach().then(()=>false,()=>true),'worker loss');
+        lostWorker = false;
+        eq(rt.queryWorld,w,'active survived reversal');
+        const peer = await approach(), m=peer.spatial.blockMeters;
+        ok(peer.root.visible && w.root.visible && peer.stats().shown && w.stats().shown,'overlap');
+        eq(Math.round(peer.local([109*m,m,12*m])[2]/m),1,'inverse grid');
+        ok(peer.revision.generation!==w.revision.generation,'independent generations');
+        for(const target of [peer,w]){
+          ok((await target.streamAround(cam)).readyForView,'front ready');
+          ok(rt.selectWorld(target.placementKey),'handover');
+          eq(rt.queryWorld,target,'selected frame');
+        }
+        const left=[];
+        peer.onTile(e=>left.push(e));
+        const reload=await approach();
+        ok(left.length && left.every(e=>e.type==='left' && e.placementKey===placement.key && e.generation===peer.revision.generation),'retired tiles scoped');
+        ok(!peer.root.parent && reload.root.parent && w.root.parent,'independent reload');
+        rt.releaseWorld(placement.key);
+        ok(!reload.root.parent && w.root.visible,'release');
         const pick = () => w.pickBlock([48.5,30,60.5],[0,-40,0])?.blockId;
         const block = pick(), revision = w.revision.revision;
         ok(block, 'committed ground');

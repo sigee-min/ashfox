@@ -188,7 +188,69 @@ export interface VoxelModelBlock {
   states?: ModelStates;
   block: ModelBlock;
 }
+/** A projection worker owns the remaining byte allowance until it returns a
+ * measured allocation or is terminated. Generation identities stay local. */
+export class VoxelMemory {
+  pins = 0;
+  private bytes = 0;
+  private readonly records = new Map<VoxelCommand, number>();
+  readonly live = new Set<VoxelRuntime>();
+  readonly workers = new Set<VoxelProjector>();
+  private pending: Promise<void> = Promise.resolve();
+  held(except?: VoxelRuntime, projecting?: VoxelProjector) {
+    let bytes = this.bytes;
+    for (const runtime of this.live) if (runtime !== except) bytes += runtime.linearBytes;
+    for (const worker of this.workers) if (worker !== projecting) bytes += worker.bytes;
+    return bytes;
+  }
+  retain(old: VoxelCommand | undefined, op: VoxelCommand['op'], args: number[], data: Uint8Array) {
+    if (old) {
+      this.records.set(old, this.records.get(old)! + 1);
+      return old;
+    }
+    if (this.held() + data.byteLength > 2 ** 29) throw new RangeError('Voxel residency capacity');
+    this.bytes += data.byteLength;
+    try {
+      const record = { kind: 'record', op, args, data: immutableBytes(data) } as const;
+      this.records.set(record, 1);
+      return record;
+    } catch (error) {
+      this.bytes -= data.byteLength;
+      throw error;
+    }
+  }
+  release(records: VoxelCommand[]) {
+    for (const record of records) {
+      const refs = this.records.get(record)!;
+      if (refs > 1) this.records.set(record, refs - 1);
+      else {
+        this.records.delete(record);
+        this.bytes -= record.data.byteLength;
+      }
+    }
+  }
+  reserveWorker(bytes: number, records: VoxelCommand[]) {
+    for (const record of records)
+      if (record.data.buffer instanceof ArrayBuffer) bytes += record.data.byteLength;
+    if (this.held() + bytes > 2 ** 29) throw new RangeError('Voxel worker capacity');
+    this.bytes += bytes;
+    for (const record of records) this.records.set(record, this.records.get(record)! + 1);
+    return () => {
+      this.bytes -= bytes;
+      this.release(records);
+    };
+  }
+  project<T>(run: () => Promise<T>) {
+    const promise = this.pending.then(run);
+    this.pending = promise.then(
+      () => {},
+      () => {},
+    );
+    return promise;
+  }
+}
 interface VoxelGeneration extends VoxelBudget {
+  memory?: VoxelMemory;
   decks?: readonly [number, number, number, number, number, number][];
   blocks?: readonly VoxelModelBlock[];
   world: string;
@@ -246,6 +308,7 @@ export class VoxelRuntime {
     const prior = previous?.source;
     if (capture) this.source = new QuerySource(generation, prior);
     this.instance = this.source?.record(abi, prior) ?? abi;
+    generation.memory?.live.add(this);
   }
   /** Own immutable installation blocks independently of edits and eviction. */
   pinQueries() {
@@ -414,22 +477,22 @@ export class VoxelRuntime {
       steps,
       this.revisionValue,
       cut,
-      previous?.memoryBytes ?? 0,
+      this.generation.memory?.held(this) ?? 0,
     );
     this.offset = voxelResult(offset);
     if (!voxelRange(abi.memory.buffer.byteLength, this.offset, 128, 8))
       throw new Error('Voxel generation refused');
     this.refresh();
     if (this.sink) {
-      this.projector = previous?.projector ?? new VoxelProjector();
+      this.projector = previous?.projector ?? new VoxelProjector(this.generation.memory);
       this.projector.owners.add(this);
-      return this.schedule(undefined, previous?.memoryBytes ?? 0);
+      return this.schedule();
     }
   }
   private readonly supports: VoxelCell[] = [];
   private readonly attachments = new Map<bigint, boolean>();
   private projector?: VoxelProjector;
-  private workerBytes = 0;
+
   private projectedResident = 0;
   private lights = new Map<string, number>();
   private readonly module: WebAssembly.Module;
@@ -474,13 +537,16 @@ export class VoxelRuntime {
       void this.schedule({ changes: cells, cut });
     }
   }
-  private schedule(edit?: ProjectionInput, held = 0) {
+  private schedule(edit?: ProjectionInput) {
     const revision = this.revision;
     const gap = this.published !== revision - 1 || !!this.projectionError;
     this.projectionError = undefined;
     const run = async (): Promise<void> => {
       try {
-        await this.projectRevision(revision, gap, held, edit);
+        const memory = this.generation.memory;
+        const project = () =>
+          this.projectRevision(revision, gap, memory?.held(this, this.projector) ?? 0, edit);
+        await (memory && edit ? memory.project(project) : project());
       } catch (cause) {
         this.sink!.cancel();
         if (!edit) throw cause;
@@ -539,7 +605,7 @@ export class VoxelRuntime {
     });
     this.sentSupports = sent;
     if (!this.instance || !this.projector || revision !== this.revision) return;
-    this.workerBytes = result.memory;
+
     if (full && edit) this.sink!.replace();
     await this.stage(result, !!edit, full);
   }
@@ -610,8 +676,11 @@ export class VoxelRuntime {
   get revision() {
     return this.revisionValue;
   }
+  get linearBytes() {
+    return this.instance?.memory.buffer.byteLength ?? 0;
+  }
   get memoryBytes() {
-    return this.abi.memory.buffer.byteLength + this.workerBytes;
+    return this.linearBytes + (this.projector?.bytes ?? 0);
   }
   /** Scratch copy, overwritten by the next output read. */
   get output() {
@@ -780,7 +849,6 @@ export class VoxelRuntime {
     this.projector?.release(this);
     this.projector = undefined;
     this.pending = undefined;
-    this.workerBytes = 0;
   }
   retainUntil(signal: AbortSignal) {
     this.lifetime = signal;
@@ -791,8 +859,10 @@ export class VoxelRuntime {
     this.lifetime?.removeEventListener('abort', this.release);
     this.lifetime = undefined;
     // Detach every outstanding view, including views retained by projection callbacks.
+    this.generation.memory?.live.delete(this);
     this.instance.memory.grow(0);
     this.instance = undefined;
+    this.source?.release();
     this.source = undefined;
     this.words = new Uint32Array(0);
     this.results = new Float64Array(0);
@@ -832,12 +902,12 @@ class QuerySource {
   private used = 0;
   readonly records: VoxelCommand[] = [];
   private readonly detached = new Set<bigint>();
-  private admission = { pins: 0, bytes: 0 };
-  private readers = 0;
+  private readonly admission: VoxelMemory;
+  private readers = 1;
   private current?: { revision: number; block: QueryCover };
   constructor(generation: VoxelGeneration, previous?: QuerySource) {
-    if (previous) this.admission = previous.admission;
-    const { blocks: _, ...settings } = generation;
+    const { blocks: _, memory, ...settings } = generation;
+    this.admission = memory ?? previous?.admission ?? new VoxelMemory();
     this.base = { kind: 'base', generation: structuredClone(settings) };
   }
   attachments(changed: ReadonlyMap<bigint, boolean>) {
@@ -866,16 +936,15 @@ class QuerySource {
         const bytes = new Uint8Array(api.memory.buffer, offset, length);
         const key = available.size ? recordKey(op, args, bytes) : undefined;
         const old = key === undefined ? undefined : available.get(key);
-        const record: VoxelCommand =
+        const shared =
           old && old.data.length === length && old.data.every((x, i) => x === bytes[i])
             ? old
-            : { kind: 'record', op, args, data: immutableBytes(bytes) };
+            : undefined;
+        const record = this.admission.retain(shared, op, args, bytes);
+        this.records.push(record);
         const value = (api[op] as (...args: number[]) => number)(...args);
-        if (value >= 0) {
-          if (key !== undefined) available.delete(key);
-          this.used += length;
-          this.records.push(record);
-        }
+        if (key !== undefined) available.delete(key);
+        this.used += length;
         return value;
       };
     }
@@ -887,11 +956,13 @@ class QuerySource {
       },
     };
   }
+  release() {
+    if (!--this.readers) this.admission.release(this.records);
+  }
   pin(runtime: VoxelRuntime) {
     const admission = this.admission;
     // Pin the immutable cover once, even when simultaneous jobs read different edits.
-    const retained = admission.bytes + (this.readers ? 0 : this.used);
-    if (admission.pins >= 8 || retained > 2 ** 29) throw new RangeError('Simulation pin capacity');
+    if (admission.pins >= 8) throw new RangeError('Simulation pin capacity');
     if (this.current?.revision !== runtime.revision)
       this.current = {
         revision: runtime.revision,
@@ -902,12 +973,18 @@ class QuerySource {
         },
       };
     admission.pins++;
-    admission.bytes = retained;
+
     this.readers++;
-    return new SimulationRevision([this.base, this.current.block, ...this.records], () => {
-      admission.pins--;
-      if (!--this.readers) admission.bytes -= this.used;
-    });
+    const bytes = runtime.linearBytes;
+    return new SimulationRevision(
+      [this.base, this.current.block, ...this.records],
+      () => {
+        admission.pins--;
+        this.release();
+      },
+      undefined,
+      () => admission.project(async () => admission.reserveWorker(bytes, this.records)),
+    );
   }
 }
 type VoxelJob = {
@@ -1106,6 +1183,7 @@ class VoxelProjectionKernel {
       this.fields(out, !!job.install, bytes);
       out.memory = this.abi.memory.buffer.byteLength;
     } catch (error) {
+      out.memory = this.abi?.memory.buffer.byteLength ?? 0;
       out.error = String(error);
       out.pages = [];
       out.fields = [];
@@ -1115,6 +1193,7 @@ class VoxelProjectionKernel {
 }
 
 class VoxelProjector {
+  bytes = 0;
   private readonly worker: Worker;
   readonly owners = new Set<VoxelRuntime>();
   installed?: VoxelRuntime;
@@ -1126,7 +1205,7 @@ class VoxelProjector {
   }
   private reject?: (error: Error) => void;
   private failure?: Error;
-  constructor() {
+  constructor(private readonly memory?: VoxelMemory) {
     const url = URL.createObjectURL(
       new Blob(['new (' + VoxelProjectionKernel.toString() + ')()'], {
         type: 'text/javascript',
@@ -1134,6 +1213,7 @@ class VoxelProjector {
     );
     try {
       this.worker = new Worker(url, { name: 'Ashfox voxel projection' });
+      memory?.workers.add(this);
     } finally {
       URL.revokeObjectURL(url);
     }
@@ -1156,6 +1236,7 @@ class VoxelProjector {
       };
       this.worker.onmessage = ({ data }: MessageEvent<VoxelOutput>) => {
         clearTimeout(timer);
+        this.bytes = data.memory;
         if (data.revision !== job.revision) return reject(new Error('Stale voxel Worker output'));
         if (data.error) return reject(new VoxelPageError(data.error, !!data.intrinsic));
         resolve(data);
@@ -1177,6 +1258,8 @@ class VoxelProjector {
   }
   private stop(error = new Error('Voxel Worker disposed')) {
     this.worker.terminate();
+    this.memory?.workers.delete(this);
+    this.bytes = 0;
     this.failure = error;
     this.reject?.(error);
     for (const owner of this.owners) {

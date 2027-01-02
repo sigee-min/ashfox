@@ -39,6 +39,7 @@ export type QueryCommand<T = TransferBlock> =
       order: number[];
       changed: [number, T][];
     }
+  | { type: 'release'; generation: number }
   | { type: 'run'; generation: number; batch: SimulationBatch };
 type QueryReply = { generation: number; output?: BatchArray; error?: string };
 type Exchange = (command: QueryCommand, transfer: ArrayBuffer[]) => Promise<QueryReply>;
@@ -131,11 +132,40 @@ class QueryLane {
   private ids = new Set<number>();
   private generation = 0;
   private exchange: Exchange;
+  private retirement?: Promise<void>;
+  private installed?: QueryRoot;
+  private free?: () => void;
+  private readonly retire = () => {
+    const free = this.free;
+    this.detach();
+    const generation = this.generation;
+    this.generation = 0;
+    this.ids.clear();
+    this.retirement = this.exchange({ type: 'release', generation }, []).then(
+      () => free?.(),
+      () => free?.(),
+    );
+  };
+  private detach() {
+    this.installed?.lanes.delete(this.retire);
+    this.installed = undefined;
+    this.free = undefined;
+  }
+  private lost?: (error: Error) => void;
   constructor(port: SimulationPort) {
+    const close = () => {
+      this.lost?.(new Error('Simulation port closed'));
+      this.free?.();
+      this.detach();
+    };
+    if (typeof MessagePort !== 'undefined' && port instanceof MessagePort)
+      port.addEventListener('close', close, { once: true });
     port.start();
     this.exchange = (command, transfer) =>
       new Promise((resolve, reject) => {
+        this.lost = reject;
         const receive = (event: unknown) => {
+          this.lost = undefined;
           const reply = (event as { data: QueryReply }).data;
           if (reply.error || reply.generation !== command.generation)
             reject(new Error(reply.error ?? 'Stale simulation reply'));
@@ -152,36 +182,53 @@ class QueryLane {
   }
   async read(
     generation: number,
+    root: QueryRoot,
     blocks: Map<number, TransferBlock>,
     batch: SimulationBatch,
     transfer: ArrayBuffer[],
     signal?: AbortSignal,
   ) {
+    if (this.retirement) await this.retirement;
+    signal?.throwIfAborted();
     if (generation !== this.generation) {
-      const changed: [number, TransferBlock][] = [];
-      const copies: ArrayBuffer[] = [];
-      const send = (bytes: Uint8Array) => {
-        if (!(bytes.buffer instanceof ArrayBuffer)) return bytes;
-        const copy = bytes.slice();
-        copies.push(copy.buffer);
-        return copy;
-      };
-      for (const [id, block] of blocks) {
-        if (this.ids.has(id)) continue;
-        if (block.kind === 'rig') changed.push([id, { ...block, bytes: send(block.bytes) }]);
-        else if (block.kind === 'record') changed.push([id, { ...block, data: send(block.data) }]);
-        else changed.push([id, block]);
+      const free = await root.reserve?.();
+      try {
+        const changed: [number, TransferBlock][] = [];
+        const copies: ArrayBuffer[] = [];
+        const send = (bytes: Uint8Array) => {
+          if (!(bytes.buffer instanceof ArrayBuffer)) return bytes;
+          const copy = bytes.slice();
+          copies.push(copy.buffer);
+          return copy;
+        };
+        for (const [id, block] of blocks) {
+          if (this.ids.has(id)) continue;
+          if (block.kind === 'rig') changed.push([id, { ...block, bytes: send(block.bytes) }]);
+          else if (block.kind === 'record')
+            changed.push([id, { ...block, data: send(block.data) }]);
+          else changed.push([id, block]);
+        }
+        await this.exchange(
+          {
+            type: 'install',
+            generation,
+            order: [...blocks.keys()],
+            changed,
+            module: this.generation ? undefined : requireSimulationModule(),
+          },
+          copies,
+        );
+      } catch (error) {
+        free?.();
+        throw error;
       }
-      await this.exchange(
-        {
-          type: 'install',
-          generation,
-          order: [...blocks.keys()],
-          changed,
-          module: this.generation ? undefined : requireSimulationModule(),
-        },
-        copies,
-      );
+      this.free?.();
+      this.detach();
+      if (free) {
+        this.free = free;
+        this.installed = root;
+        root.lanes.add(this.retire);
+      }
       this.ids = new Set(blocks.keys());
       this.generation = generation;
     }
@@ -193,7 +240,13 @@ class QueryLane {
   }
 }
 
-type QueryRoot = { blocks: readonly TransferBlock[]; users: number; drop?: () => void };
+type QueryRoot = {
+  lanes: Set<() => void>;
+  reserve?: () => Promise<() => void>;
+  blocks: readonly TransferBlock[];
+  users: number;
+  drop?: () => void;
+};
 const queryRoots = new WeakMap<SimulationRevision, QueryRoot>();
 function retainQuery(revision: SimulationRevision) {
   const root = queryRoots.get(revision);
@@ -202,13 +255,23 @@ function retainQuery(revision: SimulationRevision) {
   return root;
 }
 function dropQuery(root: QueryRoot) {
-  if (!--root.users) root.drop?.();
+  if (!--root.users) {
+    for (const retire of root.lanes) retire();
+    root.drop?.();
+  }
 }
 /** Release after submission. In-flight lanes retain references through acknowledgement. */
 export class SimulationRevision {
-  constructor(blocks: readonly TransferBlock[], drop?: () => void, cover?: SimulationRevision) {
+  constructor(
+    blocks: readonly TransferBlock[],
+    drop?: () => void,
+    cover?: SimulationRevision,
+    reserve?: () => Promise<() => void>,
+  ) {
     const child = cover && retainQuery(cover);
     queryRoots.set(this, {
+      reserve: child?.reserve ?? reserve,
+      lanes: new Set(),
       blocks: child ? [...blocks, ...child.blocks] : blocks,
       users: 1,
       drop: child
@@ -293,7 +356,7 @@ export class SimulationWorkers {
           end = Math.floor((n * (i + 1)) / count);
         const transfer: ArrayBuffer[] = [];
         const part = sliceBatch(batch, start, end, transfer);
-        return lane.read(generation, blocks, part, transfer, signal);
+        return lane.read(generation, root, blocks, part, transfer, signal);
       });
       const rows = await Promise.allSettled(jobs);
       signal?.throwIfAborted();

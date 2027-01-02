@@ -17,7 +17,7 @@ import {
   type RegionalTextureArray,
 } from '../../spec/regionalIndex';
 import type { ThreeKtx2Reader, ThreeKtx2Transcoder } from './adapter';
-import { RegionalUploads, writeRegionalLayer } from './regionalUploads';
+import { type RegionalUploads, writeRegionalLayer } from './regionalUploads';
 import type { RegionalSource } from './regionalSource';
 import type { AshfoxRegionalWorldLoadOptions } from './regionalTypes';
 import { packSurfaceResponse, packTerrainSurfaceLayerUniforms } from './worldSurface';
@@ -180,6 +180,7 @@ export const createRegionalTextures = (
   renderer: THREE.WebGLRenderer,
   transcoder: AshfoxRegionalWorldLoadOptions['transcoder'],
   signal: AbortSignal,
+  uploads: RegionalUploads,
 ) => {
   if (!createReader) throw new Error('Regional world: no KTX2 reader is bound');
   const reader = createReader(renderer, transcoder);
@@ -209,7 +210,6 @@ export const createRegionalTextures = (
     return texture;
   };
 
-  const uploads = new RegionalUploads();
   const slots = new Map<RegionalArraySlot, ReturnType<typeof regionalChannel>>();
   const channels = async (
     array: RegionalTextureArray | RegionalPropPage,
@@ -278,7 +278,7 @@ export const createRegionalTextures = (
     dispose(): void {
       this.releaseContext();
       held.clear();
-      uploads.dispose();
+
       slots.clear();
       reader.dispose();
     },

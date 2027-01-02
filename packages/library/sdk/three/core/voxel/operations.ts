@@ -15,7 +15,7 @@ import { DeltaError, deltaRequire } from '../gameplay/delta/codec';
 import { readVoxelCut, voxelProjection } from '../gameplay/delta';
 import { RegionalSpatial } from '../spatial/regional';
 import { VoxelContacts } from './contacts';
-import type { VoxelPoint } from './runtime';
+import { VoxelMemory, type VoxelPoint } from './runtime';
 import { absoluteVoxelCell, openVoxelData, voxelResidents } from './resident';
 import {
   type RegionalSource,
@@ -364,10 +364,11 @@ export async function openVoxelWorld(
     const data = await voxelResidents(source, signal);
     const { residents, decks } = data;
     const { generation, baseDigest: digest } = spatial.revision;
+    const memory = new VoxelMemory();
     const open = (pins: ReadonlySet<string>, scope: AbortSignal) =>
       openVoxelData(
         module,
-        { world, digest, generation, blocks, decks, ...VOXEL_BUDGET },
+        { world, digest, generation, blocks, decks, memory, ...VOXEL_BUDGET },
         residents,
         { keys: new Set(), pins },
         scope,

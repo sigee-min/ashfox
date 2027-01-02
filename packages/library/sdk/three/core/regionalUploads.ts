@@ -13,6 +13,17 @@ export class RegionalUploads {
   private disposed = false;
   private last = 0;
   private spent = 0;
+  private tiles = 0;
+  private bytes = 0;
+  tileAvailable(count: number, bytes: number) {
+    return this.available && this.tiles < count && this.bytes < bytes;
+  }
+  chargeTile(bytes: number) {
+    if (typeof requestAnimationFrame === 'undefined') return;
+    this.tiles++;
+    this.bytes += bytes;
+    this.schedule();
+  }
   private allowance = 4;
   private largest = 0;
   private overruns = 0;
@@ -86,7 +97,7 @@ export class RegionalUploads {
   }
 
   private schedule() {
-    if (!this.paused && (this.pending.size || this.spent))
+    if (!this.paused && (this.pending.size || this.spent || this.tiles))
       this.frame ??= requestAnimationFrame(this.advance);
   }
 
@@ -109,6 +120,8 @@ export class RegionalUploads {
     const elapsed = this.last ? now - this.last : 0;
     this.allowance = Math.max(2, Math.min(4, 1000 / 60 - elapsed + this.spent));
     this.spent = 0;
+    this.tiles = 0;
+    this.bytes = 0;
     this.last = now;
     for (const resume of this.pending) {
       if (!this.available) break;

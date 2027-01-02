@@ -587,58 +587,69 @@ export async function openVoxelData(
   previous?: VoxelRuntime,
   projection?: VoxelProjection,
 ) {
-  const catalog = new VoxelCatalog(generation.blocks ?? []);
-  const bricks: VoxelBrick[] = [];
-  let faceCount = 0;
-  const runtime = new VoxelRuntime(module, generation, projection?.sink, true, previous);
-  try {
-    const ordered = [...residents].sort(voxelSectionOrder);
-    const { carriers, slices } = await voxelSupports(ordered, cover, signal);
-    const inputs = voxelDemand(runtime, ordered, cover, carriers, previous);
-    const held: (DataView | undefined)[][] = [];
-    await readRegionalInputs(
-      inputs,
-      signal,
-      ({ input, ids }) => regionalVoxelBytes(input.directory, ids),
-      ({ input, ids }, scope) => voxelRanges(input, ids, scope),
-      async ({ input, demands, selected, masks, fragments }, data) => {
-        const { directory } = input;
-        for (const { transform } of directory.placements ?? [])
-          data[transform] = input.transforms![transform];
-        for (const f of fragments) data[f.trim!] = slices.get(f)!;
-        held.push(data);
-        checkVoxel(!projection || projection.current());
-        const section = readVoxelRecords(
-          runtime.abi,
-          { directory, selected, masks, data, fragments },
-          input.layers,
-          input.tile,
-          faceCount,
-          (summary) => catalog.add(directory, summary),
-        );
-
-        faceCount += directory.materials.length;
-        await projection?.section(input, section, demands);
-        voxelBricks(runtime, input, section, bricks, demands);
-      },
-    );
-    const { blocks, mapping } = linkVoxelBlocks(runtime, catalog, generation.blocks ?? []);
-    bindVoxelDirectory(bricks, runtime, mapping);
-
-    await projection?.prepare(bricks);
+  // A worker may use the remaining pool until it reports its resident size.
+  // Serialize installs and edits through the same admission queue.
+  const install = async () => {
     signal.throwIfAborted();
-    checkVoxel(!projection || projection.current());
-    await runtime.open(previous);
-    for (const [i, { input, ids }] of inputs.entries()) {
-      const data = held[i]!;
-      input.cached = data.map((v, j) => (ids.has(j) ? v : undefined));
-      data.length = 0;
+    const catalog = new VoxelCatalog(generation.blocks ?? []);
+    const bricks: VoxelBrick[] = [];
+    let faceCount = 0;
+    const runtime = new VoxelRuntime(module, generation, projection?.sink, true, previous);
+    const cancel = () => runtime.dispose();
+    signal.addEventListener('abort', cancel, { once: true });
+    try {
+      const ordered = [...residents].sort(voxelSectionOrder);
+      const { carriers, slices } = await voxelSupports(ordered, cover, signal);
+      const inputs = voxelDemand(runtime, ordered, cover, carriers, previous);
+      const held: (DataView | undefined)[][] = [];
+      await readRegionalInputs(
+        inputs,
+        signal,
+        ({ input, ids }) => regionalVoxelBytes(input.directory, ids),
+        ({ input, ids }, scope) => voxelRanges(input, ids, scope),
+        async ({ input, demands, selected, masks, fragments }, data) => {
+          const { directory } = input;
+          for (const { transform } of directory.placements ?? [])
+            data[transform] = input.transforms![transform];
+          for (const f of fragments) data[f.trim!] = slices.get(f)!;
+          held.push(data);
+          checkVoxel(!projection || projection.current());
+          const section = readVoxelRecords(
+            runtime.abi,
+            { directory, selected, masks, data, fragments },
+            input.layers,
+            input.tile,
+            faceCount,
+            (summary) => catalog.add(directory, summary),
+          );
+
+          faceCount += directory.materials.length;
+          await projection?.section(input, section, demands);
+          voxelBricks(runtime, input, section, bricks, demands);
+        },
+      );
+      const { blocks, mapping } = linkVoxelBlocks(runtime, catalog, generation.blocks ?? []);
+      bindVoxelDirectory(bricks, runtime, mapping);
+
+      await projection?.prepare(bricks);
+      signal.throwIfAborted();
+      checkVoxel(!projection || projection.current());
+      await runtime.open(previous);
+      signal.throwIfAborted();
+      for (const [i, { input, ids }] of inputs.entries()) {
+        const data = held[i]!;
+        input.cached = data.map((v, j) => (ids.has(j) ? v : undefined));
+        data.length = 0;
+      }
+      return { runtime, bricks, blocks };
+    } catch (error) {
+      runtime.dispose();
+      throw error;
+    } finally {
+      signal.removeEventListener('abort', cancel);
     }
-    return { runtime, bricks, blocks };
-  } catch (error) {
-    runtime.dispose();
-    throw error;
-  }
+  };
+  return generation.memory ? generation.memory.project(install) : install();
 }
 function voxelFrameId(source: RegionalSource, placement: RegionalPlacement, view: DataView) {
   const design = source.index.header.archetypes[placement.archetype]!;

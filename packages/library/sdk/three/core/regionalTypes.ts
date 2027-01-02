@@ -41,6 +41,12 @@ import type {
 
 /** A host's own choices for a world. */
 export interface AshfoxRegionalWorldLoadOptions {
+  /** Key in the runtime presentation. Defaults to the requested asset id or URL. */
+  readonly placement?: {
+    readonly key: string;
+    readonly blocks: readonly [number, number, number];
+    readonly turns: 0 | 1 | 2 | 3;
+  };
   readonly spatialBudget?: SpatialBudget;
   /** The host's own collision, asked at each footstep of an actor in this world. The host
    * steps and disposes it. Without it the ground under a foot is unknown. */
@@ -61,7 +67,11 @@ export interface AshfoxRegionalWorldLoadOptions {
 }
 
 /** A tile came into view, went out of it, or could not be loaded. */
-export type AshfoxTileEvent =
+export type AshfoxTileEvent = RegionalTileChange & {
+  readonly placementKey: string;
+  readonly generation: number;
+};
+export type RegionalTileChange =
   | { readonly type: 'shown' | 'left'; readonly tile: RegionalTileRecord }
   | {
       readonly type: 'failed';
@@ -111,6 +121,10 @@ export interface AshfoxRegionalSpatial extends Pick<
 }
 
 export interface AshfoxRegionalWorldHandle {
+  /** Independent of the published asset id. */
+  readonly placementKey: string;
+  /** Convert presentation metres to the local coordinates of all probes. */
+  local(point: readonly [number, number, number]): [number, number, number];
   /** What holds for the whole world, from the scene file. */
   readonly world: RegionalScene;
   readonly impacts?: AshfoxImpactLights;
