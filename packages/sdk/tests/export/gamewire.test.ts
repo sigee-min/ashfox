@@ -682,7 +682,80 @@ const testManifestParity = async (): Promise<void> => {
   await checkThreeWaterCompile();
 };
 
-const testGameplayAndUxContracts = (): void => {
+/** What the browser lane promises a host: edges in order, and every loss of a device lets go. */
+const testPlayerInput = async (): Promise<void> => {
+  const input = new PlayerInput();
+  const win = new EventTarget();
+  const doc = Object.assign(new EventTarget(), {
+    defaultView: win,
+    pointerLockElement: null as EventTarget | null,
+    exitPointerLock: () => void (doc.pointerLockElement = null),
+  });
+  const view: EventTarget = Object.assign(new EventTarget(), {
+    ownerDocument: doc,
+    requestPointerLock: async () => void (doc.pointerLockElement = view),
+  });
+  const canvas = view as HTMLElement;
+  const fire = (target: EventTarget, type: string, fields = {}) =>
+    target.dispatchEvent(Object.assign(new Event(type), fields));
+  input.bind([
+    { control: 'KeyW', action: 'walk' },
+    { control: 'PadLeftStickY', action: 'walk', deadZone: 0.2 },
+    { control: 'Mouse0', action: 'fire' },
+    { control: 'MouseX', action: 'look', scale: 0.5 },
+    { control: 'Wheel', action: 'zoom' },
+  ]);
+  input.attach(canvas);
+  await input.lock(canvas);
+  assert.equal(doc.pointerLockElement, view);
+  fire(win, 'keydown', { code: 'KeyW' });
+  fire(win, 'keydown', { code: 'KeyW', repeat: true });
+  fire(view, 'mousedown', { button: 0 });
+  fire(win, 'keyup', { code: 'KeyW' });
+  fire(win, 'mouseup', { button: 0 });
+  assert.deepEqual(
+    input.drain().map((e) => [e.action, e.pressed]),
+    [
+      ['walk', true],
+      ['fire', true],
+      ['walk', false],
+      ['fire', false],
+    ],
+  );
+  fire(win, 'mousemove', { movementX: 4, movementY: 0 });
+  fire(view, 'wheel', { deltaY: 3 });
+  assert.deepEqual([input.take('look'), input.take('look'), input.take('zoom')], [2, 0, 3]);
+  for (const [target, type, locked] of [
+    [doc, 'pointerlockchange', true],
+    [win, 'blur', true],
+    [win, 'gamepaddisconnected', true],
+    [doc, 'pointerlockchange', false],
+  ] as const) {
+    fire(win, 'keydown', { code: 'KeyW' });
+    doc.pointerLockElement = locked ? view : null;
+    fire(target, type);
+    const kept = target === doc && locked;
+    assert.deepEqual([input.axis('walk'), input.drain().length], kept ? [1, 1] : [0, 0], type);
+    input.clear();
+  }
+  const pad = (connected: boolean, y: number) =>
+    input.poll({ connected, buttons: [], axes: [0, y] } as unknown as Gamepad);
+  for (const [connected, y, walk] of [
+    [true, -1, 1],
+    [true, 0.1, 0],
+    [true, -1, 1],
+    [false, -1, 0],
+  ] as const) {
+    pad(connected, y);
+    assert.equal(input.axis('walk'), walk);
+  }
+  await input.lock(canvas);
+  input.dispose();
+  fire(win, 'keydown', { code: 'KeyW' });
+  assert.deepEqual([doc.pointerLockElement, input.axis('walk')], [null, 0]);
+};
+
+const testGameplayContracts = (): void => {
   const { selection, movement } = vectors;
   const tiles = new Map(selection.tiles.map((tile) => [tile.key, tile]));
   const index = {
@@ -1200,6 +1273,7 @@ registerTest(
   Promise.all([
     testThreeRejectsBeforeLoading(),
     testManifestParity(),
-    Promise.resolve().then(testGameplayAndUxContracts),
+    testPlayerInput(),
+    Promise.resolve().then(testGameplayContracts),
   ]),
 );

@@ -185,6 +185,24 @@ const producerSubsets: [string, string][] = [];
       [],
     );
   }
+  // Every Three.js example is delivered, and reaches only delivered files.
+  const threeFiles = new Map(
+    generateRuntimeSdk('three', ['m']).map((f) => [f.fileName, f.content] as const),
+  );
+  const examples = fs
+    .readdirSync('packages/library/sdk/three/examples', { recursive: true, encoding: 'utf8' })
+    .filter((f) => f.endsWith('.ts'));
+  assert.ok(examples.includes('session.ts'));
+  for (const file of examples.map((f) => `examples/${f}`)) {
+    const imports = ts.preProcessFile(threeFiles.get(file)!).importedFiles.map((f) => f.fileName);
+    for (const name of imports.filter((n) => n.startsWith('.'))) {
+      const target = path.posix.join(path.posix.dirname(file), name);
+      assert.ok(
+        ['.ts', '/index.ts'].some((end) => threeFiles.has(target + end)),
+        `${file}: ${name}`,
+      );
+    }
+  }
   // 1c. Phase 2 producer inventory, nested shader aliases, execution, removal & fail-closed errors.
   const host = globalThis as { ASHFOX_SDK_LIBRARY?: Readonly<Record<string, string | undefined>> };
   const baseLib = host.ASHFOX_SDK_LIBRARY!;
