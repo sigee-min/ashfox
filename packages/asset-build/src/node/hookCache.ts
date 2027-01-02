@@ -325,22 +325,23 @@ const collectSchemasFromIndex = (
   return merged.schemas;
 };
 
-/** One content-keyed index serves both sound import closures and workspace SDK schemas. */
+/** One content-keyed entry for each source serves sound import closures and SDK schemas. */
 export const createHookSourceCache = (
   files: readonly DirectoryFile[],
   hashes: ReadonlyMap<string, string>,
   cache: DiskCacheContext,
 ): HookSourceCache => {
-  const indexKey = `hook-source-${cache.fingerprint}`;
-  const cached =
-    readCacheJson<Record<string, CachedHookSource>>(cache, indexKey, sourceIndex) ?? {};
+  const entryKey = (key: string) => `hook-source-${key}-${cache.fingerprint}`;
+  const cached = new Map<string, CachedHookSource>();
   const keys = new Map<string, string>();
   const next: Record<string, CachedHookSource> = {};
   for (const file of files) {
     const key = digest(json([file.path, hashes.get(file.path)]));
     keys.set(file.path, key);
-    const hit = cached[key];
-    if (hit?.unit.file === file.path) next[key] = hit;
+    const hit = readCacheJson(cache, entryKey(key), sourceIndex)?.[key];
+    if (hit?.unit.file !== file.path) continue;
+    cached.set(key, hit);
+    next[key] = hit;
   }
   const state = { keys, entries: next };
   const read: WorkspaceHookSourceReader = (file) => readHookSource(state, file);
@@ -348,11 +349,9 @@ export const createHookSourceCache = (
     read,
     collectSchemas: () => collectSchemasFromIndex(files, state, read),
     commit: () => {
-      // Failed plans never call commit, leaving the last successful source index intact.
-      const changed =
-        Object.keys(cached).length !== Object.keys(next).length ||
-        Object.entries(next).some(([key, entry]) => cached[key] !== entry);
-      if (changed) writeCacheJson(cache, indexKey, next);
+      // Failed plans never call commit, so they publish no source.
+      for (const [key, entry] of Object.entries(next))
+        if (cached.get(key) !== entry) writeCacheJson(cache, entryKey(key), { [key]: entry });
     },
   };
 };

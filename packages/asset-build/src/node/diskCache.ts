@@ -17,21 +17,28 @@ import { readRegularFileBounded, readExactOrShort, withBoundedFile } from './bou
 import './nodeHash';
 import { noLinks } from './paths';
 
-import type { Artifact, DiskCacheContext } from '../bundle/contract';
+import { BuildFailure, type Artifact, type DiskCacheContext } from '../bundle/contract';
 import { CACHE_SCHEMA_VERSION, type BlobLayout, type BinaryGuard } from './cacheSchema';
 import type { Guard } from './cacheShape';
 const BINARY_MAGIC = Buffer.from('ASHFCAC1', 'ascii');
 const CACHE_KEY_RE = /^[a-z0-9][a-z0-9._-]{0,127}$/u;
 
+// Entry and temporary names are the cache's own, so that pruning a directory that a user names
+// never removes anything else in it.
+const ENTRY_RE = /\.ashfox-(json|bin)$/u;
+const TEMP_RE = /^\.ashfox-tmp-.*\.part$/u;
+/** A writer holds its temporary file for seconds; one this old was left by a killed process. */
+const ABANDONED_TEMP_MS = 3_600_000;
+
 /**
- * Default size budget for one `.ashfox-cache` directory; least recently used entries go first.
+ * Default size budget for one cache directory; least recently used entries go first.
  * The single budget source (#516): 1.5x the measured clean showcase live set (387,911,749 B,
  * 267 entries, Linux scratch run 48502455931 on main 86db8102), rounded up to 256 MiB.
  */
 const DEFAULT_CACHE_BUDGET_MB = 768;
-/** Default per-file admission limit for one `.ashfox-cache` JSON entry. */
+/** Default per-file admission limit for one JSON cache entry. */
 const DEFAULT_MAX_CACHE_JSON_BYTES = 16 * 1024 * 1024;
-/** Default per-file admission limit for one `.ashfox-cache` binary entry. */
+/** Default per-file admission limit for one binary cache entry. */
 const DEFAULT_MAX_CACHE_BINARY_BYTES = 128 * 1024 * 1024;
 
 let memoizedCompilerDigest: string | null = null;
@@ -119,13 +126,25 @@ const computeCompilerFingerprint = (
 const isDiskCacheDisabled = (options?: NodeBuildOptions): boolean =>
   Boolean(options?.noCache) || process.env.ASHFOX_NO_CACHE === '1';
 
+/** The one place that names the cache directory: option, environment, then the workspace. */
+const cacheDirectory = (root: string, option: string | undefined): string => {
+  const chosen = option ?? (process.env.ASHFOX_CACHE_DIR || undefined);
+  if (chosen === undefined) return path.join(root, '.ashfox-cache');
+  if (path.isAbsolute(chosen)) return chosen;
+  const message = `The cache directory must be an absolute path: "${chosen}"`;
+  throw new BuildFailure('cache.directory', message, 2);
+};
+
 export const createDiskCache = (
   root: string,
   toolchain: string,
   options?: NodeBuildOptions,
 ): DiskCacheContext => {
-  const directory = options?.cacheDir ?? path.join(root, '.ashfox-cache');
   const enabled = !isDiskCacheDisabled(options);
+  // A disabled cache neither reads the directory's name nor touches it.
+  const directory = enabled
+    ? cacheDirectory(root, options?.cacheDir)
+    : path.join(root, '.ashfox-cache');
   if (enabled) noLinks(directory);
   return {
     enabled,
@@ -140,7 +159,7 @@ export const createDiskCache = (
 
 const cacheFilePath = (cache: DiskCacheContext, key: string, ext: string): string => {
   const safeKey = CACHE_KEY_RE.test(key) ? key : digest(key);
-  return path.join(cache.directory, `${safeKey}.${ext}`);
+  return path.join(cache.directory, `${safeKey}.ashfox-${ext}`);
 };
 
 /**
@@ -170,7 +189,7 @@ const writeFileAtomic = (
     fs.mkdirSync(directory, { recursive: true });
     const tmp = path.join(
       directory,
-      `.tmp-${process.pid}-${threadId}-${tempSequence++}-${crypto.randomUUID()}.part`,
+      `.ashfox-tmp-${process.pid}-${threadId}-${tempSequence++}-${crypto.randomUUID()}.part`,
     );
     try {
       const fd = fs.openSync(tmp, 'w');
@@ -230,19 +249,34 @@ export const cacheEntryLimitBytes = (kind: 'json' | 'bin'): number =>
     diskCacheBudgetBytes(),
   );
 
-/** Bounds the cache directory: evicts least recently used entries until it fits its budget. */
+/** The file's facts, or null once another process has removed it. */
+const statEntry = (file: string): fs.Stats | null => {
+  try {
+    return fs.statSync(file);
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * Bounds the cache directory: removes abandoned temporary files, then evicts least recently used
+ * entries until the rest fit the budget. Other processes may write, read and prune meanwhile; a
+ * reader keeps the file it has open, and the next one misses.
+ */
 export const pruneDiskCache = (cache: DiskCacheContext): void => {
   if (!cache.enabled) return;
   try {
-    const entries = fs
-      .readdirSync(cache.directory, { withFileTypes: true })
-      .filter((entry) => entry.isFile() && /\.(json|bin)$/u.test(entry.name))
-      .map((entry) => {
-        const file = path.join(cache.directory, entry.name);
-        const stat = fs.statSync(file);
-        return { file, size: stat.size, used: stat.mtimeMs };
-      })
-      .sort((a, b) => a.used - b.used || compareText(a.file, b.file));
+    const entries: { file: string; size: number; used: number }[] = [];
+    for (const entry of fs.readdirSync(cache.directory, { withFileTypes: true })) {
+      const temporary = TEMP_RE.test(entry.name);
+      if (!entry.isFile() || !(temporary || ENTRY_RE.test(entry.name))) continue;
+      const file = path.join(cache.directory, entry.name);
+      const stat = statEntry(file);
+      if (!stat) continue;
+      if (!temporary) entries.push({ file, size: stat.size, used: stat.mtimeMs });
+      else if (Date.now() - stat.mtimeMs > ABANDONED_TEMP_MS) fs.rmSync(file, { force: true });
+    }
+    entries.sort((a, b) => a.used - b.used || compareText(a.file, b.file));
     let total = entries.reduce((sum, entry) => sum + entry.size, 0);
     const budget = diskCacheBudgetBytes();
     for (const entry of entries) {
@@ -251,7 +285,7 @@ export const pruneDiskCache = (cache: DiskCacheContext): void => {
       total -= entry.size;
     }
   } catch {
-    // A concurrently pruned or read-only cache stays valid; eviction resumes on the next run.
+    // A read-only or unreadable cache stays valid; eviction resumes on the next run.
   }
 };
 

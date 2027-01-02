@@ -18,6 +18,8 @@ import {
 // this file sets the parallel job count explicitly.
 const PARALLEL_JOBS = String(os.availableParallelism());
 process.env.ASHFOX_JOBS = PARALLEL_JOBS;
+// These checks are about the default directory inside a workspace.
+delete process.env.ASHFOX_CACHE_DIR;
 
 export const TOOLCHAIN = 'ashfox-perfcaching-test:1';
 export const assertBundlesIdentical = (

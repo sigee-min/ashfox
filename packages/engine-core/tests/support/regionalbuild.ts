@@ -103,8 +103,8 @@ export const workspace = (check: 'inputs' | 'files' | 'reuse') =>
       const changedPack = Buffer.from(read(tile!.pack.path));
       changedPack[0]! ^= 1;
       writeFileSync(join(first.directory, tile!.pack.path), changedPack);
-      const cache = join(root, '.ashfox-cache');
-      for (const name of readdirSync(cache).filter((file) => file.endsWith('.bin'))) {
+      const cache = process.env.ASHFOX_CACHE_DIR || join(root, '.ashfox-cache');
+      for (const name of readdirSync(cache).filter((file) => file.endsWith('.ashfox-bin'))) {
         const bytes = readFileSync(join(cache, name));
         bytes[bytes.length - 1]! ^= 1;
         writeFileSync(join(cache, name), bytes);
