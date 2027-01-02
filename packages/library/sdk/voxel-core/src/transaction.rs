@@ -258,6 +258,9 @@ pub(crate) fn adjacent(mut p: Cell, d: usize) -> Result<Cell, Error> {
 #[derive(Default)]
 pub(crate) struct Occluders {
     pub(crate) placed: BTreeMap<[i32; 2], Vec<usize>>,
+    /// Every placement but the terrain, in frame order, with the lowest and highest
+    /// `[x, z]` column of `placed` that lists one of its bricks.
+    pub(crate) spans: Vec<(Placement, [[i32; 2]; 2])>,
     placement_bytes: usize,
     pub(crate) decks: BTreeMap<[i32; 2], [i32; 2]>,
 }
@@ -270,8 +273,17 @@ impl Occluders {
             }
             let [x, _, z] = t.placement.world_cell(t.key.map(|v| v * 16))?;
             let [u, _, w] = t.placement.world_cell(t.key.map(|v| v * 16 + 15))?;
-            for bx in x.min(u) >> 4..=x.max(u) >> 4 {
-                for bz in z.min(w) >> 4..=z.max(w) >> 4 {
+            let low = [x.min(u) >> 4, z.min(w) >> 4];
+            let high = [x.max(u) >> 4, z.max(w) >> 4];
+            match result.spans.last_mut() {
+                Some((p, [a, b])) if p.id == t.placement.id => {
+                    *a = [a[0].min(low[0]), a[1].min(low[1])];
+                    *b = [b[0].max(high[0]), b[1].max(high[1])];
+                }
+                _ => result.spans.push((t.placement, [low, high])),
+            }
+            for bx in low[0]..=high[0] {
+                for bz in low[1]..=high[1] {
                     result.placed.entry([bx, bz]).or_default().push(i);
                 }
             }
@@ -280,7 +292,8 @@ impl Occluders {
             .placed
             .values()
             .map(|v| 32 + v.capacity() * size_of::<usize>())
-            .sum();
+            .sum::<usize>()
+            + result.spans.capacity() * size_of::<(Placement, [[i32; 2]; 2])>();
         Ok(result)
     }
     fn bytes(&self) -> usize {

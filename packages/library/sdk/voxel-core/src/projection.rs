@@ -97,9 +97,27 @@ impl Neighbors {
             return Ok(first.then_some((self.q, self.d ^ 1)));
         }
         let frame = w.frame(self.q.0)?;
-        while let Some(&other) = w.frames.get(self.cursor / 2) {
-            let row = self.cursor % 2;
+        // Only the terrain and the placements with a brick over this column can own the face.
+        let Ok([x, _, z]) = frame.world_cell(self.q.1) else {
+            return Ok(None);
+        };
+        let listed = w.occluders.placed.get(&[x >> 4, z >> 4]);
+        let listed = listed.map_or(&[][..], |list| list.as_slice());
+        let ground = usize::from(w.frames.first().is_some_and(|f| f.id == 0));
+        while self.cursor / 2 < ground + listed.len() {
+            let (n, row) = (self.cursor / 2, self.cursor % 2);
             self.cursor += 1;
+            let other = if n < ground {
+                w.frames[n]
+            } else {
+                let at = n - ground;
+                let placement = w.tiles[listed[at]].placement;
+                // The bricks of one placement are neighbors in the list.
+                if at > 0 && w.tiles[listed[at - 1]].placement.id == placement.id {
+                    continue;
+                }
+                placement
+            };
             if other.id == frame.id {
                 continue;
             }

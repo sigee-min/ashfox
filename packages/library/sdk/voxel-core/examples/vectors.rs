@@ -1365,6 +1365,55 @@ fn main() -> Result<(), Error> {
             assert_eq!(hit.map(|h| h.map(|h| (h.cell, h.time, h.normal))), want);
         }
     }
+    // Casts ask the placements on their way: one every 32 blocks, a twin of the third, one unloaded.
+    let many: Vec<_> = (1..=40)
+        .map(|id| {
+            let base = (id != 20).then_some(east.cells());
+            let mut t = page(id, 0, base);
+            t.placement.translation = [32 * if id == 40 { 3 } else { id as i32 }, 0, 0];
+            t
+        })
+        .collect();
+    let row = World::open(
+        cut,
+        &blocks,
+        &many,
+        Budget {
+            resident: 40,
+            ..budget
+        },
+    )?;
+    let hit = |id, time| Ok(Some((Cell(id, [15, 0, 0]), time)));
+    for (x, dx, want) in [
+        (20., 8., Ok(None)),
+        (40., 16., hit(1, 7. / 16.)),
+        (40., 128., hit(1, 7. / 128.)),
+        (180., -160., hit(5, 4. / 160.)),
+        (100., 16., hit(3, 11. / 16.)),
+        (64., -16., hit(1, 1.)),
+        (636., 16., Err(Error::Unavailable)),
+        (0., -1e6, Ok(None)),
+        (1e6, -1e6, Err(Error::Capacity)),
+    ] {
+        let cast = row.ray([x, 0.5, 0.5], [dx, 0., 0.], 1);
+        assert_eq!(cast.map(|h| h.map(|h| (h.cell, h.time))), want);
+        let max = [x + 0.25, 0.75, 0.75];
+        let sweep = row.cast([x - 0.25, 0.25, 0.25], Some(max), [dx, 0., 0.], 1, |_| true);
+        assert_eq!(
+            sweep.map(|h| h.map(|h| h.cell)),
+            want.map(|h| h.map(|h| h.0))
+        );
+    }
+    let other = row.cast([100., 0.5, 0.5], None, [16., 0., 0.], 1, |id| id != 3)?;
+    assert_eq!(other.map(|h| h.cell.0), Some(40));
+    // A face between two placements is a link.
+    let pair = [(1, 0), (2, 16)].map(|(id, x)| {
+        let mut t = page(id, 0, Some(blank.cells()));
+        t.placement.translation = [x, 0, 0];
+        t
+    });
+    let pair = World::open(cut, &blocks, &pair, budget)?;
+    assert_eq!(pair.links(Cell(1, [15, 8, 8]), Network::Openings)?, 63);
     // The descending ray reads a later cell of the cold brick first.
     let mut path = Traversal::new(f64::INFINITY, false, CELLS);
     let start = [8., 4.125, 0.5];

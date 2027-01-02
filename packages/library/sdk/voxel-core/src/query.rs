@@ -31,6 +31,14 @@ impl Bounds {
         }
         self
     }
+    /// The envelope of the probe at both ends of the displacement.
+    fn swept(mut self, delta: Point) -> Self {
+        for (i, d) in delta.into_iter().enumerate() {
+            self.min[i] += d.min(0.);
+            self.max[i] += d.max(0.);
+        }
+        self
+    }
     fn local(self, f: Placement) -> Self {
         let a = f.local(self.min);
         let b = f.local(self.max);
@@ -125,6 +133,18 @@ impl World<'_> {
             kept >= shared(&a, 0) * shared(&a, 2) - 1e-9
         })
     }
+    /// The lowest and highest `[x, z]` column of 16 by 16 blocks whose bricks can reach `bounds`.
+    fn columns(&self, bounds: Bounds) -> Result<[[i32; 2]; 2], Error> {
+        let reach = self.overhang;
+        let margin = reach.max[0]
+            .max(reach.max[2])
+            .max(-reach.min[0])
+            .max(-reach.min[2]);
+        let low =
+            |axis: usize| Ok::<_, Error>(floor(bounds.min[axis] - margin)?.saturating_sub(1) >> 4);
+        let high = |axis: usize| Ok::<_, Error>(floor(bounds.max[axis] + margin)? >> 4);
+        Ok([[low(0)?, low(2)?], [high(0)?, high(2)?]])
+    }
     /// Local solid bounds for exact shape queries in an engine's spatial index.
     pub fn cell_box(&self, cell: Cell, index: usize) -> Result<Option<Bounds>, Error> {
         let Some(i) = self.cell(cell)?.checked_sub(1) else {
@@ -208,6 +228,10 @@ impl World<'_> {
         self.cast(origin, None, v, mask, |_| true)
     }
     /// A ray or box sweep through the placements present at a simulation cut.
+    ///
+    /// Only the terrain and the placements whose columns meet the swept envelope are walked,
+    /// each with the whole step budget. Passing over another placement compares four numbers
+    /// and spends no step, so the choice costs the number of placements and allocates nothing.
     pub fn cast(
         &self,
         min: Point,
@@ -230,7 +254,14 @@ impl World<'_> {
         }
         let mut best = None;
         let mut path = Traversal::new(f64::INFINITY, bounds.min != bounds.max, self.budget.steps);
-        for &f in &self.frames {
+        let [low, high] = self.columns(bounds.swept(v))?;
+        let ground = self.frames.first().filter(|f| f.id == 0).copied();
+        let near = self
+            .occluders
+            .spans
+            .iter()
+            .filter(|(_, [a, b])| (0..2).all(|i| a[i] <= high[i] && b[i] >= low[i]));
+        for f in ground.into_iter().chain(near.map(|&(f, _)| f)) {
             if !attached(f.id) {
                 continue;
             }
@@ -283,22 +314,13 @@ impl Traversal {
         world: &World<'_>,
         bounds: Bounds,
     ) -> Result<impl Iterator<Item = (Placement, Option<[i32; 3]>)> + use<>, Error> {
-        let reach = world.overhang;
-        let margin = reach.max[0]
-            .max(reach.max[2])
-            .max(-reach.min[0])
-            .max(-reach.min[2]);
-        let span = |axis: usize| -> Result<_, Error> {
-            let lo = floor(bounds.min[axis] - margin)?.saturating_sub(1);
-            let hi = floor(bounds.max[axis] + margin)?;
-            Ok((lo >> 4)..=(hi >> 4))
-        };
+        let [low, high] = world.columns(bounds)?;
         let mut frames = alloc::collections::BTreeMap::new();
         if let Some(&p) = world.frames.first().filter(|f| f.id == 0) {
             frames.insert(0, (p, None));
         }
-        for x in span(0)? {
-            for z in span(2)? {
+        for x in low[0]..=high[0] {
+            for z in low[1]..=high[1] {
                 self.remaining = self.remaining.checked_sub(1).ok_or(Error::Capacity)?;
                 let Some(list) = world.occluders.placed.get(&[x, z]) else {
                     continue;
