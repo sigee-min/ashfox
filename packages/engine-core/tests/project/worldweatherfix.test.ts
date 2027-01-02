@@ -1,5 +1,6 @@
 import { registerTest } from '../support/pending';
 import { runHallScene } from '../../../sdk/tests/support/regionalworld';
+import { UNREAD } from '../../../sdk/tests/support/worldatmo';
 
 registerTest(
   runHallScene(`
@@ -112,6 +113,10 @@ registerTest(
 
         // 2e. Live atmosphere + weather transition agrees on fog/wet reflections & recovers on clear.
         {
+          ${UNREAD}
+          // No check in this block reads rendered pixels or baked IBL; keep linking and submitting every draw.
+          const unread = unreadDraws(renderer);
+          unread(/^/);
           const warnings: string[] = [], scene = new THREE.Scene();
           const rt = createAshfoxRuntime({ scene, renderer, fetchFn, onDiagnostic: d => warnings.push(d.message) });
           const world = await mount(rt, { camera: cam, enableAtmosphere: true });
@@ -128,6 +133,7 @@ registerTest(
           eq(warnings.length, 1, 'one warning per attachment');
           eq(renderer.shadowMap.enabled, false, 'host owns shadows');
           world.dispose(); rt.dispose();
+          unread();
         }
 `),
 );

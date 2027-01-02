@@ -5,7 +5,14 @@ import { atmosphereFromLook } from '../../../library/sdk/spec/lookAtmosphere';
 import { WetnessController } from '../../../library/sdk/spec/wetness';
 import { readRegionalWorld } from '../../../engine-core/src/compiler/directory/regionalWorld';
 import { resolveLook } from '../../../engine-core/src/compiler/look/resolve';
-import { GOLDEN, NIGHT, NOON, baseAtmosphere, WORLD_SKY_FRAGMENT_GLSL } from '../support/worldatmo';
+import {
+  GOLDEN,
+  NIGHT,
+  NOON,
+  UNREAD,
+  baseAtmosphere,
+  WORLD_SKY_FRAGMENT_GLSL,
+} from '../support/worldatmo';
 import {
   probeSwitch,
   runBrowserModule,
@@ -26,11 +33,14 @@ const run = async (): Promise<void> => {
     `
     ${threeTs}
     ${THREE_TEST_PRELUDE}
+    ${UNREAD}
     export async function run(p: any) {
       const { GOLDEN, NIGHT, NOON } = p;
       const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: false, preserveDrawingBuffer: true });
       renderer.setSize(32, 32, false);
       const gl = renderer.getContext();
+      // No check reads rendered pixels or baked IBL; keep linking and submitting every draw.
+      unreadDraws(renderer)(/^/);
       // Keeps the linked sky programs. Every atmosphere below still bakes its own light.
       const releaseSky = registerSkyBakeOwner(renderer);
       try {

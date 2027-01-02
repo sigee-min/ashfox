@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { generateAllRuntimeSdks } from '../../src';
-import { NIGHT } from '../../../sdk/tests/support/worldatmo';
+import { NIGHT, UNREAD } from '../../../sdk/tests/support/worldatmo';
 import { runBrowserModule, THREE_TEST_PRELUDE } from '../support/chromeHarness';
 import { registerTest } from '../support/pending';
 import { regionalFixture, REGIONAL_PAGE } from '../../../sdk/tests/support/regionalworld';
@@ -13,12 +13,13 @@ const run = async (): Promise<void> => {
     ${threeTs}
     ${THREE_TEST_PRELUDE}
     ${REGIONAL_PAGE}
+    ${UNREAD}
     export async function run(p: any) {
       const { NIGHT, fixture } = p;
       const { fetchFn, transcoder } = await regionalPage(fixture);
       const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: false, preserveDrawingBuffer: true });
       renderer.setSize(32, 32, false);
-      const gl = renderer.getContext();
+      const gl = renderer.getContext(), unread = unreadDraws(renderer);
       const readFrame = (scene: THREE.Scene, cam: THREE.Camera) => {
         renderer.render(scene, cam);
         const px = new Uint8Array(32 * 32 * 4);
@@ -98,6 +99,8 @@ const run = async (): Promise<void> => {
           renderer.setClearColor(clearB, alphaB);
           atmo.setEnabled(false);
           assertClear('repeated disable no-op', clearB, alphaB, clearBPx);
+          // No world frame is read after nightFrame; skip shading the remaining detach/dispose bakes.
+          unread(/^/);
           atmo.setEnabled(true);
           atmo.setEnabled(true);
           atmo.detach();

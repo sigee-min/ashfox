@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { baseAtmosphere, testCamera } from '../../../sdk/tests/support/worldatmo';
+import { UNREAD, baseAtmosphere, testCamera } from '../../../sdk/tests/support/worldatmo';
 import { regionalFixture, REGIONAL_PAGE } from '../../../sdk/tests/support/regionalworld';
 import { runBrowserModule } from '../support/chromeHarness';
 import { registerTest } from '../support/pending';
@@ -21,9 +21,12 @@ const atmosphere = baseAtmosphere({
 const BROWSER_CSM_STREAM = `
 ${CSM_PAGE}
 ${REGIONAL_PAGE}
+${UNREAD}
 export async function run(arg: { fixture: any; worldState: any; atmosphere: any; cameraSpawn: any }) {
   const { fetchFn, transcoder } = await regionalPage(arg.fixture);
   ${CSM_RENDERER}
+  // No check reads rendered pixels or baked IBL; keep linking and submitting every draw.
+  unreadDraws(renderer)(/^/);
   // Every program costs seconds in software GL. The prewarm and the draws of both worlds keep to one lit material.
   const compile = renderer.compile.bind(renderer);
   const surface = (o: THREE.Object3D) => ((o as THREE.Mesh).material as THREE.Material | undefined)?.name ?? '';

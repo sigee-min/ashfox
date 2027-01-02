@@ -10,7 +10,14 @@ import {
   runWebgl2Probes,
 } from '../../../engine-core/tests/support/chromeHarness';
 import { registerTest } from '../../../engine-core/tests/support/pending';
-import { baseAtmosphere, GOLDEN, NIGHT, NOON, WORLD_SKY_FRAGMENT_GLSL } from '../support/worldatmo';
+import {
+  baseAtmosphere,
+  GOLDEN,
+  NIGHT,
+  NOON,
+  UNREAD,
+  WORLD_SKY_FRAGMENT_GLSL,
+} from '../support/worldatmo';
 
 // Real Chrome WebGL2 execution of shipped aerial, sky, clouds, and flora GLSL kernels.
 registerTest(
@@ -52,8 +59,11 @@ registerTest(
       `
       import * as THREE from 'three';
       import { createAshfoxWorldAtmosphere } from './packages/library/sdk/three/adapters/v185';
+      ${UNREAD}
       export async function run({timeStages, atmosphere}) {
         const renderer = new THREE.WebGLRenderer(), scene = new THREE.Scene(), root = new THREE.Group();
+        // Keep world_sky_lut_bake active for uAerial* fog vectors; no check reads the cubemap, cloud map, or PMREM.
+        unreadDraws(renderer)(/^(world_sky|world_sky_bake|CubemapToCubeUV|PMREMGGXConvolution)$/);
         root.userData.worldMeta = { size: 64, atmosphere, worldState: { defaultStage: 'noon', timeStages } };
         const air = createAshfoxWorldAtmosphere(scene, renderer);
         const camera = new THREE.PerspectiveCamera();
