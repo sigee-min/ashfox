@@ -760,9 +760,13 @@ export street market_lane {
 ### light
 
 A street's `lights` names one `light`. The planner stands its lamps over all zones at once: fixtures
-that already stand come first, then junction corners and entrances (dead ends, the mouths of squares
-and bridges), then the runs between them. A run longer than `spacing` is divided evenly, sides in
-turn. Without `spacing` the street has lamps at junctions and entrances only.
+that already stand come first, then junctions (a lamp in each of the four quarters, at a T too) and
+entrances (dead ends, the mouths of squares and bridges, and where a street with `spacing` runs on as
+one without or as another `light`), then the runs between them. A run longer than `spacing` is divided
+evenly, sides in turn. Without `spacing` the street has lamps at junctions and entrances only.
+
+A lamp takes the legal cell nearest the edge of the way, at most two cells off it, and level ground
+before a plinth at the same distance.
 
 ```text
 export light town = "std/asset/street/modern_streetlight" {
@@ -771,11 +775,12 @@ export light town = "std/asset/street/modern_streetlight" {
 ```
 
 - `separation`: the least distance to any other road light.
-- `clear`: free cells between the foot and walks, door views and other things.
+- `clear`: free cells between the foot and walks and other things. The foot is never in a door or
+  junction view.
 - `rise`: how far the ground round the foot may differ. Where it differs at all, the lamp stands on
   a one-block plinth paved with `plinth`. Steeper ground, stairs and water refuse it.
 
-A place with no legal spot nearby stays without a lamp, and the build warns with
+A place with no legal spot that near stays without a lamp, and the build warns with
 `light.omitted`. An `edge` takes no `light`. `square.center` and `at` may name one; it keeps its
 distance from the planned lamps.
 
